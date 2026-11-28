@@ -1,5 +1,6 @@
 // Every dialog. `state.dialog` holds the kind and its draft; this renders it.
 
+import { treeNameDialog } from "./file-tree.js";
 import {
   button,
   choice,
@@ -1419,6 +1420,7 @@ const VIEWS = {
   session: newSession,
   "edit-session": editSession,
   rename: renameSession,
+  "tree-name": treeNameDialog,
   review: startReview,
   feedback: sendFeedback,
   output: savedOutput,

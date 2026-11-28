@@ -9,6 +9,7 @@ import { icons } from "./icons.js";
 import { button, escape, empty } from "./ui.js";
 import { language, t } from "./i18n.js";
 import { project, session, state } from "./state.js";
+import { editorView, treeActions, treeList } from "./file-tree.js";
 
 const VIEWS = [
   ["changes", "Changes", "diff"],
@@ -82,13 +83,14 @@ export function filesView() {
           <div class="files__scroll" data-scroll="files">${list(files)}</div>
           ${actions(files)}
         </div>
-        <div class="files__preview" data-scroll="preview">${preview(files)}</div>
+        <div class="files__preview${files.view === "files" ? " files__preview--editor" : ""}" data-scroll="preview">${preview(files)}</div>
       </div>
       ${commitBar(files)}
     </div>`;
 }
 
 function list(files) {
+  if (files.view === "files") return treeList(files);
   const snapshot = files.snapshot;
   if (!snapshot) return `<div class="list__none">${escape(t("Reading…"))}</div>`;
 
@@ -162,6 +164,7 @@ function list(files) {
 /// The actions belong to the list, not inside it: a bar that scrolls away with
 /// the rows is a bar the user cannot find when the list is long.
 function actions(files) {
+  if (files.view === "files") return treeActions();
   if (!files.snapshot) return "";
   if (files.view === "changes") {
     return `
@@ -215,6 +218,8 @@ const selected = (files, path) =>
 const LINES = 3000;
 
 function preview(files) {
+  const editor = editorView(files);
+  if (editor != null) return editor;
   const shown = files.preview;
   if (!shown) {
     return empty("diff", t("Nothing selected"), t("Choose a file or a commit."));

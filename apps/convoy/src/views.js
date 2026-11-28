@@ -2,6 +2,7 @@
 
 import { conversationKey, historySection, lastActive, newestFirst, pickBox, shownConversations, when } from "./views-history.js";
 import { agentIcon, appMark, icons, projectIcon, projectTint } from "./icons.js";
+import { sidebarTree, sidebarTreeShown, treeMenu } from "./file-tree.js";
 import {
   button,
   choice,
@@ -163,16 +164,23 @@ export function sidebar() {
     const kids = depth < 12 ? (children.get(item.id) ?? []) : [];
     const foldable = kids.length > 0;
     const expanded = foldable && !state.collapsed.has(item.id) && !needle;
+    const files = !foldable && !needle && sidebarTreeShown(item.id);
     const waiting = sessions.some((entry) => entry.running && state.agentState.get(entry.id) === "waiting");
     return `
       <div class="project-row${current ? " project-row--current" : ""}"
            data-menu-project="${escape(item.id)}"
            ${state.settings.sort_projects ? "" : `draggable="true" data-project-drag="${escape(item.id)}"`}>
-        <button class="project-row__chevron" data-expand="${escape(item.id)}"
-                title="${escape(expanded ? t("Collapse") : t("Expand"))}"
-                ${foldable ? "" : 'style="visibility:hidden"'}>
+        ${
+          foldable
+            ? `<button class="project-row__chevron" data-expand="${escape(item.id)}"
+                title="${escape(expanded ? t("Collapse") : t("Expand"))}">
           ${expanded ? icons.chevronDown : icons.chevronRight}
-        </button>
+        </button>`
+            : `<button class="project-row__chevron" data-tree-project="${escape(item.id)}"
+                title="${escape(files ? t("Hide files") : t("Show files"))}">
+          ${files ? icons.chevronDown : icons.chevronRight}
+        </button>`
+        }
         <button class="project-row__main" data-project="${escape(item.id)}" title="${escape(item.path)}">
           ${projectIcon(item)}
           <span class="project-row__text">
@@ -195,7 +203,8 @@ export function sidebar() {
         expanded && kids.length
           ? `<div class="sidebar__children sidebar__children--nested">${kids.map((kid) => row(kid, depth + 1)).join("")}</div>`
           : ""
-      }`;
+      }
+      ${files ? sidebarTree(item.id) : ""}`;
   };
 
   const pinned = needle ? [] : state.allSessions.filter((entry) => entry.pinned && !entry.archived);
@@ -280,7 +289,9 @@ export function contextMenu(menu) {
   const divider = '<div class="menu__divider"></div>';
   let entries = "";
 
-  if (menu.kind === "project") {
+  if (menu.kind === "tree") {
+    entries = treeMenu(menu, item, divider, revealLabel());
+  } else if (menu.kind === "project") {
     entries = [
       item(t("New session…"), "new-session", { icon: "plus" }),
       item(t("Import provider history…"), "import-history", { icon: "history" }),
@@ -290,6 +301,7 @@ export function contextMenu(menu) {
         { icon: "refresh" },
       ),
       divider,
+      item(t("Browse files"), "files", { icon: "list" }),
       item(revealLabel(), "reveal", { icon: "folder" }),
       item(t("Copy folder path"), "copy-path", { icon: "copy" }),
       item(t("Reconnect folder…"), "reconnect", { icon: "link" }),
