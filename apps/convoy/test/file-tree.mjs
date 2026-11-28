@@ -93,6 +93,7 @@ try {
 
   const mod = process.platform === "darwin" ? "Meta" : "Control";
   const end = process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End";
+  const redo = process.platform === "darwin" ? "Meta+Shift+z" : "Control+y";
   const main = page.locator(".files__column");
   const dir = (path, scope = main) => scope.locator(`[data-tree-dir="${path}"]`);
   const file = (path, scope = main) => scope.locator(`[data-tree-file="${path}"]`);
@@ -175,7 +176,7 @@ try {
   await content.click();
   await page.keyboard.press(`${mod}+z`);
   await hides("# draft");
-  await page.keyboard.press(`${mod}+Shift+z`);
+  await page.keyboard.press(redo);
   await shows("# draft");
 
   await page.evaluate((path) => { window.disk[path] = "agent wrote this\n"; }, deep);
