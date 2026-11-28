@@ -350,7 +350,7 @@ pub fn files_trash(
     trash_file(&target)
 }
 
-fn trash_file(path: &std::path::Path) -> Result<(), String> {
+pub(super) fn trash_file(path: &std::path::Path) -> Result<(), String> {
     // The Recycle Bin on Windows, the freedesktop trash on Linux. Both are
     // recoverable, which is what the button promises.
     trash::delete(path).map_err(|error| format!("Could not move it to the trash: {error}"))
@@ -425,7 +425,7 @@ fn language_for(name: &str) -> Option<String> {
 
 /// Base64 without a dependency: the alphabet is sixty-four characters and the
 /// rule is three bytes to four.
-fn base64(bytes: &[u8]) -> String {
+pub(super) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {

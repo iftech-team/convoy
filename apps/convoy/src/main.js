@@ -83,6 +83,7 @@ import {
   workbench,
 } from "./views.js";
 import { filesView, remoteMenu } from "./views-files.js";
+import { installFileTree } from "./file-tree.js";
 import { pageTask, taskPage } from "./views-task.js";
 import { settingsPage, settingsSectionOf } from "./views-settings.js";
 import { projectSettingsPage } from "./views-project.js";
@@ -119,6 +120,18 @@ const skills = installSkills({
   loadWorkspace: () => loadWorkspace(),
 });
 const usage = installUsage({ render: () => render() });
+const fileTree = installFileTree({
+  render: () => render(),
+  confirm: (title, body, run) => confirmThen(title, body, run),
+  browse: (id) => browseFiles(id),
+  openModal: (dialog) => openModal(dialog),
+  closeDialog: () => closeDialog(),
+  openMenu: (menu) => {
+    state.dialog = null;
+    state.menu = menu;
+    render();
+  },
+});
 const hints = installHints();
 const isImportDialog = () => ["import", "integrations", "connection", "task-model"].includes(state.dialog?.kind);
 
@@ -616,7 +629,7 @@ const TEXT_FIELDS = 'textarea, input:not([type]), input[type="text"], input[type
 // Terminals and chats are mounted after a render and keep their own scroll;
 // a `data-scroll` node is restored by its key, though what is inside it is
 // walked.
-const MOUNTED = "[id^='terminal-host'], [id^='chat-host'], .xterm";
+const MOUNTED = "[id^='terminal-host'], [id^='chat-host'], .xterm, #file-editor-host";
 
 function scrollable() {
   const nodes = [];
@@ -723,6 +736,7 @@ function render() {
   }
   const caret = focusKey();
   const position = document.activeElement?.selectionStart;
+  fileTree.beforeRender();
   // Every change re-renders, and a scroller that jumps to the top each time
   // makes a long dialog or a long file list unusable.
   // Both ways: the tab strip scrolls sideways.
@@ -829,6 +843,7 @@ function render() {
     if (!active || active === document.body) document.querySelector(".inbox")?.focus();
   }
   usage.afterRender();
+  fileTree.afterRender();
 }
 
 observe(render);
@@ -1500,6 +1515,13 @@ const ACTIONS = {
     render();
   },
   "files-refresh": () => loadFiles(),
+  "editor-save": () => fileTree.save(),
+  "editor-revert": () => fileTree.revert(),
+  "editor-preview": () => fileTree.preview(),
+  "tree-new-file": () => fileTree.newFile(),
+  "tree-new-folder": () => fileTree.newFolder(),
+  "tree-collapse": () => fileTree.collapse(),
+  "tree-name-confirm": () => fileTree.confirmName(),
   "files-split": async () => {
     state.files.sideBySide = !state.files.sideBySide;
     await readSelection();
@@ -1606,7 +1628,7 @@ const SHORTCUT_ACTIONS = {
   closeTab: () => state.sessionId && closeTab(state.sessionId),
   settings: () => (state.page === "settings" ? closeSettings() : openSettings(gettingStarted().complete ? undefined : "Get started")),
   // ⌘F finds in the terminal on screen, and in the sidebar otherwise.
-  search: () => (terminalShown() ? openFind() : document.querySelector("#project-search")?.focus()),
+  search: () => fileTree.find() || (terminalShown() ? openFind() : document.querySelector("#project-search")?.focus()),
   switcher: () => openPalette("terminals"),
   searchAll: () => openPalette("search"),
   moveTabLeft: () => state.sessionId && moveTab(state.sessionId, state.tabs.indexOf(state.sessionId) - 1),
@@ -1743,7 +1765,7 @@ function stepSession(step) {
 app.addEventListener("click", async (event) => {
   const target = event.target.closest(
     "[data-action],[data-project],[data-tab],[data-start],[data-stop],[data-open]," +
-      "[data-set],[data-toggle],[data-dismiss],[data-quick],[data-files-view]," +
+      "[data-set],[data-toggle],[data-dismiss],[data-quick],[data-files-view],[data-tree-dir],[data-tree-file],[data-tree-project]," +
       "[data-change],[data-file],[data-commit],[data-branch],[data-task],[data-spec]," +
       "[data-approve],[data-export],[data-prepare],[data-remove-profile],[data-acp-login],[data-acp-install],[data-acp-remove],[data-acp-registry-add]," +
       "[data-remove-command],[data-import],[data-task-view],[data-palette],[data-split],"
@@ -2083,6 +2105,7 @@ app.addEventListener("click", async (event) => {
     state.files.preview = null;
     return render();
   }
+  if (fileTree.onClick(data)) return;
   if (data.change || data.file) {
     const path = data.change ?? data.file;
     const change = state.files.snapshot?.changes.find((item) => item.path === path);
@@ -2587,6 +2610,7 @@ addEventListener(
       event.stopPropagation();
       return openTab(numbered);
     }
+    if (fileTree.keeps(event)) return;
     const bound = SHORTCUTS.find(([action]) => matches(event, binding(action)));
     if (!bound) return;
     event.preventDefault();
@@ -3535,6 +3559,7 @@ async function runMenu(act) {
   const menu = state.menu;
   state.menu = null;
   if (!menu?.kind) return render();
+  if (menu.kind === "tree") return fileTree.menu(menu, act);
   if (menu.kind === "project" && act === "tabs-fold") {
     toggleTabGroup(menu.id);
     return render();
@@ -3549,6 +3574,8 @@ async function runMenu(act) {
         return ACTIONS["new-session"]();
       case "import-history":
         return openTranscripts();
+      case "files":
+        return browseFiles(target.id);
       case "reveal":
         render();
         return call("path_reveal", { path: target.path });
@@ -4394,12 +4421,20 @@ async function fileAct(reveal) {
   await done("files_open", { id: state.files.id, path, reveal });
 }
 
-async function openFiles() {
-  const id = state.sessionId ?? state.projectId;
+async function browseFiles(id) {
+  if (state.projectId !== id && state.projects.some((item) => item.id === id)) await selectProject(id);
+  if (state.page === "project") closeProjectSettings();
+  state.page = null;
+  if (state.files?.id === id) return showFilesView("files");
+  return openFiles(id, "files");
+}
+
+async function openFiles(target, view = "changes") {
+  const id = target ?? state.sessionId ?? state.projectId;
   if (!id) return;
   state.files = {
     id,
-    view: "changes",
+    view,
     snapshot: null,
     selection: null,
     preview: null,
@@ -4418,6 +4453,7 @@ async function loadFiles() {
   if (!snapshot || !state.files) return;
   state.files.snapshot = snapshot;
   render();
+  fileTree.reload();
   if (state.files.selection) await readSelection();
 }
 
@@ -4427,6 +4463,7 @@ let generation = 0;
 async function readSelection() {
   const files = state.files;
   if (!files?.selection) return render();
+  if (files.view === "files" && files.selection.kind === "file") return fileTree.read();
   generation += 1;
   const mine = generation;
   render();
@@ -5579,6 +5616,7 @@ window.addEventListener("keydown", (event) => {
 
 // Right-click on a project or a session in the sidebar opens its menu.
 app.addEventListener("contextmenu", (event) => {
+  if (fileTree.onContextMenu(event)) return;
   const group = event.target.closest("[data-tab-group]");
   if (group) {
     event.preventDefault();
