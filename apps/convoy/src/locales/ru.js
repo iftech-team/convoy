@@ -392,6 +392,7 @@ export default {
     "Unpin tab": "Открепить вкладку",
     "Hide or show this project's tabs": "Скрыть или показать вкладки проекта",
     "Could not open the link": "Не удалось открыть ссылку",
+    "Could not copy to the clipboard": "Не удалось скопировать в буфер обмена",
     "Hide tab — the agent keeps running": "Скрыть вкладку — агент продолжит работу",
     "{count} kept — stop it first.": "Не архивировано: {count} — сначала остановите её.",
     "{count} kept — stop them first.": "Не архивировано: {count} — сначала остановите их.",

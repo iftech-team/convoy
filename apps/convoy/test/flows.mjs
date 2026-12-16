@@ -243,6 +243,7 @@ try {
       if (cmd === "session_start") { sessions.find((item) => item.id === args.id).running = true; return null; }
       if (cmd === "keep_awake") return args.wanted;
       if (["terminal_resize", "terminal_write", "terminal_paste"].includes(cmd)) return null;
+      if (cmd === "clipboard_write") return true;
       // Automations: kept here as the backend keeps them; the times are an
       // hour, a day and two days on, whatever the schedule.
       window.automations ??= [];
@@ -1895,6 +1896,14 @@ try {
   // What a running terminal shows is kept.
   await page.evaluate(() => window.emitTauri("terminal:data", { id: "builder", data: "All 42 tests pass\r\n" }));
   await page.waitForFunction(() => window.snapshots?.builder?.includes("All 42 tests pass"), null, { timeout: 10000 });
+  // A program in the terminal copies with OSC 52, as Claude Code does over
+  // ssh: the text reaches the clipboard; a read of it gets no answer.
+  await page.evaluate(() => {
+    const b64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+    window.emitTauri("terminal:data", { id: "builder", data: `\x1b]52;c;?\x07\x1b]52;c;${b64("Почта: a@b.tj")}\x07` });
+  });
+  await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "clipboard_write" && c.args.text === "Почта: a@b.tj"));
+  assert.equal((await page.evaluate(() => window.checkCalls)).filter((c) => c.cmd === "clipboard_write").length, 1);
 
   const calls = await page.evaluate(() => window.checkCalls);
   assert(calls.some(c => c.cmd === "terminal_paste" && c.args.id === "builder" && c.args.text === "Fix the error path before shipping." && c.args.submit === false));

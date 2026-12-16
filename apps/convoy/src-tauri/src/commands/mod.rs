@@ -5,6 +5,7 @@
 //! the same ones the GTK and Electron builds obey, from the same crate.
 
 pub mod agents;
+pub mod clipboard;
 pub mod docs;
 pub mod files;
 pub mod icons;

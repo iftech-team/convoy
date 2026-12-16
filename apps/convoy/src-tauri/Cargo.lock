@@ -532,6 +532,7 @@ version = "0.1.0"
 dependencies = [
  "convoy-core",
  "convoy-pty",
+ "gtk",
  "libc",
  "objc2",
  "plist",

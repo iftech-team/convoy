@@ -194,6 +194,7 @@ pub fn run() {
             chat::chat_set_effort,
             commands::session::session_snapshot,
             commands::session::terminal_write,
+            commands::clipboard::clipboard_write,
             commands::session::terminal_resize,
             commands::session::terminal_paste,
             commands::session::review_brief,

@@ -15,6 +15,7 @@ import { anySession, call, done, state, changed, loadWorkspace, toast } from "./
 import { viewOf } from "./views-chat.js";
 import { t } from "./i18n.js";
 import { applyThemeColors } from "./themes.js";
+import { clipboardText } from "./osc52.js";
 
 const terminals = new Map();
 
@@ -25,6 +26,18 @@ function openLink(event, uri) {
   event?.preventDefault?.();
   if (!/^(https?|mailto):/i.test(uri)) return;
   invoke("plugin:opener|open_url", { url: uri }).catch(() => toast(t("Could not open the link")));
+}
+
+/// Text a program in a terminal copied (OSC 52), put on the clipboard. The
+/// webview writes the clipboard only while it handles a click or a key, and
+/// the request comes later, as output; the backend sets it where it can.
+async function copyFromTerminal(text) {
+  try {
+    if (await invoke("clipboard_write", { text })) return;
+    await navigator.clipboard.writeText(text);
+  } catch {
+    toast(t("Could not copy to the clipboard"), "bad");
+  }
 }
 
 /// The chosen theme for the window's light or dark appearance, all 16 ANSI
@@ -96,6 +109,12 @@ export function terminalFor(id) {
   const search = new SearchAddon();
   terminal.loadAddon(search);
   search.onDidChangeResults(({ resultIndex, resultCount }) => findListener(id, resultIndex, resultCount));
+
+  terminal.parser.registerOscHandler(52, (data) => {
+    const text = clipboardText(data);
+    if (text !== null) copyFromTerminal(text);
+    return true;
+  });
 
   terminal.onData((data) => call("terminal_write", { id, data }));
   terminal.onResize(({ cols, rows }) => call("terminal_resize", { id, cols, rows }));
