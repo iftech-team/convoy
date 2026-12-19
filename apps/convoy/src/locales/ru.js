@@ -1778,6 +1778,8 @@ export default {
     "Sign out": "Отозвать доступ",
     "Server address": "Адрес сервера",
     "Where Convoy Server runs, for example https://convoy.example.com.": "Где работает Convoy Server, например https://convoy.example.com.",
+    "This device was signed out of the server. Connect it again.": "Это устройство отозвано на сервере. Подключите его заново.",
+    "Signed out": "Отозвано",
     "Join with": "Подключиться",
     "Pairing code": "Код сопряжения",
     "Server secret": "Секрет сервера",

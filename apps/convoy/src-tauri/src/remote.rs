@@ -111,6 +111,8 @@ enum Link {
     Connecting,
     Online,
     Offline,
+    /// The server no longer knows this device.
+    SignedOut,
 }
 
 impl Link {
@@ -120,6 +122,7 @@ impl Link {
             Link::Connecting => "connecting",
             Link::Online => "online",
             Link::Offline => "offline",
+            Link::SignedOut => "signedOut",
         }
     }
 }
@@ -427,7 +430,21 @@ async fn keep_connected<R: Runtime>(app: AppHandle<R>, remote: Arc<Remote>) {
             }
             Err(error) => {
                 eprintln!("convoy: remote connection ended: {error}");
-                remote.set_link(Link::Offline, Some(error));
+                let signed_out = error == SIGNED_OUT;
+                remote.set_link(
+                    if signed_out {
+                        Link::SignedOut
+                    } else {
+                        Link::Offline
+                    },
+                    Some(error),
+                );
+                if signed_out {
+                    remote.changed(&app);
+                    remote.wake.notified().await;
+                    delay = FIRST_DELAY;
+                    continue;
+                }
             }
         }
         remote.changed(&app);
@@ -441,6 +458,10 @@ async fn keep_connected<R: Runtime>(app: AppHandle<R>, remote: Arc<Remote>) {
         delay = (delay * 2).min(LONGEST_DELAY);
     }
 }
+
+/// What the server answers a token it no longer knows: the device was signed
+/// out. Trying again cannot help; connecting afresh can.
+const SIGNED_OUT: &str = "This device was signed out of the server. Connect it again.";
 
 fn hello(remote: &Remote, config: &Config) -> Up {
     let host = config.host_enabled.then(|| HostInfo {
@@ -484,7 +505,12 @@ async fn session<R: Runtime>(
     let (socket, _) =
         connect_async_tls_with_config(request, None, false, Some(Connector::Rustls(tls())))
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|error| match error {
+                tokio_tungstenite::tungstenite::Error::Http(answer) if answer.status() == 401 => {
+                    SIGNED_OUT.to_string()
+                }
+                other => other.to_string(),
+            })?;
     let (mut sink, mut stream) = socket.split();
     let (tx, mut rx) = mpsc::unbounded_channel::<Up>();
     let frame = |up: &Up| Message::text(serde_json::to_string(up).expect("frames serialise"));

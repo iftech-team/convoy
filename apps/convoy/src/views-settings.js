@@ -787,6 +787,7 @@ const LINK_STATES = {
   connecting: "Connecting…",
   online: "Online",
   offline: "Offline, trying again",
+  signedOut: "Signed out",
 };
 
 const dot = (online) => `<span class="relay-dot${online ? " relay-dot--on" : ""}" aria-hidden="true"></span>`;
@@ -816,7 +817,7 @@ function remoteAccess() {
   const link = status.state;
   const server = groupBox(
     t("Server"),
-    row(status.serverUrl, [t(LINK_STATES[link] ?? link), status.error].filter(Boolean).join(" · "), `${dot(link === "online")}${button({ label: t("Disconnect"), action: "relay-forget" })}`) +
+    row(status.serverUrl, [t(LINK_STATES[link] ?? link), status.error && t(status.error)].filter(Boolean).join(" · "), `${dot(link === "online")}${button({ label: t("Disconnect"), action: "relay-forget" })}`) +
       row(
         t("Allow control from other devices"),
         t("Your phone and other computers can start, answer and stop agents on this one while Convoy is open."),
