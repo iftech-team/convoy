@@ -56,6 +56,8 @@ test("what belongs to this machine stays on it", async () => {
   assert.deepEqual(own.calls.map(([command]) => command), ["clipboard_write", "plugin:opener|open_url", "remote_status", "remote_open_host"]);
   // The host's agents' states are the host's to say.
   assert.equal(staysLocal("remote_agent_states"), false);
+  for (const command of ["remote_queues", "remote_queue_start", "remote_queue_stop"]) assert.equal(staysLocal(command), false, command);
+  assert.equal(staysLocal("remote_publish_queues"), true);
   assert.equal(staysLocal("remote_invoke"), true);
 });
 

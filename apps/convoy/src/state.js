@@ -77,6 +77,32 @@ export function saveSidebarSlim() {
   }
 }
 
+/// The projects whose queue runs. The window that runs them tells the backend
+/// at every change, so a device can see them (docs/remote.md); a window on
+/// another host only mirrors what that host reports.
+class Queues extends Set {
+  add(id) {
+    super.add(id);
+    this.publish();
+    return this;
+  }
+
+  delete(id) {
+    const had = super.delete(id);
+    if (had) this.publish();
+    return had;
+  }
+
+  publish() {
+    if (!isRemote) invoke("remote_publish_queues", { projects: [...this] }).catch(() => {});
+  }
+
+  mirror(ids) {
+    super.clear();
+    for (const id of ids) super.add(id);
+  }
+}
+
 export const state = {
   settings: {
     theme: "dark",
@@ -118,7 +144,7 @@ export const state = {
   planning: null,
   /// Projects whose queue is running. In memory only: a restart never resumes
   /// a queue on its own.
-  queues: new Set(),
+  queues: new Queues(),
   /// What each running agent last reported, from its hooks.
   agentState: new Map(),
   /// Convoy Remote: this app's link to the relay (`remote_status`), the hosts

@@ -8,7 +8,7 @@ import { presetPatch } from "./presets.js";
 import { sessionLabel } from "./session-state.js";
 import { icons } from "./icons.js";
 import { getVersion } from "@tauri-apps/api/app";
-import { invoke, isRemote, listen, remoteName } from "./transport.js";
+import { emitLocal, invoke, isRemote, listen, remoteName } from "./transport.js";
 import { open as openDialogNative, save as saveDialogNative } from "@tauri-apps/plugin-dialog";
 import {
   applyTheme,
@@ -124,6 +124,8 @@ const remote = installRemote({
   render: () => render(),
   openModal: (dialog) => openModal(dialog),
   notifyHere: (payload) => notifyFromHost(payload),
+  startQueue: (projectId) => runQueue(projectId),
+  stopQueue: (projectId) => pauseQueue(projectId),
 });
 const hints = installHints();
 const isImportDialog = () => ["import", "integrations", "connection", "task-model"].includes(state.dialog?.kind);
@@ -1501,14 +1503,10 @@ const ACTIONS = {
     return runTaskMenu("task-delete", id);
   },
   "queue-start": startQueue,
-  "queue-stop": () => {
-    state.queues.delete(state.projectId);
-    render();
-  },
+  "queue-stop": () => pauseQueue(state.projectId),
   "confirm-queue": async () => {
     closeDialog();
-    state.queues.add(state.projectId);
-    await advanceQueue(state.projectId);
+    await runQueue(state.projectId);
   },
 
   // files
@@ -4394,6 +4392,20 @@ async function startQueue() {
   openModal({ kind: "queue", summary });
 }
 
+/// The queue runs in the host's window. A window on another host asks that
+/// one to start and stop it, and hears back through `queue:changed`.
+async function runQueue(projectId) {
+  if (isRemote) return done("remote_queue_start", { projectId });
+  state.queues.add(projectId);
+  await advanceQueue(projectId);
+}
+
+async function pauseQueue(projectId) {
+  if (isRemote) return done("remote_queue_stop", { projectId });
+  state.queues.delete(projectId);
+  render();
+}
+
 /// Starts the next queued task. The rules are the core's; this supplies the
 /// clock and the starting.
 /// Starts what the queue may start now: the core picks queued tasks that
@@ -4401,6 +4413,8 @@ async function startQueue() {
 /// nothing left queued the queue stops; with tasks only waiting, it waits.
 async function advanceQueue(projectId) {
   if (!state.queues.has(projectId)) return;
+  // A task finished here that the host's queue waits for: the host looks again.
+  if (isRemote) return runQueue(projectId);
   const next = (await call("queue_next", { projectId })) ?? [];
   if (!next.length) {
     await loadPlanning();
@@ -4418,6 +4432,8 @@ async function advanceQueue(projectId) {
     }
     await loadSessions();
     await startSession(sessionId, { background: next.length > 1 });
+    // The devices hear of the agent the queue started; the window knows already.
+    emitLocal("session:changed", "");
   }
   await reloadTasks();
 }

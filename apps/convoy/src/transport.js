@@ -4,7 +4,7 @@
 // unchanged on a server.
 
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
-import { listen as tauriListen } from "@tauri-apps/api/event";
+import { emit as tauriEmit, listen as tauriListen } from "@tauri-apps/api/event";
 import { makeTransport } from "./transport-core.js";
 
 const query = new URLSearchParams(globalThis.location?.search ?? "");
@@ -14,4 +14,4 @@ export const { isRemote, remoteHost, invoke, listen } = transport;
 /// The host's name, as the window that opened this one knew it.
 export const remoteName = query.get("name") ?? "";
 /// This app's own events and commands, in either kind of window.
-export { tauriInvoke as invokeLocal, tauriListen as listenLocal };
+export { tauriEmit as emitLocal, tauriInvoke as invokeLocal, tauriListen as listenLocal };

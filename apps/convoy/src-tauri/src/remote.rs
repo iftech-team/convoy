@@ -67,15 +67,24 @@ const CHANGES_RUNNING: &[&str] = &[
     "task_prepare",
 ];
 
+/// The `remote_*` commands a device may call: what it reads of the host's
+/// window (the agents' states, the queues) and the queue's start and stop.
+const REMOTE_ALLOWED: &[&str] = &[
+    "remote_agent_states",
+    "remote_queues",
+    "remote_queue_start",
+    "remote_queue_stop",
+];
+
 /// Whether a command may not be called from another device. Besides the list:
-/// every `remote_*` command except the one that reads the agents' states
-/// (a device could otherwise reconfigure the host's own link), and every
-/// plugin command, which is the host's own dialogs, files and notifications.
+/// every `remote_*` command but those a device is meant to use (it could
+/// otherwise reconfigure the host's own link), and every plugin command,
+/// which is the host's own dialogs, files and notifications.
 pub fn blocked(cmd: &str) -> bool {
     LOCAL_ONLY.contains(&cmd)
         || cmd.contains(':')
         || cmd.contains('|')
-        || (cmd.starts_with("remote_") && cmd != "remote_agent_states")
+        || (cmd.starts_with("remote_") && !REMOTE_ALLOWED.contains(&cmd))
 }
 
 /// This app's connection settings, in `remote.json` beside the other
@@ -122,6 +131,8 @@ pub struct Remote {
     link: Mutex<(Link, Option<String>)>,
     hosts: Mutex<Vec<Host>>,
     agent_states: Mutex<HashMap<String, String>>,
+    /// The projects whose task queue runs in the host's window.
+    queues: Mutex<Vec<String>>,
     /// Calls made to other hosts, waiting for their answer.
     pending: Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>,
     next_call: AtomicU64,
@@ -144,6 +155,7 @@ impl Remote {
             link: Mutex::new((Link::Off, None)),
             hosts: Mutex::default(),
             agent_states: Mutex::default(),
+            queues: Mutex::default(),
             pending: Mutex::default(),
             next_call: AtomicU64::new(1),
             out: Mutex::default(),
@@ -949,6 +961,52 @@ pub fn remote_agent_states(remote: State<'_, Arc<Remote>>) -> HashMap<String, St
     remote.agent_states.lock().unwrap().clone()
 }
 
+/// The window reports which projects' queues run. Kept for devices that ask
+/// later, and forwarded when the list changed.
+#[tauri::command]
+pub fn remote_publish_queues(projects: Vec<String>, remote: State<'_, Arc<Remote>>) {
+    {
+        let mut queues = remote.queues.lock().unwrap();
+        if *queues == projects {
+            return;
+        }
+        queues.clone_from(&projects);
+    }
+    if remote.forwarding.load(Ordering::Relaxed) {
+        remote.send(Up::Event {
+            name: "queue:changed".into(),
+            payload: json!({ "projects": projects }),
+        });
+    }
+}
+
+#[tauri::command]
+pub fn remote_queues(remote: State<'_, Arc<Remote>>) -> Vec<String> {
+    remote.queues.lock().unwrap().clone()
+}
+
+/// A device asks to start the queue of a project. The queue lives in the
+/// host's window, so the window is told and does what its own button does.
+#[tauri::command]
+pub fn remote_queue_start(project_id: String, app: AppHandle) -> Result<(), String> {
+    app.emit_to(
+        "main",
+        "remote:queue",
+        json!({ "start": true, "projectId": project_id }),
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn remote_queue_stop(project_id: String, app: AppHandle) -> Result<(), String> {
+    app.emit_to(
+        "main",
+        "remote:queue",
+        json!({ "start": false, "projectId": project_id }),
+    )
+    .map_err(|e| e.to_string())
+}
+
 /// A person should look: the window says so for every agent that waits or
 /// finishes, whether or not it shows a notification of its own.
 #[tauri::command]
@@ -1052,10 +1110,18 @@ mod tests {
             "remote_publish_state",
             "remote_notify",
             "remote_status",
+            "remote_publish_queues",
         ] {
             assert!(blocked(cmd), "{cmd}");
         }
-        assert!(!blocked("remote_agent_states"));
+        for cmd in [
+            "remote_agent_states",
+            "remote_queues",
+            "remote_queue_start",
+            "remote_queue_stop",
+        ] {
+            assert!(!blocked(cmd), "{cmd}");
+        }
     }
 
     #[test]

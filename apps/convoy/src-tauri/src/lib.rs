@@ -313,6 +313,10 @@ pub fn run() {
             remote::remote_watch,
             remote::remote_publish_state,
             remote::remote_agent_states,
+            remote::remote_publish_queues,
+            remote::remote_queues,
+            remote::remote_queue_start,
+            remote::remote_queue_stop,
             remote::remote_notify,
             remote::remote_open_host,
         ])

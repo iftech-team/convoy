@@ -11,10 +11,11 @@ export const LOCAL_COMMANDS = new Set(["clipboard_write"]);
 /// the host for the link and open it here.
 const OPENS_LINK = new Set(["issue_open", "task_pr_open"]);
 
+/// The `remote_*` commands that are the host's: its agents' states and its queue.
+const ON_HOST = new Set(["remote_agent_states", "remote_queues", "remote_queue_start", "remote_queue_stop"]);
+
 export const staysLocal = (command) =>
-  command.startsWith("plugin:") ||
-  LOCAL_COMMANDS.has(command) ||
-  (command.startsWith("remote_") && command !== "remote_agent_states");
+  command.startsWith("plugin:") || LOCAL_COMMANDS.has(command) || (command.startsWith("remote_") && !ON_HOST.has(command));
 
 /// `host` is the id of the host this window is for, or empty for the app's own.
 export function makeTransport({ host, tauriInvoke, tauriListen }) {

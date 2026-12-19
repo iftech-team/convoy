@@ -25,7 +25,7 @@ export function tellDevices(kind, { sessionId = null, projectId = null, title, b
   call("remote_notify", { kind, sessionId, projectId, title, body });
 }
 
-export function installRemote({ render, openModal, notifyHere }) {
+export function installRemote({ render, openModal, notifyHere, startQueue, stopQueue }) {
   const relay = state.relay;
   Object.assign(relay, { devices: null, pair: null, busy: false, how: "code", error: "" });
 
@@ -40,26 +40,54 @@ export function installRemote({ render, openModal, notifyHere }) {
   /// agent states, which its own window reports.
   async function start() {
     await refreshStatus();
+    // A host that comes back has lost nothing, but this window may have missed
+    // what changed meanwhile.
+    let wasOnline = false;
+    const settle = () => {
+      const online = hostOnline();
+      if (isRemote && online && !wasOnline) syncHost().then(render);
+      wasOnline = online;
+    };
     await listenLocal("remote:status", ({ payload }) => {
       relay.status = payload;
+      settle();
       render();
     });
     await listenLocal("remote:hosts", ({ payload }) => {
       relay.hosts = payload ?? [];
+      settle();
       render();
     });
     if (isRemote) {
-      const known = await attempt("remote_agent_states");
-      if (known.ok) for (const [id, next] of Object.entries(known.value ?? {})) state.agentState.set(id, next);
+      wasOnline = hostOnline();
+      await syncHost();
       await listen("agent:state", ({ payload }) => {
         setAgentState(payload.id, payload.state === "idle" ? null : payload.state);
         render();
       });
+      await listen("queue:changed", ({ payload }) => {
+        state.queues.mirror(payload.projects);
+        render();
+      });
     } else {
+      // A device starts or stops a queue: the window does what its own button does.
+      await listenLocal("remote:queue", ({ payload }) => (payload.start ? startQueue(payload.projectId) : stopQueue(payload.projectId)));
       // Another host's agent waits or finishes: a desktop notification, as the
       // notification settings allow.
       await listenLocal("remote:notify", ({ payload }) => notifyHere(payload));
     }
+  }
+
+  /// What the host's window knows and a window opened later has not heard: the
+  /// agents' states and the running queues.
+  async function syncHost() {
+    const known = await attempt("remote_agent_states");
+    if (known.ok) {
+      state.agentState.clear();
+      for (const [id, next] of Object.entries(known.value ?? {})) state.agentState.set(id, next);
+    }
+    const queues = await attempt("remote_queues");
+    if (queues.ok) state.queues.mirror(queues.value ?? []);
   }
 
   /// A window on another host sends the terminals it shows to that host, so
