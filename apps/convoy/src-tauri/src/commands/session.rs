@@ -331,9 +331,16 @@ pub fn start_terminal<R: tauri::Runtime>(
     chats: &Chats,
     helpers: Option<&crate::helpers::Helpers>,
 ) -> Result<(), String> {
+    // Reserved before anything is prepared, so a chat started at the same
+    // time cannot also get a process, and a repeated start leaves the
+    // running manager's secret alone.
+    let _reserved = terminals.reserve(id)?;
     // One process per session: the chat's goes before the terminal's starts.
     if chats.running(id) {
         return Err("This session is running in the chat. Stop it first.".into());
+    }
+    if terminals.running(id) {
+        return Err("This session is already running.".into());
     }
     let revoke = || {
         if let Some(helpers) = helpers {

@@ -736,6 +736,11 @@ pub fn start_chat<R: Runtime>(
     if chats.running(id) {
         return Ok(());
     }
+    // Reserved before anything is prepared, as for a terminal.
+    let _reserved = terminals.reserve(id)?;
+    if chats.running(id) {
+        return Ok(());
+    }
     if terminals.running(id) {
         return Err("This session is running in the terminal. Stop it first.".into());
     }
@@ -1208,6 +1213,123 @@ mod tests {
         assert_eq!(core.state().tasks[0].status, TaskStatus::Failed);
     }
 
+    /// A session is launched in one mode only. While either mode's launch
+    /// holds the session, the other is refused before anything is prepared.
+    #[test]
+    fn a_chat_and_a_terminal_of_one_session_cannot_both_launch() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let storage = Storage::new(root.path().join("state"));
+        let session_id = task_session(&storage, &project);
+        let app = tauri::test::mock_app();
+        app.manage(Workspace::at(storage));
+        app.manage(FakeAgent(Mutex::new((
+            "/bin/sh".into(),
+            vec!["-c".into(), "sleep 30".into()],
+        ))));
+        let workspace = app.state::<Workspace>();
+        let terminals = Arc::new(Terminals::new());
+        let chats = Arc::new(Chats::new());
+        let start_terminal = || {
+            crate::commands::session::start_terminal(
+                app.handle(),
+                &session_id,
+                80,
+                24,
+                &workspace,
+                &terminals,
+                &chats,
+                None,
+            )
+        };
+
+        // Held by a launch in progress: both modes are told so.
+        let held = terminals.reserve(&session_id).unwrap();
+        let busy = Err("This session is already starting.".to_string());
+        assert_eq!(
+            start_chat(app.handle(), &session_id, &workspace, &terminals, &chats),
+            busy
+        );
+        assert_eq!(start_terminal(), busy);
+        assert!(!chats.running(&session_id) && !terminals.running(&session_id));
+        drop(held);
+
+        // Released: the chat goes, and the terminal is then refused for it.
+        start_chat(app.handle(), &session_id, &workspace, &terminals, &chats).unwrap();
+        assert!(chats.running(&session_id));
+        assert_eq!(
+            start_terminal(),
+            Err("This session is running in the chat. Stop it first.".to_string())
+        );
+        assert!(!terminals.running(&session_id));
+        chats.stop(&session_id);
+    }
+
+    /// A chat and a terminal started at the same moment: at most one agent.
+    #[test]
+    fn a_chat_and_a_terminal_started_together_run_at_most_one_agent() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let storage = Storage::new(root.path().join("state"));
+        let session_id = task_session(&storage, &project);
+        let app = tauri::test::mock_app();
+        app.manage(Workspace::at(storage));
+        app.manage(FakeAgent(Mutex::new((
+            "/bin/sh".into(),
+            vec!["-c".into(), "sleep 30".into()],
+        ))));
+        let terminals = Arc::new(Terminals::new());
+        let chats = Arc::new(Chats::new());
+        for _ in 0..10 {
+            let go = Arc::new(std::sync::Barrier::new(2));
+            let chat = {
+                let (handle, id, terminals, chats, go) = (
+                    app.handle().clone(),
+                    session_id.clone(),
+                    Arc::clone(&terminals),
+                    Arc::clone(&chats),
+                    Arc::clone(&go),
+                );
+                std::thread::spawn(move || {
+                    let workspace = handle.state::<Workspace>();
+                    go.wait();
+                    start_chat(&handle, &id, &workspace, &terminals, &chats)
+                })
+            };
+            let terminal = {
+                let (handle, id, terminals, chats, go) = (
+                    app.handle().clone(),
+                    session_id.clone(),
+                    Arc::clone(&terminals),
+                    Arc::clone(&chats),
+                    Arc::clone(&go),
+                );
+                std::thread::spawn(move || {
+                    let workspace = handle.state::<Workspace>();
+                    go.wait();
+                    crate::commands::session::start_terminal(
+                        &handle, &id, 80, 24, &workspace, &terminals, &chats, None,
+                    )
+                })
+            };
+            let (chat, terminal) = (chat.join().unwrap(), terminal.join().unwrap());
+            assert!(
+                !(chats.running(&session_id) && terminals.running(&session_id)),
+                "two agents for one session: chat {chat:?}, terminal {terminal:?}"
+            );
+            chats.stop(&session_id);
+            terminals.stop(&session_id);
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            while (chats.running(&session_id) || terminals.running(&session_id))
+                && std::time::Instant::now() < deadline
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
+
     /// A stop ends a chat that would otherwise run for ever, and it counts as
     /// a stop, not an exit; a turn sent before then is written to the agent.
     #[test]
@@ -1455,7 +1577,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod starting_together {
     use super::*;
 

@@ -101,6 +101,24 @@ pub struct Terminals {
     /// id at once, which commands from several devices can be, must not both
     /// get as far as running an agent.
     starting: Mutex<HashSet<String>>,
+    /// Sessions being launched in either mode, a terminal or a chat: held
+    /// from before the launch is prepared until the process is running.
+    launching: Mutex<HashSet<String>>,
+}
+
+/// A session reserved for launching, in a terminal or a chat. Dropping it
+/// lets the session be launched again.
+pub struct Reservation<'a> {
+    terminals: &'a Terminals,
+    id: String,
+}
+
+impl Drop for Reservation<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut launching) = self.terminals.launching.lock() {
+            launching.remove(&self.id);
+        }
+    }
 }
 
 /// An id claimed for a start. Dropping it lets the id be started again.
@@ -126,6 +144,21 @@ impl Terminals {
         self.sessions
             .lock()
             .is_ok_and(|sessions| sessions.contains_key(id))
+    }
+
+    /// Reserves the session for a launch in either mode, before anything is
+    /// prepared for it: a terminal and a chat of one session started at once
+    /// would otherwise both get as far as running an agent, and a second start
+    /// of a running manager would replace its secret.
+    pub fn reserve(&self, id: &str) -> Result<Reservation<'_>, String> {
+        let mut launching = self.launching.lock().map_err(|_| "Terminals unavailable.")?;
+        if !launching.insert(id.to_string()) {
+            return Err("This session is already starting.".into());
+        }
+        Ok(Reservation {
+            terminals: self,
+            id: id.to_string(),
+        })
     }
 
     /// Claims `id` for a start, failing if it runs or is being started. Checked
