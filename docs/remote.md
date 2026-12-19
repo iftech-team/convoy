@@ -93,6 +93,13 @@ the sender may not send (an `event` from a non-host, an event name outside the
 list below) are answered with `error` and dropped. A device that stops reading
 and lets its queue fill is disconnected; it reconnects and asks again.
 
+Limits: a client has at most 256 calls open (more are answered `ok: false`,
+`Too many calls in flight`) and watches at most 32 hosts, 64 terminals each; a
+`watch` for a host the relay does not know is refused. A frame larger than 4 MiB
+from a phone, or 16 MiB from any other device, closes its socket. A pairing code
+belongs to whoever asked for it, and revoking that device voids it. After 10
+wrong secrets, tokens or codes in a minute an address is answered `429`.
+
 ## What a host exposes
 
 Every command its window can call, except the ones that act on the host's own
