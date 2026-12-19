@@ -815,6 +815,9 @@ function remoteAccess() {
     );
   }
   const link = status.state;
+  // A server that no longer knows this device lists nothing for it: the
+  // status line says what to do.
+  const signedOut = link === "signedOut";
   const server = groupBox(
     t("Server"),
     row(status.serverUrl, [t(LINK_STATES[link] ?? link), status.error && t(status.error)].filter(Boolean).join(" · "), `${dot(link === "online")}${button({ label: t("Disconnect"), action: "relay-forget" })}`) +
@@ -823,8 +826,9 @@ function remoteAccess() {
         t("Your phone and other computers can start, answer and stop agents on this one while Convoy is open."),
         `<button class="switch" data-relay-host="${status.hostEnabled ? "off" : "on"}" aria-pressed="${status.hostEnabled}" aria-label="${escape(t("Allow control from other devices"))}"></button>`,
       ) +
-      error,
+      (signedOut ? "" : error),
   );
+  if (signedOut) return server;
   const known = relay.devices;
   const devices = groupBox(
     t("Devices"),

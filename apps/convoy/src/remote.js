@@ -162,7 +162,7 @@ export function installRemote({ render, openModal, notifyHere, startQueue, stopQ
   }
 
   async function devices() {
-    if (!relay.status?.configured) return;
+    if (!relay.status?.configured || relay.status.state === "signedOut") return;
     const listed = await attempt("remote_devices");
     relay.devices = listed.ok ? listed.value : null;
     relay.error = listed.ok ? "" : listed.error;
