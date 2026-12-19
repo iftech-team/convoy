@@ -1905,10 +1905,7 @@ app.addEventListener("click", async (event) => {
       if (section === "Remote access") remote.devices();
       return;
     }
-    if (data.relayHow) {
-      state.relay.how = data.relayHow;
-      return render();
-    }
+    if (data.relayHow) return remote.joinHow(data.relayHow);
     if (data.relayHost) return remote.setHost(data.relayHost === "on");
     if (data.relayOpen) return remote.openHost(data.relayOpen);
     if (data.relayRevoke) return remote.revoke(data.relayRevoke);

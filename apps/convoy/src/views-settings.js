@@ -28,7 +28,7 @@ export const SECTIONS = [
   ["Accounts", "person", ["account", "profile", "login", "sign in", "claude", "codex"]],
   ["Worktrees", "git", ["git", "branch", "worktree", "worktree default", "branch prefix", "new sessions", "setup", "shared", "location", "status", "changes"]],
   ["Integrations", "link", ["linear", "jira", "atlassian", "peshbar", "notion", "issues", "import", "api key", "token", "mcp", "integrations"]],
-  ["Remote access", "cloud", ["remote", "server", "phone", "mobile", "relay", "host", "pair", "pairing", "qr", "code", "device", "devices", "headless", "android", "сервер", "телефон", "удалённый", "удаленный", "доступ"]],
+  ["Remote access", "server", ["remote", "server", "phone", "mobile", "relay", "host", "pair", "pairing", "qr", "code", "device", "devices", "headless", "android", "сервер", "телефон", "удалённый", "удаленный", "доступ"]],
   ["Skills", "book", ["skill", "skills", "instructions", "system prompt", "template", "markdown", "навык"]],
   ["Commands & shortcuts", "keyboard", ["prompt", "command", "snippet", "quick", "keyboard", "keys", "bindings", "palette", "shortcuts"]],
   ["Usage & limits", "limits", ["usage", "limits", "codex", "claude", "quota", "status line", "price", "prices", "cost", "tokens", "model", "estimate", "dollars", "цены", "стоимость"]],
@@ -801,13 +801,13 @@ function remoteAccess() {
     const secret = relay.how === "secret";
     return groupBox(
       t("Server"),
-      row(t("Server address"), t("Where Convoy Server runs, for example https://convoy.example.com."), `<input id="relay-url" class="pref-text pref-text--wide" placeholder="https://" spellcheck="false" />`) +
+      row(t("Server address"), t("Where Convoy Server runs, for example https://convoy.example.com."), `<input id="relay-url" class="pref-text pref-text--wide" placeholder="https://" value="${escape(relay.draft?.url ?? "")}" spellcheck="false" />`) +
         row(t("Join with"), "", `<div class="segmented">
-          <button data-relay-how="code" aria-pressed="${!secret}">${escape(t("Pairing code"))}</button>
-          <button data-relay-how="secret" aria-pressed="${secret}">${escape(t("Server secret"))}</button>
+          <button data-relay-how="code" aria-pressed="${!secret}">${escape(t("By code"))}</button>
+          <button data-relay-how="secret" aria-pressed="${secret}">${escape(t("By secret"))}</button>
         </div>`) +
         row(secret ? t("Server secret") : t("Pairing code"), secret ? t("The secret the server was started with.") : t("Made on a device that is already connected."), `<input id="relay-secret" class="pref-text" type="password" autocomplete="off" spellcheck="false" />`) +
-        row(t("This device's name"), "", `<input id="relay-name" class="pref-text" placeholder="${escape(t("This computer"))}" spellcheck="false" />`) +
+        row(t("This device's name"), "", `<input id="relay-name" class="pref-text" placeholder="${escape(t("This computer"))}" value="${escape(relay.draft?.name ?? "")}" spellcheck="false" />`) +
         row("", "", button({ label: relay.busy ? t("Connecting…") : t("Connect"), action: "relay-connect", kind: "primary", disabled: relay.busy })) +
         error,
       t("Remote access lets a phone, or a window on another computer, work with the agents on this one. It stays between you and your own server."),

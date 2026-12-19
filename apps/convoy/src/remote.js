@@ -82,12 +82,23 @@ export function installRemote({ render, openModal, notifyHere }) {
   // ---------------------------------------------------------- settings --
 
   const field = (id) => document.querySelector(`#${id}`)?.value.trim() ?? "";
+  /// What was typed in the form survives its redraws, such as switching how to join.
+  const keepDraft = () => {
+    relay.draft = { url: field("relay-url"), name: field("relay-name") };
+  };
   const failed = (error) => {
     relay.error = String(error);
     render();
   };
 
+  function joinHow(how) {
+    keepDraft();
+    relay.how = how;
+    render();
+  }
+
   async function connect() {
+    keepDraft();
     const serverUrl = field("relay-url");
     const secret = field("relay-secret");
     if (!serverUrl) return failed(t("Enter the server address."));
@@ -103,7 +114,8 @@ export function installRemote({ render, openModal, notifyHere }) {
     });
     relay.busy = false;
     if (!joined.ok) return failed(joined.error);
-    relay.status = joined.value;
+    // The link comes up on its own and says so with remote:status.
+    await refreshStatus();
     relay.devices = null;
     render();
     devices();
@@ -159,5 +171,5 @@ export function installRemote({ render, openModal, notifyHere }) {
     document.querySelector("#host-path")?.focus();
   }
 
-  return { start, watch, connect, forget, setHost, devices, pair, revoke, openHost, askPath, refreshStatus };
+  return { start, watch, joinHow, connect, forget, setHost, devices, pair, revoke, openHost, askPath, refreshStatus };
 }
