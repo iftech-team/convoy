@@ -142,7 +142,9 @@ Settings → Remote access joins the app to a Convoy Remote server
   window with `?remote=<host>`. `src/transport.js` sends its `invoke` and
   `listen` to that host; the window runs none of the drivers (monitor,
   pipeline, task import, keep-awake), which are the host's own window's.
-  Queues started from such a window do not carry on by themselves.
+  The task queue is the host window's state, so such a window starts and
+  stops it there (`remote_queue_start`, `remote_queue_stop`) and shows it from
+  `queue:changed`.
 - **Headless**: `convoy --headless` (or `CONVOY_HEADLESS=1`) is a host of kind
   `server`: no update check, no question on closing. With `CONVOY_REMOTE_URL`
   (`http://relay:8787`) and `CONVOY_REMOTE_TOKEN`, or `CONVOY_REMOTE_SECRET` to
