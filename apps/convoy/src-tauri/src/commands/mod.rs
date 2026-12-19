@@ -34,10 +34,44 @@ use crate::pty::Terminals;
 pub struct Workspace {
     pub storage: Storage,
     inner: Mutex<Option<CoreWorkspace>>,
-    /// What each project's tasks looked like after the last call, as a digest.
-    seen: Mutex<Option<HashMap<String, u64>>>,
+    /// The workspace file as the last call left it, and what each project's
+    /// tasks looked like then, as a digest.
+    seen: Mutex<Seen>,
     /// Told which projects' tasks changed, once the call that changed them is over.
     on_tasks: OnceLock<Box<dyn Fn(Vec<String>) + Send + Sync>>,
+}
+
+/// A cheap way to tell that the workspace was written since the last look:
+/// every write is a new file renamed into place, so its inode, time or size
+/// differ. Reading changes none of them, and costs one `stat`.
+#[derive(Clone, Copy, PartialEq, Default)]
+struct Stamp {
+    modified: Option<std::time::SystemTime>,
+    len: u64,
+    inode: u64,
+}
+
+impl Stamp {
+    fn of(file: &Path) -> Stamp {
+        let Ok(meta) = std::fs::metadata(file) else {
+            return Stamp::default();
+        };
+        #[cfg(unix)]
+        let inode = std::os::unix::fs::MetadataExt::ino(&meta);
+        #[cfg(not(unix))]
+        let inode = 0;
+        Stamp {
+            modified: meta.modified().ok(),
+            len: meta.len(),
+            inode,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Seen {
+    stamp: Stamp,
+    digests: HashMap<String, u64>,
 }
 
 /// One digest per project of its tasks, in order. A change to any field of
@@ -65,7 +99,7 @@ impl Workspace {
         Workspace {
             storage,
             inner: Mutex::new(None),
-            seen: Mutex::new(None),
+            seen: Mutex::new(Seen::default()),
             on_tasks: OnceLock::new(),
         }
     }
@@ -93,28 +127,15 @@ impl Workspace {
                 let loaded = CoreWorkspace::load(self.storage.workspace_file())
                     .map_err(|error| error.to_string())?;
                 // What was loaded is the baseline, not a change.
-                *self.seen.lock().map_err(|_| "Workspace unavailable.")? =
-                    Some(task_digests(&loaded.state().tasks));
+                *self.seen.lock().map_err(|_| "Workspace unavailable.")? = Seen {
+                    stamp: Stamp::of(&self.storage.workspace_file()),
+                    digests: task_digests(&loaded.state().tasks),
+                };
                 *guard = Some(loaded);
             }
             let workspace = guard.as_mut().expect("just loaded");
             let result = action(workspace);
-            let now = task_digests(&workspace.state().tasks);
-            let mut seen = self.seen.lock().map_err(|_| "Workspace unavailable.")?;
-            let before = seen.replace(now.clone());
-            let before = before.unwrap_or_default();
-            let changed: Vec<String> = now
-                .iter()
-                .filter(|(project, digest)| before.get(*project) != Some(digest))
-                .map(|(project, _)| project.clone())
-                .chain(
-                    before
-                        .keys()
-                        .filter(|project| !now.contains_key(*project))
-                        .cloned(),
-                )
-                .collect();
-            (result, changed)
+            (result, self.changed_tasks(workspace))
         };
         if !changed.is_empty() {
             if let Some(announce) = self.on_tasks.get() {
@@ -122,6 +143,41 @@ impl Workspace {
             }
         }
         result
+    }
+
+    /// The projects whose tasks differ from after the previous call. Nothing is
+    /// hashed unless the file was written, which reads never do, and nothing at
+    /// all when no one is told.
+    fn changed_tasks(&self, workspace: &CoreWorkspace) -> Vec<String> {
+        if self.on_tasks.get().is_none() {
+            return Vec::new();
+        }
+        let stamp = Stamp::of(&self.storage.workspace_file());
+        let Ok(mut seen) = self.seen.lock() else {
+            return Vec::new();
+        };
+        if seen.stamp == stamp && stamp != Stamp::default() {
+            return Vec::new();
+        }
+        let now = task_digests(&workspace.state().tasks);
+        let before = std::mem::replace(
+            &mut *seen,
+            Seen {
+                stamp,
+                digests: now.clone(),
+            },
+        )
+        .digests;
+        now.iter()
+            .filter(|(project, digest)| before.get(*project) != Some(digest))
+            .map(|(project, _)| project.clone())
+            .chain(
+                before
+                    .keys()
+                    .filter(|project| !now.contains_key(*project))
+                    .cloned(),
+            )
+            .collect()
     }
 
     /// Runs a core call that returns `Result`, turning its message into the
@@ -853,6 +909,39 @@ mod task_announcement_tests {
             rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap(),
             format!(r#"{{"projectIds":["{project}"]}}"#)
         );
+    }
+
+    /// Only a write can have changed a task, and a write is told from a read by
+    /// the file alone: nothing is hashed for a read.
+    #[test]
+    fn a_read_leaves_the_workspace_file_as_it_was_and_a_write_does_not() {
+        let directory =
+            std::env::temp_dir().join(format!("convoy-stamp-{}", convoy_core::workspace::new_id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let storage = Storage::new(directory.join("state"));
+        let app = tauri::test::mock_app();
+        app.manage(Workspace::at(storage.clone()));
+        let workspace = app.state::<Workspace>();
+        workspace.announce_tasks(app.handle().clone());
+        project::project_open(directory.to_string_lossy().into_owned(), app.state()).unwrap();
+        let project = workspace
+            .with(|w| Ok(w.state().projects[0].id.clone()))
+            .unwrap();
+
+        let settled = Stamp::of(&storage.workspace_file());
+        assert!(settled == workspace.seen.lock().unwrap().stamp);
+        workspace.with(|w| Ok(w.state().tasks.len())).unwrap();
+        assert!(
+            settled == Stamp::of(&storage.workspace_file()),
+            "a read does not touch the file"
+        );
+        assert!(settled == workspace.seen.lock().unwrap().stamp);
+
+        planning::task_save(input(&project, "First"), app.state()).unwrap();
+        let written = Stamp::of(&storage.workspace_file());
+        assert!(written != settled, "a write is a new file");
+        assert!(written == workspace.seen.lock().unwrap().stamp);
+        assert_eq!(workspace.seen.lock().unwrap().digests.len(), 1);
         std::fs::remove_dir_all(&directory).ok();
     }
 }
