@@ -154,7 +154,9 @@ Settings → Remote access joins the app to a Convoy Remote server
   beats a saved one), or `CONVOY_REMOTE_SECRET` (the relay's own secret, to
   get a token; not for containers, where it stays visible to every startup
   process). `CONVOY_REMOTE_NAME` names it. A server that is not up yet is asked
-  again with a growing pause; a refused code is logged and not retried.
+  again with a growing pause (a timeout or too many requests too); a refused
+  code is logged and not retried. A host the server signed out joins afresh with
+  the secret, or with a code it has not used yet.
   All `CONVOY_REMOTE_*` are removed from the process's environment at start,
   so agents and the commands they run never inherit them.
   it. It still opens a window, on a virtual display (Xvfb): the drivers are

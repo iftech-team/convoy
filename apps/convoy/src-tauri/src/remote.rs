@@ -105,6 +105,9 @@ pub struct Config {
     pub device_id: String,
     pub host_enabled: bool,
     pub name: String,
+    /// The pairing code a headless host last joined with. A code is good once:
+    /// one that is still in the environment after it was used is not asked again.
+    pub code_used: String,
 }
 
 impl Config {
@@ -440,6 +443,12 @@ pub fn start<R: Runtime>(app: AppHandle<R>) {
     tauri::async_runtime::spawn(async move { keep_connected(task_app, remote).await });
 }
 
+/// Whether the server's answer to a request to join is final. A refusal is;
+/// being asked to wait (a timeout, too many requests) is not.
+fn final_refusal(status: Option<u16>) -> bool {
+    matches!(status, Some(400..=499)) && !matches!(status, Some(408 | 429))
+}
+
 /// Why a headless app could not join the server it was told to.
 enum Enrolment {
     /// The server could not be reached or failed: try again later.
@@ -488,10 +497,15 @@ fn enroll_from_environment(remote: &Remote) -> Result<(), Enrolment> {
     {
         return save(&|_| {});
     }
-    let (path, body) = match (&env.code, &env.secret) {
+    let code = env
+        .code
+        .as_deref()
+        .map(str::trim)
+        .filter(|code| *code != current.code_used);
+    let (path, body) = match (code, &env.secret) {
         (Some(code), _) => (
             "api/pair",
-            json!({"code": code.trim(), "name": name, "kind": "server"}),
+            json!({"code": code, "name": name, "kind": "server"}),
         ),
         (_, Some(secret)) => (
             "api/bootstrap",
@@ -499,16 +513,21 @@ fn enroll_from_environment(remote: &Remote) -> Result<(), Enrolment> {
         ),
         _ => return Ok(()),
     };
-    let (device_id, token) =
-        enroll(&url, path, body).map_err(|(status, message)| match status {
-            Some(400..=499) => Enrolment::Refused(message),
-            _ => Enrolment::Retry(message),
-        })?;
+    let (device_id, token) = enroll(&url, path, body).map_err(|(status, message)| {
+        if final_refusal(status) {
+            Enrolment::Refused(message)
+        } else {
+            Enrolment::Retry(message)
+        }
+    })?;
     remote.reenroll.store(false, Ordering::Relaxed);
     save(&|config| {
         config.server_url = url.clone();
         config.token = token.clone();
         config.device_id = device_id.clone();
+        if let Some(code) = code {
+            config.code_used = code.to_string();
+        }
     })
 }
 
@@ -605,9 +624,15 @@ async fn keep_connected<R: Runtime>(app: AppHandle<R>, remote: Arc<Remote>) {
                     Some(error),
                 );
                 if signed_out {
-                    // With the server's secret a headless host joins afresh;
-                    // otherwise only a person connecting it again helps.
-                    if remote.headless && remote.environment.secret.is_some() {
+                    // With the server's secret, or a pairing code not yet used, a
+                    // headless host joins afresh; otherwise only a person
+                    // connecting it again helps.
+                    let spare_code = remote
+                        .environment
+                        .code
+                        .as_deref()
+                        .is_some_and(|code| code.trim() != remote.config().code_used);
+                    if remote.headless && (remote.environment.secret.is_some() || spare_code) {
                         remote.reenroll.store(true, Ordering::Relaxed);
                     } else {
                         remote.changed(&app);
@@ -966,6 +991,7 @@ pub fn remote_connect(
             device_id,
             host_enabled: hosting,
             name,
+            code_used: String::new(),
         };
     })?;
     remote.changed(&app);
@@ -1486,11 +1512,14 @@ mod tests {
             std::env::vars().all(|(key, _)| !key.starts_with("CONVOY_REMOTE_")),
             "no CONVOY_REMOTE_* is left in the process"
         );
-        // What an agent or a setup command would see.
-        let child = std::process::Command::new("env").output().unwrap();
-        let seen = String::from_utf8_lossy(&child.stdout);
-        assert!(!seen.contains("CONVOY_REMOTE_"), "{seen}");
-        assert!(!seen.contains("the-secret"));
+        #[cfg(unix)]
+        {
+            // What an agent or a setup command would see.
+            let child = std::process::Command::new("env").output().unwrap();
+            let seen = String::from_utf8_lossy(&child.stdout);
+            assert!(!seen.contains("CONVOY_REMOTE_"), "{seen}");
+            assert!(!seen.contains("the-secret"));
+        }
     }
 
     #[test]
@@ -1646,6 +1675,63 @@ mod tests {
         // A token already saved for that server is kept; nothing is asked again.
         assert!(enroll_from_environment(&remote).is_ok());
         assert_eq!(remote.config().token, "t1");
+    }
+
+    #[test]
+    fn only_a_final_answer_stops_the_asking() {
+        for status in [400, 401, 403, 404, 410] {
+            assert!(final_refusal(Some(status)), "{status}");
+        }
+        for status in [408, 429, 500, 502, 503] {
+            assert!(!final_refusal(Some(status)), "{status}");
+        }
+        assert!(!final_refusal(None));
+    }
+
+    #[test]
+    fn a_server_that_says_to_wait_is_asked_again() {
+        let (url, _request) = server("429 Too Many Requests", r#"{"error":"Try again later"}"#);
+        let (remote, _folder) = headless(&url, |env| env.code = Some("abcd1234".into()));
+        assert!(matches!(
+            enroll_from_environment(&remote),
+            Err(Enrolment::Retry(_))
+        ));
+        assert!(remote.config().token.is_empty());
+        assert!(
+            remote.config().code_used.is_empty(),
+            "a code that was not accepted is not spent"
+        );
+    }
+
+    #[test]
+    fn a_new_code_replaces_a_token_the_server_signed_out_and_is_used_once() {
+        let (url, request) = server("200 OK", r#"{"device_id":"d2","token":"t2"}"#);
+        let (remote, _folder) = headless(&url, |env| env.code = Some("fresh123".into()));
+        remote
+            .update(|config| {
+                config.server_url = url.clone();
+                config.token = "revoked".into();
+                config.device_id = "d1".into();
+                config.code_used = "old-code".into();
+            })
+            .unwrap();
+        // Joined with the saved token as long as the server takes it.
+        assert!(enroll_from_environment(&remote).is_ok());
+        assert_eq!(remote.config().token, "revoked");
+        // Signed out: the code that was not yet used is tried.
+        remote.reenroll.store(true, Ordering::Relaxed);
+        assert!(enroll_from_environment(&remote).is_ok());
+        let config = remote.config();
+        assert_eq!(
+            (config.token.as_str(), config.code_used.as_str()),
+            ("t2", "fresh123")
+        );
+        assert!(request.join().unwrap().contains("fresh123"));
+        // Signed out again with the same code in the environment: nothing to
+        // try, and no request is made (the server above answered only once).
+        remote.reenroll.store(true, Ordering::Relaxed);
+        assert!(enroll_from_environment(&remote).is_ok());
+        assert_eq!(remote.config().token, "t2");
     }
 
     #[test]
