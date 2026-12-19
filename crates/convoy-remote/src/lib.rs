@@ -23,6 +23,7 @@ pub const FORWARDED_EVENTS: &[&str] = &[
     "task:sync",
     "usage:updated",
     "agent:state",
+    "queue:changed",
 ];
 
 /// The one event sent only to clients watching its terminal.

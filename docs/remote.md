@@ -103,11 +103,16 @@ macOS import). Those answer `ok: false`.
 Events forwarded: `session:changed`, `session:spawned`, `terminal:data`,
 `terminal:exit`, `terminal:trouble`, `chat:event`, `automation:changed`,
 `automation:finished`, `skills:changed`, `task:qa`, `task:qa-check`,
-`task:sync`, `usage:updated`, and `agent:state`.
+`task:sync`, `usage:updated`, `agent:state` and `queue:changed`.
 
 `agent:state` is `{id, state}` with `state` one of `working`, `waiting`, `done`,
 `idle`: the same state the host's sidebar shows. `remote_agent_states` returns
 all of them as `{<session id>: state}`, for a client that has just connected.
+
+The task queue runs in the host's window, so a client starts and stops it
+through the host: `remote_queue_start {projectId}` and `remote_queue_stop
+{projectId}`. `remote_queues` returns the project ids whose queue runs, and
+`queue:changed` carries the same list, `{projects: [id]}`, whenever it changes.
 
 ## Running the server
 
