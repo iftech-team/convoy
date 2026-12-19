@@ -32,13 +32,14 @@ phone and any desktop.
 The server is configured with one secret, `CONVOY_SERVER_SECRET`. Every other
 credential is a device token, issued once and stored hashed.
 
-- `POST /api/bootstrap` `{secret, name, kind}` → `{device_id, token}`. For the
-  first desktop and for the server host, which are given the secret.
-- `POST /api/pair-codes` (Bearer token or secret) → `{code, expires_at, link}`.
-  A one-time code, valid ten minutes. `link` is
+- `POST /api/bootstrap` `{secret, name, kind}` → `{device_id, token}`. Only on
+  the server's own machine, see below.
+- `POST /api/pair-codes` (Bearer token or secret), optionally `{host_only}` →
+  `{code, expires_at, link}`. A one-time code, valid ten minutes. `link` is
   `convoy://pair?server=<url-encoded base URL>&code=<code>`, shown as a QR code.
 - `POST /api/pair` `{code, name, kind}` → `{device_id, token}`.
-- `GET /api/devices` (Bearer) → `[{id, name, kind, created_at, last_seen, online}]`.
+- `GET /api/devices` (Bearer) →
+  `[{id, name, kind, host_only, created_at, last_seen, online}]`.
 - `DELETE /api/devices/{id}` (Bearer) → revokes the token and closes its socket.
 - `GET /api/health` → `{ok: true, version}`.
 
@@ -46,7 +47,17 @@ credential is a device token, issued once and stored hashed.
 a 4xx/5xx status.
 
 Where the text above says Bearer, the secret works too, so the owner can manage
-devices without one (`convoy-server pair-code` does). `DELETE` answers
+devices without one (`convoy-server pair-code` does). The secret is taken only
+on the server's own machine: from loopback, in a request no proxy handed on
+(none of `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`,
+`X-Real-IP`, `Forwarded`). Anywhere else it is a wrong token.
+
+A device either acts for the owner or only hosts. One that only hosts is a
+device of kind `server`, or one paired with a `host_only` code whatever kind it
+gave. Its token lies beside the agents it runs, so it is good for hosting
+alone: `pair-codes` and `devices` answer it 403, and on the socket it is not a
+client even if its `hello` says so: it calls no host and is sent no host's
+events. `DELETE` answers
 `{ok: true}`. A code is typed by hand, so it is matched case-insensitively. The
 `link` base is `CONVOY_SERVER_PUBLIC_URL`, else the address the request came in
 on (`X-Forwarded-Proto` and `X-Forwarded-Host` from a proxy, else `Host`).
