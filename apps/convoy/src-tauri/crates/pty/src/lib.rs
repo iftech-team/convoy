@@ -10,7 +10,7 @@
 //! second, and a poll would either lag behind it or spin.
 
 use portable_pty::{CommandBuilder, MasterPty, NativePtySystem, PtySize, PtySystem};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
 
@@ -96,6 +96,25 @@ struct Session {
 #[derive(Default)]
 pub struct Terminals {
     sessions: Mutex<HashMap<String, Session>>,
+    /// Ids being started: claimed before the process exists and released once
+    /// the session is registered (or the start failed). Two starts of the same
+    /// id at once, which commands from several devices can be, must not both
+    /// get as far as running an agent.
+    starting: Mutex<HashSet<String>>,
+}
+
+/// An id claimed for a start. Dropping it lets the id be started again.
+struct Starting<'a> {
+    terminals: &'a Terminals,
+    id: String,
+}
+
+impl Drop for Starting<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut starting) = self.terminals.starting.lock() {
+            starting.remove(&self.id);
+        }
+    }
 }
 
 impl Terminals {
@@ -107,6 +126,20 @@ impl Terminals {
         self.sessions
             .lock()
             .is_ok_and(|sessions| sessions.contains_key(id))
+    }
+
+    /// Claims `id` for a start, failing if it runs or is being started. Checked
+    /// and claimed under one lock, so only one of two racing starts gets it.
+    fn claim(&self, id: &str) -> Result<Starting<'_>, String> {
+        let sessions = self.sessions.lock().map_err(|_| "Terminals unavailable.")?;
+        let mut starting = self.starting.lock().map_err(|_| "Terminals unavailable.")?;
+        if sessions.contains_key(id) || !starting.insert(id.to_string()) {
+            return Err("This session is already running.".into());
+        }
+        Ok(Starting {
+            terminals: self,
+            id: id.to_string(),
+        })
     }
 
     pub fn ids(&self) -> Vec<String> {
@@ -128,9 +161,7 @@ impl Terminals {
             cols,
             rows,
         } = launch;
-        if self.running(id) {
-            return Err("This session is already running.".into());
-        }
+        let _claimed = self.claim(id)?;
 
         let pty = NativePtySystem::default();
         let pair = pty

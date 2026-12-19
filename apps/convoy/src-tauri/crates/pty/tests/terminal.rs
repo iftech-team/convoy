@@ -245,3 +245,77 @@ fn stopping_takes_the_whole_process_tree() {
         "grandchild {child} survived the stop"
     );
 }
+
+/// Commands from several devices arrive together. Starting one session twice
+/// must run one agent, not two.
+#[test]
+fn starting_a_session_twice_at_once_runs_one_agent() {
+    let terminals = Arc::new(Terminals::new());
+    let (sink, _output, _endings) = Recorder::new(&terminals);
+    let (program, args) = sleeps();
+    let go = Arc::new(std::sync::Barrier::new(8));
+    let starts: Vec<_> = (0..8)
+        .map(|_| {
+            let (terminals, sink, go, args) = (
+                Arc::clone(&terminals),
+                Arc::clone(&sink),
+                Arc::clone(&go),
+                args.clone(),
+            );
+            std::thread::spawn(move || {
+                go.wait();
+                terminals.start(
+                    sink,
+                    Launch {
+                        id: "twice",
+                        program,
+                        args: &args,
+                        cwd: root(),
+                        env: &environment(),
+                        cols: 80,
+                        rows: 24,
+                    },
+                )
+            })
+        })
+        .collect();
+    let results: Vec<_> = starts
+        .into_iter()
+        .map(|start| start.join().unwrap())
+        .collect();
+    let started = results.iter().filter(|result| result.is_ok()).count();
+    assert_eq!(started, 1, "{results:?}");
+    for refused in results.iter().filter_map(|result| result.as_ref().err()) {
+        assert_eq!(refused, "This session is already running.");
+    }
+    assert_eq!(terminals.ids(), vec!["twice".to_string()]);
+    // A failed start gives the id back: it can be started once the first is gone.
+    terminals.stop("twice");
+    let deadline = Instant::now() + Duration::from_secs(25);
+    while terminals.running("twice") && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!terminals.running("twice"));
+}
+
+#[test]
+fn a_start_that_fails_does_not_keep_the_id() {
+    let terminals = Arc::new(Terminals::new());
+    let (sink, _output, _endings) = Recorder::new(&terminals);
+    let missing = terminals.start(
+        Arc::clone(&sink) as Arc<dyn Sink>,
+        Launch {
+            id: "broken",
+            program: "/nonexistent/program",
+            args: &[],
+            cwd: root(),
+            env: &environment(),
+            cols: 80,
+            rows: 24,
+        },
+    );
+    assert!(missing.is_err());
+    launch(&terminals, sink, "broken", sleeps());
+    assert!(terminals.running("broken"));
+    terminals.stop("broken");
+}

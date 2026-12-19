@@ -10,7 +10,7 @@
 use convoy_core::chat::{ChatEvent, Decision, Driver, Image, PendingApprovals};
 use convoy_core::session::{mark_started, plan_chat_launch_with, ChatPlan};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{ChildStdin, Command, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
@@ -100,14 +100,46 @@ struct Chat {
 #[derive(Default)]
 pub struct Chats {
     sessions: Mutex<HashMap<String, Chat>>,
+    /// Ids being started, claimed before the agent's process exists and
+    /// released once it is registered, so two starts of one id at once (commands
+    /// from several devices) cannot both run an agent.
+    starting: Mutex<HashSet<String>>,
     /// The last list of models each session's agent reported, kept after it
     /// stops so a window opened later can offer them.
     models: Mutex<HashMap<String, ChatEvent>>,
 }
 
+/// An id claimed for a start. Dropping it lets the id be started again.
+struct Starting<'a> {
+    chats: &'a Chats,
+    id: String,
+}
+
+impl Drop for Starting<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut starting) = self.chats.starting.lock() {
+            starting.remove(&self.id);
+        }
+    }
+}
+
 impl Chats {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Claims `id` for a start, failing if it runs or is being started. Checked
+    /// and claimed under one lock.
+    fn claim(&self, id: &str) -> Result<Starting<'_>, String> {
+        let sessions = self.sessions.lock().map_err(|_| "Chat unavailable.")?;
+        let mut starting = self.starting.lock().map_err(|_| "Chat unavailable.")?;
+        if sessions.contains_key(id) || !starting.insert(id.to_string()) {
+            return Err("This session is already running.".into());
+        }
+        Ok(Starting {
+            chats: self,
+            id: id.to_string(),
+        })
     }
 
     pub fn running(&self, id: &str) -> bool {
@@ -145,9 +177,7 @@ impl Chats {
             env,
             driver,
         } = launch;
-        if self.running(id) {
-            return Err("This session is already running.".into());
-        }
+        let _claimed = self.claim(id)?;
 
         let mut command = Command::new(program);
         command
@@ -1422,5 +1452,80 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(chats.approvals().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod starting_together {
+    use super::*;
+
+    struct Quiet;
+
+    impl ChatSink for Quiet {
+        fn event(&self, _id: &str, _event: &ChatEvent) {}
+        fn ended(&self, _id: &str, _how: Ended) {}
+    }
+
+    /// Commands from several devices arrive together. Starting one chat twice
+    /// must run one agent, not two.
+    #[test]
+    fn starting_a_chat_twice_at_once_runs_one_agent() {
+        let chats = Arc::new(Chats::new());
+        let go = Arc::new(std::sync::Barrier::new(8));
+        let cwd = std::env::temp_dir();
+        let starts: Vec<_> = (0..8)
+            .map(|_| {
+                let (chats, go, cwd) = (Arc::clone(&chats), Arc::clone(&go), cwd.clone());
+                std::thread::spawn(move || {
+                    go.wait();
+                    chats.start(
+                        Arc::new(Quiet),
+                        ChatLaunch {
+                            id: "twice",
+                            program: "/bin/sh",
+                            args: &["-c".to_string(), "sleep 30".to_string()],
+                            cwd: &cwd,
+                            env: &[("PATH".to_string(), "/usr/bin:/bin".to_string())],
+                            driver: Driver::Claude(convoy_core::chat::claude::ClaudeStream::new(
+                                "s",
+                            )),
+                        },
+                    )
+                })
+            })
+            .collect();
+        let results: Vec<_> = starts
+            .into_iter()
+            .map(|start| start.join().unwrap())
+            .collect();
+        let started = results.iter().filter(|result| result.is_ok()).count();
+        assert_eq!(started, 1, "{results:?}");
+        for refused in results.iter().filter_map(|result| result.as_ref().err()) {
+            assert_eq!(refused, "This session is already running.");
+        }
+        assert_eq!(chats.ids(), vec!["twice".to_string()]);
+        chats.stop("twice");
+    }
+
+    #[test]
+    fn a_start_that_fails_does_not_keep_the_id() {
+        let chats = Arc::new(Chats::new());
+        let cwd = std::env::temp_dir();
+        let launch = |program: &'static str| {
+            chats.start(
+                Arc::new(Quiet),
+                ChatLaunch {
+                    id: "broken",
+                    program,
+                    args: &["-c".to_string(), "sleep 30".to_string()],
+                    cwd: &cwd,
+                    env: &[],
+                    driver: Driver::Claude(convoy_core::chat::claude::ClaudeStream::new("s")),
+                },
+            )
+        };
+        assert!(launch("/nonexistent/program").is_err());
+        assert!(launch("/bin/sh").is_ok());
+        chats.stop("broken");
     }
 }
