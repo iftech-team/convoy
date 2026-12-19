@@ -4193,6 +4193,7 @@ async function applyPipeline(actions) {
           await loadSessions();
           loaded = true;
         }
+        await knowSession(action.session);
         await startSession(action.session, { background: true });
         break;
       case "send":
@@ -4442,6 +4443,7 @@ async function advanceQueue(projectId) {
       return render();
     }
     await loadSessions();
+    await knowSession(sessionId);
     await startSession(sessionId, { background: next.length > 1 });
     // The devices hear of the agent the queue started; the window knows already.
     emitLocal("session:changed", "");
@@ -4851,6 +4853,15 @@ function runPalette(index) {
 
 /// Every start goes through here: a session shown as a chat starts its agent
 /// in chat mode, any other in a terminal.
+/// A session made in a project the window does not show — by a queue or a
+/// pipeline step — is read by itself, so it starts in the mode it is set to
+/// and not in the default.
+async function knowSession(id) {
+  if (anySession(id)) return;
+  const detail = await call("session_detail", { id });
+  if (detail) state.allSessions = [...state.allSessions.filter((item) => item.id !== id), detail];
+}
+
 async function startSession(id, { background = false } = {}) {
   if (viewOf(anySession(id)) !== "chat") return terminal.start(id, { background });
   if (!background) {
