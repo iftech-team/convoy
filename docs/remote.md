@@ -103,7 +103,8 @@ macOS import). Those answer `ok: false`.
 Events forwarded: `session:changed`, `session:spawned`, `terminal:data`,
 `terminal:exit`, `terminal:trouble`, `chat:event`, `automation:changed`,
 `automation:finished`, `skills:changed`, `task:qa`, `task:qa-check`,
-`task:sync`, `usage:updated`, `agent:state` and `queue:changed`.
+`task:sync`, `usage:updated`, `agent:state`, `queue:changed` and
+`tasks:changed`.
 
 `agent:state` is `{id, state}` with `state` one of `working`, `waiting`, `done`,
 `idle`: the same state the host's sidebar shows. `remote_agent_states` returns
@@ -113,6 +114,11 @@ The task queue runs in the host's window, so a client starts and stops it
 through the host: `remote_queue_start {projectId}` and `remote_queue_stop
 {projectId}`. `remote_queues` returns the project ids whose queue runs, and
 `queue:changed` carries the same list, `{projects: [id]}`, whenever it changes.
+
+`tasks:changed` is `{projectIds: [id]}`: the projects whose tasks changed, from
+whatever changed them (a window, a device, the queue, a pipeline step, an import
+from a tracker). It says where to look, not what changed: a client reads the
+tasks again if it shows one of those projects.
 
 ## Running the server
 
