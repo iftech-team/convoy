@@ -224,13 +224,23 @@ export function applySettings() {
 export const shownIds = () =>
   [...terminals].filter(([, entry]) => entry.opened && entry.host.isConnected).map(([id]) => id).sort();
 
-/// Output sent while the link to the host was down never arrived: the terminal
-/// is emptied, so what the host kept can be shown again in its place.
-export function reload(id) {
+/// Output sent while the link to the host was down never arrived: what the host
+/// kept of the terminal is shown in place of what this window has. Output that
+/// comes while it is asked for waits and follows it, and if the host does not
+/// answer, nothing is cleared.
+export async function reload(id) {
   const entry = terminals.get(id);
   if (!entry) return;
-  entry.terminal.reset();
-  entry.restored = false;
+  const waiting = [];
+  entry.waiting = waiting;
+  const text = await call("session_output", { id });
+  entry.waiting = null;
+  if (typeof text === "string") {
+    entry.terminal.reset();
+    entry.restored = false;
+    restore(id, text);
+  }
+  for (const data of waiting) entry.terminal.write(data);
 }
 
 /// Whether any output of the session has reached this window.
@@ -279,7 +289,8 @@ export async function wire() {
     const entry = terminalFor(payload.id);
     entry.restored = true;
     entry.live = true;
-    entry.terminal.write(payload.data);
+    if (entry.waiting) entry.waiting.push(payload.data);
+    else entry.terminal.write(payload.data);
     if (!entry.missing && MISSING.test(payload.data)) {
       entry.missing = true;
       changed();

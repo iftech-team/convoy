@@ -167,6 +167,8 @@ export function reduce(chat, event, replay = false) {
         item.resolved = null;
         // When it started waiting, for the inbox; asked again keeps it.
         item.at ??= Date.now();
+        // When this window heard of it, to tell it from a snapshot read earlier.
+        item.seen = Date.now();
         chat.approvals.add(event.request);
       }
       break;
@@ -239,6 +241,30 @@ export function adoptApprovals(list) {
   return [...sessions];
 }
 
+/// Like `adoptApprovals`, for a snapshot read after a break: what the snapshot
+/// no longer holds was answered elsewhere meanwhile, and is let go. An approval
+/// this window heard of after `since`, when the read began, is newer than the
+/// snapshot and stays.
+export function syncApprovals(list, since) {
+  const waiting = new Set((Array.isArray(list) ? list : []).map((entry) => entry?.event?.request).filter(Boolean));
+  for (const [id, chat] of state.chats) {
+    let released = false;
+    for (const request of [...chat.approvals]) {
+      const item = chat.index.get(`p:${request}`);
+      if (waiting.has(request) || (item?.seen ?? 0) >= since) continue;
+      if (item && !item.resolved) {
+        item.resolved = "answered";
+        item.busy = false;
+      }
+      chat.approvals.delete(request);
+      chat.answered.add(request);
+      released = true;
+    }
+    if (released) refresh(id);
+  }
+  return adoptApprovals(list);
+}
+
 /// Every approval a chat is waiting on, in any session, oldest first.
 export function waitingApprovals() {
   const list = [];
@@ -289,12 +315,14 @@ function loadHistory(id) {
 }
 
 /// After the link to a host dropped and came back, what happened in between
-/// never arrived: every conversation this window has read is read again.
+/// never arrived. The conversations on screen are read again at once; the
+/// others are marked, and read when they are next shown.
 export function reloadHistories() {
+  const shown = new Set([state.sessionId, ...state.panes.slice(0, state.layout)]);
   for (const [id, chat] of state.chats) {
     if (!chat.loaded) continue;
     chat.loaded = false;
-    loadHistory(id);
+    if (shown.has(id)) loadHistory(id);
   }
 }
 

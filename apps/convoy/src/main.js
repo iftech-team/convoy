@@ -61,7 +61,7 @@ import { chooseTheme } from "./themes.js";
 import { applyMonoFont, chooseMonoFont, setCustomMonoFont } from "./fonts.js";
 import { dialogView, effortLevels, sweepChoices, sweepGroups, sweepProject, sweepVisible } from "./dialogs.js";
 import * as terminal from "./terminal.js";
-import { adoptApprovals, answer, chatEvent, chatExited, chatSnapshot, chatText, historyChanged, insertDraft, mountChat, reloadHistories, rememberScroll, sendText, shownAsTranscript, viewOf, waitingFor } from "./views-chat.js";
+import { answer, chatEvent, chatExited, chatSnapshot, chatText, historyChanged, insertDraft, mountChat, reloadHistories, rememberScroll, syncApprovals, sendText, shownAsTranscript, viewOf, waitingFor } from "./views-chat.js";
 import { inboxItems } from "./views-inbox.js";
 import {
   header,
@@ -4948,13 +4948,14 @@ async function rereadHost() {
   await reloadTasks();
   await adoptWaiting();
   reloadHistories();
-  for (const id of terminal.shownIds()) if (state.running.includes(id)) terminal.reload(id);
+  await Promise.all(terminal.shownIds().filter((id) => state.running.includes(id)).map((id) => terminal.reload(id)));
 }
 
 async function adoptWaiting() {
+  const since = Date.now();
   const listed = await attempt("chat_approvals");
   if (!listed.ok) return;
-  for (const id of adoptApprovals(listed.value)) setAgentState(id, "waiting");
+  for (const id of syncApprovals(listed.value, since)) setAgentState(id, "waiting");
   render();
   updateBadge();
 }

@@ -20,7 +20,9 @@ try {
     const callbacks = new Map();
     window.emitTauri = (event, payload) => (listeners[event] ?? []).forEach((handler) => callbacks.get(handler)?.({ event, id: 0, payload }));
     const settings = { theme: "light", default_view: "terminal", default_agent: "claude", font_size: 13, scrollback: 10000, claude_usage: false, notifications: false, keep_awake: "off", hibernate_minutes: 0, shortcuts: {} };
+    window.approvals = [{ id: "builder", at: Date.now() - 5000, event: { type: "approval", request: "r1", kind: "command", title: "rm -rf build", detail: "" } }];
     const hosted = async (cmd, args) => {
+      if (cmd === "chat_approvals") return window.approvals;
       if (cmd === "settings_read") return { ...settings, storage: "/srv/convoy" };
       if (cmd === "workspace_read") return { projects: [], sessions: [], running: [], storage: "/srv/convoy/workspace.json" };
       if (cmd === "remote_agent_states") return { builder: "waiting" };
@@ -56,6 +58,7 @@ try {
   assert.ok(first.includes("workspace_read") && first.includes("remote_agent_states"), first.join());
   // Approvals asked before the window opened are waiting on the host.
   assert.ok(first.includes("chat_approvals"), first.join());
+  await page.locator(".inbox-button__badge", { hasText: "1" }).waitFor();
   assert.ok(await page.evaluate(() => window.checkCalls.some((c) => c.cmd === "remote_invoke" && c.args.host === "h1")));
 
   // The host's own window runs the drivers; this one must not run them twice.
@@ -82,12 +85,15 @@ try {
   const count = (cmd) => page.evaluate((name) => window.checkCalls.filter((c) => c.cmd === "remote_invoke" && c.args.cmd === name).length, cmd);
   const before = { workspace: await count("workspace_read"), approvals: await count("chat_approvals"), states: await count("remote_agent_states") };
   const host = (online) => ({ id: "h1", name: "Build server", kind: "server", version: "0.1.0", platform: "linux", online, last_seen: 0 });
+  // It is answered from another device while the link is down.
+  await page.evaluate(() => (window.approvals = []));
   await page.evaluate((offline) => window.emitTauri("remote:hosts", [offline]), host(false));
   await page.waitForTimeout(300);
   assert.equal(await count("workspace_read"), before.workspace, "nothing is read while the host is away");
   await page.evaluate((online) => window.emitTauri("remote:hosts", [online]), host(true));
   await page.waitForFunction((was) => window.checkCalls.filter((c) => c.cmd === "remote_invoke" && c.args.cmd === "chat_approvals").length > was, before.approvals);
   assert.ok((await count("workspace_read")) > before.workspace, "the workspace is read again");
+  await page.locator(".inbox-button__badge").waitFor({ state: "detached" });
   assert.ok((await count("remote_agent_states")) > before.states, "the agents' states are read again");
   assert.deepEqual(errors, []);
   console.log("PASS: a window on another host talks only to that host, runs no drivers, takes a folder as a path, follows the host's events, and reads everything again when the host comes back.");
