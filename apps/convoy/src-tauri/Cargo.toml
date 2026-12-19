@@ -44,6 +44,16 @@ trash = "5.2"
 # Updates from the latest GitHub release, checked against the public key in
 # tauri.conf.json before anything is installed.
 tauri-plugin-updater = "2"
+# Convoy Remote: the socket to the relay, its frames, the pairing QR code. The
+# TLS provider and roots are named here because the socket must not depend on
+# whichever provider another crate happened to enable.
+convoy-remote = { path = "../../../crates/convoy-remote" }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 
 # A chat's agent runs in its own process group, and a stop signals the group.
 [target.'cfg(unix)'.dependencies]

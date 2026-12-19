@@ -16,6 +16,7 @@ mod pipeline;
 mod power;
 mod pty;
 mod qa;
+mod remote;
 mod skills;
 mod sync;
 mod tasks;
@@ -89,13 +90,18 @@ pub fn run() {
         // quits, so it asks first when agents are running.
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                // A window on another host just closes.
+                if window.label() != "main" {
+                    return;
+                }
                 if cfg!(target_os = "macos") {
                     api.prevent_close();
                     let _ = window.hide();
                     return;
                 }
                 let running = agents_running(window.app_handle());
-                if running > 0 {
+                // A server has no one to ask.
+                if running > 0 && !remote::headless() {
                     api.prevent_close();
                     let _ = window.emit("window:closing", running);
                 }
@@ -113,6 +119,7 @@ pub fn run() {
         .manage(helpers::Helpers::default())
         .manage(automations::Automations::default())
         .manage(update::Updates::default())
+        .manage(remote::Remote::new(remote::headless()))
         .setup(|app| {
             #[cfg(target_os = "macos")]
             if let Ok(folder) = app.path().app_log_dir() {
@@ -121,7 +128,10 @@ pub fn run() {
             helpers::start_poller(app.handle().clone());
             automations::start_scheduler(app.handle().clone());
             sync::start_worker(app.handle().clone());
-            update::start_worker(app.handle().clone());
+            if !remote::headless() {
+                update::start_worker(app.handle().clone());
+            }
+            remote::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -291,6 +301,20 @@ pub fn run() {
             update::update_check,
             update::update_install,
             quit_now,
+            remote::remote_status,
+            remote::remote_hosts,
+            remote::remote_connect,
+            remote::remote_forget,
+            remote::remote_set_host,
+            remote::remote_pair_code,
+            remote::remote_devices,
+            remote::remote_device_revoke,
+            remote::remote_invoke,
+            remote::remote_watch,
+            remote::remote_publish_state,
+            remote::remote_agent_states,
+            remote::remote_notify,
+            remote::remote_open_host,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Convoy")
@@ -302,7 +326,7 @@ pub fn run() {
                 api, code: None, ..
             } => {
                 let running = agents_running(app);
-                if running > 0 {
+                if running > 0 && !remote::headless() {
                     api.prevent_exit();
                     if let Some(window) = app.get_webview_window("main") {
                         let _ = window.show();

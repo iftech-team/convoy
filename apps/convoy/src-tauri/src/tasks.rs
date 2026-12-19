@@ -769,14 +769,9 @@ pub fn task_agent(
     })
 }
 
-/// Open the saved tracker link using the system browser.
-#[tauri::command]
-pub fn issue_open(
-    id: String,
-    app: tauri::AppHandle,
-    workspace: State<'_, Workspace>,
-) -> Result<(), String> {
-    use tauri_plugin_opener::OpenerExt;
+/// The tracker link saved on a task. Only a link the task recorded, and only
+/// HTTP or HTTPS, is ever opened.
+pub fn issue_url(workspace: &Workspace, id: &str) -> Result<String, String> {
     let url = workspace.with(|workspace| {
         workspace
             .state()
@@ -790,22 +785,12 @@ pub fn issue_open(
     if !url.starts_with("https://") && !url.starts_with("http://") {
         return Err("Issue links must use HTTP or HTTPS.".into());
     }
-    app.opener()
-        .open_url(url, None::<&str>)
-        .map_err(|e| e.to_string())
+    Ok(url)
 }
 
-/// Opens the pull request a task's session opened. Only the link recorded on
-/// the task is opened, never one the page supplies.
-#[tauri::command]
-pub fn task_pr_open(
-    id: String,
-    extra: Option<usize>,
-    app: tauri::AppHandle,
-    workspace: State<'_, Workspace>,
-) -> Result<(), String> {
-    use tauri_plugin_opener::OpenerExt;
-    // `extra` picks one of the requests opened in its other repositories.
+/// The pull request a task's session opened. `extra` picks one of the
+/// requests opened in its other repositories.
+pub fn pr_url(workspace: &Workspace, id: &str, extra: Option<usize>) -> Result<String, String> {
     let url = workspace.with(|workspace| {
         workspace
             .state()
@@ -822,7 +807,33 @@ pub fn task_pr_open(
     if !url.starts_with("https://") && !url.starts_with("http://") {
         return Err("Pull request links must use HTTP or HTTPS.".into());
     }
+    Ok(url)
+}
+
+/// Open the saved tracker link using the system browser.
+#[tauri::command]
+pub fn issue_open(
+    id: String,
+    app: tauri::AppHandle,
+    workspace: State<'_, Workspace>,
+) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
     app.opener()
-        .open_url(url, None::<&str>)
+        .open_url(issue_url(&workspace, &id)?, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+/// Opens the pull request a task's session opened. Only the link recorded on
+/// the task is opened, never one the page supplies.
+#[tauri::command]
+pub fn task_pr_open(
+    id: String,
+    extra: Option<usize>,
+    app: tauri::AppHandle,
+    workspace: State<'_, Workspace>,
+) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(pr_url(&workspace, &id, extra)?, None::<&str>)
         .map_err(|e| e.to_string())
 }
