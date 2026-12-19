@@ -1087,6 +1087,26 @@ const hunkChoice = (dialog) =>
     foot: foot(t("Discard hunk"), "confirm-hunk", "danger-solid"),
   });
 
+/// A folder on another host, typed, since there is no picker for its disk.
+const hostPath = (dialog) =>
+  modal({
+    title: dialog.title,
+    body: field(t("Path"), `<input id="host-path" value="${escape(dialog.path)}" spellcheck="false" autocomplete="off" placeholder="/home/…" />`),
+    foot: foot(t("Open"), "host-path-ok"),
+  });
+
+/// The pairing code for another device: scanned as a QR code or typed in.
+const remotePair = (dialog) =>
+  modal({
+    title: t("Add a phone"),
+    hint: t("Open Convoy on the phone, choose Add server and scan this code. It works once, for ten minutes."),
+    body: `<div class="relay-pair">
+      <div class="relay-pair__qr">${dialog.qrSvg}</div>
+      <div class="relay-pair__code">${escape(dialog.code)}</div>
+    </div>`,
+    foot: button({ label: t("Done"), data: { dismiss: "1" }, kind: "primary" }),
+  });
+
 const confirmAction = (dialog) =>
   modal({
     title: dialog.title,
@@ -1438,6 +1458,8 @@ const VIEWS = {
   branch: newBranch,
   hunk: hunkChoice,
   confirm: confirmAction,
+  "host-path": hostPath,
+  "remote-pair": remotePair,
   palette,
   markdown: markdownPreview,
   automation: automationEditor,

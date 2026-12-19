@@ -28,6 +28,7 @@ import { approvalsButton, approvalsPanel, inboxItems } from "./views-inbox.js";
 import { helperActivity, helpersButton, helpersMenu } from "./views-helpers.js";
 import { automationActivity } from "./views-automations.js";
 import { gettingStarted } from "./views-home.js";
+import { isRemote, remoteHost, remoteName } from "./transport.js";
 
 // Tasks first: they are what Convoy is for. Sessions are the agents'
 // runs underneath, there to open when one needs a closer look.
@@ -864,10 +865,23 @@ export function quickMenu() {
 
 // ----------------------------------------------------------------- status --
 
+/// In a window on another host, whose it is and whether it answers.
+function hostChip() {
+  if (!isRemote) return "";
+  const online = state.relay.status?.state === "online" && !!state.relay.hosts.find((host) => host.id === remoteHost)?.online;
+  return `
+      <span class="status__item status__host" title="${escape(online ? t("Online") : t("Offline, trying again"))}">
+        <span class="relay-dot${online ? " relay-dot--on" : ""}" aria-hidden="true"></span>
+        ${escape(t("Server: {name}", { name: remoteName }))}
+      </span>
+      <span class="status__sep"></span>`;
+}
+
 export function status() {
   const running = state.running.length;
   return `
     <footer class="status">
+      ${hostChip()}
       <button class="status__item status__button" data-action="limits"
               aria-pressed="${state.menu?.kind === "limits"}" title="${escape(t("Usage limits"))}">
         ${icons.limits} <strong>${escape(t("Usage limits"))}</strong>
@@ -878,11 +892,11 @@ export function status() {
       ${updateButton()}
       ${needsYouButton()}
       <span class="status__item">${icons.terminal} ${escape(t("{count} running", { count: running }))}</span>
-      <span class="status__sep"></span>
+      ${isRemote ? "" : `<span class="status__sep"></span>
       <button class="status__item status__button${awakeActive() ? " status__button--on" : ""}" data-action="awake-menu"
               aria-pressed="${state.menu?.kind === "awake"}" title="${escape(t("Keep the computer awake while agents work"))}">
         ${awakeActive() ? icons.cupFilled : icons.cup} ${escape(awakeActive() ? t("Awake") : t("Keep awake"))} ${icons.chevronDown}
-      </button>
+      </button>`}
     </footer>`;
 }
 

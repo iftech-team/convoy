@@ -3,7 +3,7 @@
 // Every rule — the request, the parsing, dedupe, the task brief — lives in
 // convoy-core. This file draws state and passes input back, as main.js does.
 
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./transport.js";
 import { t } from "./i18n.js";
 import { plural } from "./ui.js";
 import { agentOptions, pickedAgent } from "./agents.js";

@@ -162,7 +162,7 @@ function imageFor(path) {
   if (images.has(path)) return images.get(path);
   if (!pending.has(path)) {
     pending.add(path);
-    import("@tauri-apps/api/core")
+    import("./transport.js")
       .then(({ invoke }) => invoke("icon_data", { path }))
       .then((url) => images.set(path, url))
       .catch(() => images.set(path, null))

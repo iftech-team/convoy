@@ -16,6 +16,7 @@ import { MONO_FONTS, chosenMonoFont, customMonoFont, monoStack } from "./fonts.j
 import { ROLES, skillsSection } from "./views-skills.js";
 import { pricesSection } from "./views-usage.js";
 import { checklistCard, gettingStarted } from "./views-home.js";
+import { otherHosts } from "./remote.js";
 
 /// Ten sections, what is set most first. Each keeps the search words of the
 /// older sections folded into it.
@@ -27,6 +28,7 @@ export const SECTIONS = [
   ["Accounts", "person", ["account", "profile", "login", "sign in", "claude", "codex"]],
   ["Worktrees", "git", ["git", "branch", "worktree", "worktree default", "branch prefix", "new sessions", "setup", "shared", "location", "status", "changes"]],
   ["Integrations", "link", ["linear", "jira", "atlassian", "peshbar", "notion", "issues", "import", "api key", "token", "mcp", "integrations"]],
+  ["Remote access", "cloud", ["remote", "server", "phone", "mobile", "relay", "host", "pair", "pairing", "qr", "code", "device", "devices", "headless", "android", "сервер", "телефон", "удалённый", "удаленный", "доступ"]],
   ["Skills", "book", ["skill", "skills", "instructions", "system prompt", "template", "markdown", "навык"]],
   ["Commands & shortcuts", "keyboard", ["prompt", "command", "snippet", "quick", "keyboard", "keys", "bindings", "palette", "shortcuts"]],
   ["Usage & limits", "limits", ["usage", "limits", "codex", "claude", "quota", "status line", "price", "prices", "cost", "tokens", "model", "estimate", "dollars", "цены", "стоимость"]],
@@ -780,6 +782,79 @@ function shortcuts(settings) {
   );
 }
 
+const LINK_STATES = {
+  off: "Not connected",
+  connecting: "Connecting…",
+  online: "Online",
+  offline: "Offline, trying again",
+};
+
+const dot = (online) => `<span class="relay-dot${online ? " relay-dot--on" : ""}" aria-hidden="true"></span>`;
+
+function remoteAccess() {
+  const relay = state.relay;
+  const status = relay.status;
+  const error = relay.error
+    ? `<div class="pref-row"><div class="pref-row__text"><div class="pref-row__detail pref-row__detail--error">${escape(relay.error)}</div></div></div>`
+    : "";
+  if (!status?.configured) {
+    const secret = relay.how === "secret";
+    return groupBox(
+      t("Server"),
+      row(t("Server address"), t("Where Convoy Server runs, for example https://convoy.example.com."), `<input id="relay-url" class="pref-text pref-text--wide" placeholder="https://" spellcheck="false" />`) +
+        row(t("Join with"), "", `<div class="segmented">
+          <button data-relay-how="code" aria-pressed="${!secret}">${escape(t("Pairing code"))}</button>
+          <button data-relay-how="secret" aria-pressed="${secret}">${escape(t("Server secret"))}</button>
+        </div>`) +
+        row(secret ? t("Server secret") : t("Pairing code"), secret ? t("The secret the server was started with.") : t("Made on a device that is already connected."), `<input id="relay-secret" class="pref-text" type="password" autocomplete="off" spellcheck="false" />`) +
+        row(t("This device's name"), "", `<input id="relay-name" class="pref-text" placeholder="${escape(t("This computer"))}" spellcheck="false" />`) +
+        row("", "", button({ label: relay.busy ? t("Connecting…") : t("Connect"), action: "relay-connect", kind: "primary", disabled: relay.busy })) +
+        error,
+      t("Remote access lets a phone, or a window on another computer, work with the agents on this one. It stays between you and your own server."),
+    );
+  }
+  const link = status.state;
+  const server = groupBox(
+    t("Server"),
+    row(status.serverUrl, [t(LINK_STATES[link] ?? link), status.error].filter(Boolean).join(" · "), `${dot(link === "online")}${button({ label: t("Disconnect"), action: "relay-forget" })}`) +
+      row(
+        t("Allow control from other devices"),
+        t("Your phone and other computers can start, answer and stop agents on this one while Convoy is open."),
+        `<button class="switch" data-relay-host="${status.hostEnabled ? "off" : "on"}" aria-pressed="${status.hostEnabled}" aria-label="${escape(t("Allow control from other devices"))}"></button>`,
+      ) +
+      error,
+  );
+  const known = relay.devices;
+  const devices = groupBox(
+    t("Devices"),
+    (known ?? []).length
+      ? known
+          .map((device) =>
+            row(
+              device.name + (device.id === status.deviceId ? ` · ${t("this device")}` : ""),
+              `${device.kind}${device.online ? ` · ${t("online")}` : ""}`,
+              `${dot(device.online)}${device.id === status.deviceId ? "" : button({ label: t("Sign out"), data: { "relay-revoke": device.id } })}`,
+            ),
+          )
+          .join("")
+      : empty(known ? t("No devices yet.") : t("Loading…")),
+    "",
+  ).replace("</section>", `<div class="relay-actions">${button({ label: t("Add a phone"), action: "relay-pair", icon: "plus" })}</div></section>`);
+  const others = otherHosts();
+  const hosts = others.length
+    ? groupBox(
+        t("Servers"),
+        others
+          .map((host) =>
+            row(host.name, `${host.kind} · ${host.platform}${host.online ? "" : ` · ${t("offline")}`}`, `${dot(host.online)}${button({ label: t("Open"), data: { "relay-open": host.id }, disabled: !host.online })}`),
+          )
+          .join(""),
+        t("A server opens in its own window and works like this one."),
+      )
+    : "";
+  return server + hosts + devices;
+}
+
 const PAGES = {
   "Get started": setup,
   General: general,
@@ -788,6 +863,7 @@ const PAGES = {
   Accounts: accounts,
   Worktrees: git,
   Integrations: integrations,
+  "Remote access": remoteAccess,
   Skills: skillsSection,
   "Commands & shortcuts": (settings) => quickCommands(settings) + shortcuts(settings),
   "Usage & limits": (settings) => limits(settings) + pricesSection(settings),

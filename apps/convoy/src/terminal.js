@@ -5,13 +5,12 @@
 // its canvas and lose the scrollback, which in a session that has been running
 // for an hour is the whole history.
 
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { invoke, isRemote, listen } from "./transport.js";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { SearchAddon } from "@xterm/addon-search";
-import { anySession, call, done, state, changed, loadWorkspace, toast } from "./state.js";
+import { anySession, call, done, state, changed, loadWorkspace, setAgentState, toast } from "./state.js";
 import { viewOf } from "./views-chat.js";
 import { t } from "./i18n.js";
 import { applyThemeColors } from "./themes.js";
@@ -220,6 +219,14 @@ export function applySettings() {
   }
 }
 
+/// The sessions whose terminal is on screen now, for the host to send only
+/// their output (`remote_watch`).
+export const shownIds = () =>
+  [...terminals].filter(([, entry]) => entry.opened && entry.host.isConnected).map(([id]) => id).sort();
+
+/// Whether any output of the session has reached this window.
+export const hasOutput = (id) => !!terminals.get(id)?.restored;
+
 export function forget(id) {
   const entry = terminals.get(id);
   if (!entry) return;
@@ -285,7 +292,8 @@ export async function wire() {
             : t("session exited with code {code}", { code: payload.code });
       entry.terminal.write(`\r\n\x1b[2m── ${how} ──\x1b[0m\r\n`);
     }
-    state.agentState.delete(payload.id);
+    // An ended session reports nothing: idle, for the devices that ask.
+    setAgentState(payload.id, null);
     await snapshot(payload.id);
     await loadWorkspace();
     exitHandler(payload);
@@ -326,7 +334,9 @@ export const ranInTerminal = (id) => !!terminals.get(id)?.live;
 /// the next launch have it. Only when it changed.
 export async function snapshot(id) {
   const entry = terminals.get(id);
-  if (!entry || !entry.opened) return;
+  // A window on another host sees only what it watched; the host keeps its own.
+  // A host nobody looks at keeps it too, from terminals it never opened.
+  if (!entry || isRemote || !(entry.opened || state.relay.status?.hostEnabled)) return;
   // A chat keeps its own saved output; an old terminal must not replace it.
   if (viewOf(anySession(id)) === "chat") return;
   const text = buffer(id, 1500);

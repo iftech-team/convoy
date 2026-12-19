@@ -13,6 +13,7 @@ import { call, changed, done, ensureModels, isRunning, loadWorkspace, anySession
 import { EFFORT_NAMES } from "./dialogs.js";
 import { escape } from "./ui.js";
 import { t } from "./i18n.js";
+import { isRemote } from "./transport.js";
 import { icon, icons } from "./icons.js";
 import { highlight, markdown } from "./views-files.js";
 import { helperCards, helperOf } from "./views-helpers.js";
@@ -405,6 +406,8 @@ export function chatText(id, limit = 60000) {
 const snapshots = new Map();
 /// Keeps the chat as the session's saved output, as the terminal does.
 export async function chatSnapshot(id) {
+  // The host keeps its own; a window on another host reads what it kept.
+  if (isRemote) return;
   const text = chatText(id);
   if (!text || snapshots.get(id) === text) return;
   snapshots.set(id, text);

@@ -3,7 +3,7 @@
 // No framework: the app re-renders from state on every change, and the pieces
 // that cannot survive that — the terminals — live outside the rendered tree.
 
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isRemote } from "./transport.js";
 import { applyThemeColors } from "./themes.js";
 import { sessionStateOf, sleptBy } from "./session-state.js";
 import { taskPhase, taskSteps } from "./phase.js";
@@ -121,6 +121,9 @@ export const state = {
   queues: new Set(),
   /// What each running agent last reported, from its hooks.
   agentState: new Map(),
+  /// Convoy Remote: this app's link to the relay (`remote_status`), the hosts
+  /// it knows, and in a window on another host, whether that host is online.
+  relay: { status: null, hosts: [] },
   /// The first-run checklist was put away, on this machine.
   checklistDismissed: (() => {
     try {
@@ -223,6 +226,16 @@ export function ensureModels(agent, profileId = "") {
     state.models[key] = models ?? [];
     changed();
   });
+}
+
+/// Records what an agent is doing and, in the app's own window, tells Convoy
+/// Remote: this window is the one that knows what its sidebar shows, and a
+/// device that connects later asks for it. In a window on another host the
+/// state comes from that host and is not sent back. Nothing means idle.
+export function setAgentState(id, next) {
+  if (next) state.agentState.set(id, next);
+  else state.agentState.delete(id);
+  if (!isRemote) invoke("remote_publish_state", { id, state: next && next !== "ended" ? next : "idle" }).catch(() => {});
 }
 
 // ------------------------------------------------------------------ toast --

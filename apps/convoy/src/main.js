@@ -8,8 +8,7 @@ import { presetPatch } from "./presets.js";
 import { sessionLabel } from "./session-state.js";
 import { icons } from "./icons.js";
 import { getVersion } from "@tauri-apps/api/app";
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { invoke, isRemote, listen, remoteName } from "./transport.js";
 import { open as openDialogNative, save as saveDialogNative } from "@tauri-apps/plugin-dialog";
 import {
   applyTheme,
@@ -50,6 +49,7 @@ import {
   savePinnedTabs,
   saveTabColumnSlim,
   saveSidebarSlim,
+  setAgentState,
   PINNED,
 } from "./state.js";
 import { groupBounds, moveGroup, normalizeOrder } from "./tab-groups.js";
@@ -98,6 +98,7 @@ import { automationsView } from "./views-automations.js";
 import { fitSkills, installSkills } from "./skills.js";
 import { installUsage } from "./usage.js";
 import { usageView } from "./views-usage.js";
+import { hosting, installRemote, otherHosts, tellDevices } from "./remote.js";
 
 const app = document.querySelector("#app");
 const imports = installTasks({ state, escape, icons, call, callDone: done, toast, render,
@@ -119,6 +120,11 @@ const skills = installSkills({
   loadWorkspace: () => loadWorkspace(),
 });
 const usage = installUsage({ render: () => render() });
+const remote = installRemote({
+  render: () => render(),
+  openModal: (dialog) => openModal(dialog),
+  notifyHere: (payload) => notifyFromHost(payload),
+});
 const hints = installHints();
 const isImportDialog = () => ["import", "integrations", "connection", "task-model"].includes(state.dialog?.kind);
 
@@ -829,6 +835,7 @@ function render() {
     if (!active || active === document.body) document.querySelector(".inbox")?.focus();
   }
   usage.afterRender();
+  remote.watch();
 }
 
 observe(render);
@@ -1412,6 +1419,17 @@ const ACTIONS = {
 
   // settings
   "close-settings": closeSettings,
+  "relay-connect": () => remote.connect(),
+  "relay-forget": () => remote.forget(),
+  "relay-pair": () => remote.pair(),
+  "relay-devices": () => remote.devices(),
+  "host-path-ok": async () => {
+    const dialog = state.dialog;
+    const path = document.querySelector("#host-path")?.value.trim();
+    if (!path) return toast(t("Enter a path."));
+    closeDialog();
+    await dialog.run(path);
+  },
   "run-diagnostics": runDiagnostics,
   "reveal-worktrees": () => call("path_reveal", { path: state.worktrees }),
   "reset-shortcuts": () => savePref({ shortcuts: {} }),
@@ -1751,7 +1769,7 @@ app.addEventListener("click", async (event) => {
       "[data-pref-set],[data-pref-toggle],[data-icon-tab],[data-proj-color],[data-proj-icon],[data-sync-toggle],[data-intake-toggle]," +
       "[data-proj-toggle],[data-proj-clear],[data-icon-source],[data-doc],[data-activity-open]," +
       "[data-inbox-answer],[data-inbox-open],[data-inbox-expand],[data-tab-close],[data-tab-open],[data-tab-group-toggle],[data-tab-group-act],[data-related-remove],[data-tab-act],[data-awake],[data-pane-pick],[data-pane-close]," +
-      "[data-layout],[data-needs-you],[data-spec-brief],[data-group-toggle],[data-workspace-option],[data-account-pick],[data-split-into],[data-pane-new],[data-pane-max],[data-pane-quick],[data-command-edit],[data-shortcut-reset],[data-history-copy],[data-history-resume],[data-history-delete],[data-knowledge-remove],[data-pick-row],[data-sweep-group],[data-sweep-all],[data-settings-open],[data-checklist-do],[data-sessions-show],[data-project-tab],[data-preset],[data-home-tasks],[data-task-scope],[data-task-group],[data-task-run],[data-task-pr],[data-task-more],[data-use-account],[data-login-account],[data-issue],[data-conn-add],[data-conn-edit],[data-conn-remove],[data-conn-auth],[data-issue-source],[data-auto],[data-auto-day],[data-skill],[data-skill-pick],[data-skill-toggle],[data-usage-days],[data-usage-agent],[data-usage-table],[data-price-add],[data-price-remove],[data-price-reset],[data-price-save],[data-task-doc-open],[data-task-spec-open],[data-task-doc-reveal],[data-task-doc],[data-repo-remove],[data-task-pr-extra],[data-import-pick],[data-import-all],[data-import-scope],[data-import-project],[data-import-role],[data-import-auto]",
+      "[data-layout],[data-needs-you],[data-spec-brief],[data-group-toggle],[data-workspace-option],[data-account-pick],[data-split-into],[data-pane-new],[data-pane-max],[data-pane-quick],[data-command-edit],[data-shortcut-reset],[data-history-copy],[data-history-resume],[data-history-delete],[data-knowledge-remove],[data-pick-row],[data-sweep-group],[data-sweep-all],[data-settings-open],[data-checklist-do],[data-sessions-show],[data-project-tab],[data-preset],[data-home-tasks],[data-task-scope],[data-task-group],[data-task-run],[data-task-pr],[data-task-more],[data-use-account],[data-login-account],[data-issue],[data-conn-add],[data-conn-edit],[data-conn-remove],[data-conn-auth],[data-issue-source],[data-auto],[data-auto-day],[data-skill],[data-skill-pick],[data-skill-toggle],[data-usage-days],[data-usage-agent],[data-usage-table],[data-price-add],[data-price-remove],[data-price-reset],[data-price-save],[data-task-doc-open],[data-task-spec-open],[data-task-doc-reveal],[data-task-doc],[data-repo-remove],[data-task-pr-extra],[data-import-pick],[data-import-all],[data-import-scope],[data-import-project],[data-import-role],[data-import-auto],[data-relay-how],[data-relay-host],[data-relay-open],[data-relay-revoke]",
   );
   if (!target) return;
   const data = target.dataset;
@@ -1884,8 +1902,16 @@ app.addEventListener("click", async (event) => {
       if (section === "Usage & limits") usage.loadPrices();
       if (section === "Get started" && !state.diagnostics) await runDiagnostics();
       if (section === "Get started") checkMacImport().then(render);
+      if (section === "Remote access") remote.devices();
       return;
     }
+    if (data.relayHow) {
+      state.relay.how = data.relayHow;
+      return render();
+    }
+    if (data.relayHost) return remote.setHost(data.relayHost === "on");
+    if (data.relayOpen) return remote.openHost(data.relayOpen);
+    if (data.relayRevoke) return remote.revoke(data.relayRevoke);
     if (data.prefSet === "language") {
       setLanguage(data.value);
       return render();
@@ -2868,9 +2894,19 @@ async function copyCommit(what) {
   toast(what === "id" ? t("SHA copied") : t("Subject copied"));
 }
 
-async function openFolder() {
+/// A folder on the machine the window works on: picked here, or in a window on
+/// another host, typed — its disk is not this one's.
+async function chooseFolder(title, then) {
+  if (isRemote) return remote.askPath(title, then);
   const chosen = await openDialogNative({ directory: true, multiple: false });
-  if (!chosen) return;
+  if (chosen) await then(chosen);
+}
+
+async function openFolder() {
+  return chooseFolder(t("Open a folder on {host}", { host: remoteName }), addFolder);
+}
+
+async function addFolder(chosen) {
   // The first project opened goes straight on to its first task.
   const first = !state.projects.length;
   const added = await call("project_open", { path: chosen });
@@ -2887,11 +2923,12 @@ async function openFolder() {
 }
 
 async function reconnectProject() {
-  const chosen = await openDialogNative({ directory: true, multiple: false });
-  if (!chosen) return;
-  if (await done("project_reconnect", { id: state.projectId, path: chosen })) {
-    await loadWorkspace();
-  }
+  const id = state.projectId;
+  return chooseFolder(t("Find the folder on {host}", { host: remoteName }), async (chosen) => {
+    if (await done("project_reconnect", { id, path: chosen })) {
+      await loadWorkspace();
+    }
+  });
 }
 
 /// Project settings is a page in the main area, as on macOS.
@@ -3052,6 +3089,8 @@ async function setProjectImage(source) {
   const id = state.projectDraft?.id;
   let value = "";
   if (source === "upload") {
+    // The picture would be a file on this machine, and the host reads its own.
+    if (isRemote) return toast(t("Not available in a window on another host."));
     const chosen = await openDialogNative({
       multiple: false,
       filters: [{ name: t("Image"), extensions: ["png", "jpg", "jpeg"] }],
@@ -4643,6 +4682,12 @@ function paletteEntries() {
     ["Theme: Dark", "", () => savePref({ theme: "dark" })],
     ["Setup check", "Find missing CLIs and configuration problems", () => openSettings("Get started")],
     ["Accounts", "Sign-ins for Claude Code and Codex", openAccounts],
+    ...(isRemote
+      ? []
+      : [
+          ["Open server…", "Work on a server's agents from this window", () => openSettings("Remote access")],
+          ...otherHosts().filter((host) => host.online).map((host) => [t("Open server: {name}", { name: host.name }), "", () => remote.openHost(host.id)]),
+        ]),
     ["Project settings", "", openProjectSettings],
     ["Import provider history", "Conversations the agent already has for this folder", openTranscripts],
     ["Import all history…", "Every Claude Code and Codex conversation on this computer", openHistorySweep],
@@ -4833,6 +4878,11 @@ function quickInChat(id, commandId) {
 function onChatEvent(payload) {
   const chat = chatEvent(payload);
   const { id, event } = payload;
+  // In a window on another host the state arrives as its own event.
+  if (isRemote) {
+    if (event.type === "session") loadSessions();
+    return render();
+  }
   const before = state.agentState.get(id);
   let next = before;
   if (event.type === "turn_started") next = waitingFor(id) ? "waiting" : "working";
@@ -4849,7 +4899,7 @@ function onChatEvent(payload) {
     if (["approval_resolved", "turn_ended"].includes(event.type)) render();
     return;
   }
-  state.agentState.set(id, next);
+  setAgentState(id, next);
   if (next === "waiting" || next === "done") notify({ id, state: next, title: anySession(id)?.title ?? "" });
   render();
   updateBadge();
@@ -4858,7 +4908,7 @@ function onChatEvent(payload) {
 async function adoptWaiting() {
   const listed = await attempt("chat_approvals");
   if (!listed.ok) return;
-  for (const id of adoptApprovals(listed.value)) state.agentState.set(id, "waiting");
+  for (const id of adoptApprovals(listed.value)) setAgentState(id, "waiting");
   render();
   updateBadge();
 }
@@ -4876,7 +4926,7 @@ async function monitorTick() {
     // A chat session's state comes from its own events.
     if (viewOf(anySession(entry.id)) === "chat") continue;
     if (state.agentState.get(entry.id) !== entry.state) {
-      state.agentState.set(entry.id, entry.state);
+      setAgentState(entry.id, entry.state);
       if (entry.state === "waiting") state.waitingSince.set(entry.id, Date.now());
       else state.waitingSince.delete(entry.id);
       touched = true;
@@ -4891,25 +4941,45 @@ async function monitorTick() {
   updateBadge();
 }
 
-async function notify(entry) {
+/// A desktop notification, when the system lets one through.
+async function showDesktop({ title, body }) {
   const prefs = state.settings;
-  if (!prefs.notifications) return;
-  if (entry.state === "done" ? prefs.notify_done === false : prefs.notify_waiting === false) return;
-  // The session you are looking at never interrupts you; the rest only
-  // while Convoy is in the background, unless asked otherwise.
-  if (document.hasFocus() && (!prefs.notify_when_focused || state.sessionId === entry.id)) return;
   const { isPermissionGranted, requestPermission, sendNotification } = await import(
     "@tauri-apps/plugin-notification"
   );
   let granted = await isPermissionGranted();
   if (!granted) granted = (await requestPermission()) === "granted";
-  if (!granted) return;
+  if (!granted) return false;
   sendNotification({
-    title: entry.state === "done" ? t("Agent finished a turn") : t("Agent needs your attention"),
-    body: entry.title,
+    title,
+    body,
     ...(prefs.notification_sound === "none" ? {} : { sound: prefs.notification_sound || "default" }),
   });
-  notified = { id: entry.id, state: entry.state };
+  return true;
+}
+
+async function notify(entry) {
+  const prefs = state.settings;
+  const title = entry.state === "done" ? t("Agent finished a turn") : t("Agent needs your attention");
+  // Devices paired with this app are told whatever this window does.
+  tellDevices(entry.state, { sessionId: entry.id, projectId: anySession(entry.id)?.project_id, title, body: entry.title });
+  if (isRemote || !prefs.notifications) return;
+  if (entry.state === "done" ? prefs.notify_done === false : prefs.notify_waiting === false) return;
+  // The session you are looking at never interrupts you; the rest only
+  // while Convoy is in the background, unless asked otherwise.
+  if (document.hasFocus() && (!prefs.notify_when_focused || state.sessionId === entry.id)) return;
+  if (await showDesktop({ title, body: entry.title })) notified = { id: entry.id, state: entry.state };
+}
+
+/// Another host's agent waits or finishes (relayed by the backend): a desktop
+/// notification as the settings allow, but never one that opens a session here.
+async function notifyFromHost(payload) {
+  const prefs = state.settings;
+  if (!prefs.notifications) return;
+  if (payload.kind === "waiting" ? prefs.notify_waiting === false : prefs.notify_done === false) return;
+  if (document.hasFocus() && !prefs.notify_when_focused) return;
+  const host = state.relay.hosts.find((item) => item.id === payload.host)?.name;
+  await showDesktop({ title: host ? `${payload.title} · ${host}` : payload.title, body: payload.body });
 }
 
 /// An automation's run ended. In front of the window it is a toast; behind
@@ -4920,24 +4990,16 @@ async function notifyAutomation(run) {
     ? t("Automation finished: {title}", { title: run.title })
     : t("Automation failed: {title}", { title: run.title });
   const prefs = state.settings;
+  const project = state.projects.find((item) => item.id === run.project_id)?.title ?? "";
+  const body = [project, run.note ? t(run.note) : ""].filter(Boolean).join(" · ");
+  tellDevices(finished ? "automation" : "failed", { sessionId: run.session_id, projectId: run.project_id, title, body });
+  if (isRemote) return;
   if (document.hasFocus() && !prefs.notify_when_focused) {
     toast(title, finished ? "info" : "error");
     return;
   }
   if (!prefs.notifications || prefs.notify_done === false) return;
-  const { isPermissionGranted, requestPermission, sendNotification } = await import(
-    "@tauri-apps/plugin-notification"
-  );
-  let granted = await isPermissionGranted();
-  if (!granted) granted = (await requestPermission()) === "granted";
-  if (!granted) return;
-  const project = state.projects.find((item) => item.id === run.project_id)?.title ?? "";
-  sendNotification({
-    title,
-    body: [project, run.note ? t(run.note) : ""].filter(Boolean).join(" · "),
-    ...(prefs.notification_sound === "none" ? {} : { sound: prefs.notification_sound || "default" }),
-  });
-  if (run.session_id) notified = { id: run.session_id, state: "done" };
+  if ((await showDesktop({ title, body })) && run.session_id) notified = { id: run.session_id, state: "done" };
 }
 
 /// The session the last notification was about. Desktop notifications give
@@ -5042,6 +5104,7 @@ function openLimits() {
 /// Asks for the machine to stay awake when the setting wants it, and keeps
 /// what the system answered: the status bar shows Awake only when it is.
 async function applyKeepAwake() {
+  if (isRemote) return;
   const wanted =
     state.settings.keep_awake === "always" ||
     (state.settings.keep_awake === "sessions" && state.running.length > 0);
@@ -5078,6 +5141,9 @@ terminal.onExit(async (exit) => {
     }
     return;
   }
+  // Whatever moves the queue and the pipeline on is the host's own window's
+  // to do; a window on another host only shows the end.
+  if (isRemote) return;
   await applyKeepAwake();
   // A stage ending — a reviewer, a QA agent, a planner, a documentation
   // writer — cleanly or not: what it reported decides the task, and one
@@ -5191,13 +5257,15 @@ await listen("update:ready", ({ payload }) => {
 try {
   await terminal.wire();
   applyZoom();
-  wireFileDrop();
+  if (!isRemote) wireFileDrop();
+  if (isRemote) document.title = `Convoy — ${remoteName || t("Server")}`;
   await loadSettings();
   applyTheme();
   // A shipped font is drawn once loaded; terminals opened before then are
   // measured again with it.
   applyMonoFont().then(() => terminal.applySettings());
   await loadWorkspace({ required: true });
+  await remote.start();
   // The sidebar folds each task's sessions into one row.
   await loadAllTasks();
   // The status bar's account chips need them.
@@ -5214,24 +5282,31 @@ try {
     state.version = version;
     render();
   }, () => {});
-  attempt("update_status").then((result) => {
-    if (result.ok && result.value) {
-      state.update = result.value;
-      render();
-    }
-  });
+  if (!isRemote) {
+    attempt("update_status").then((result) => {
+      if (result.ok && result.value) {
+        state.update = result.value;
+        render();
+      }
+    });
+  }
   // The window opens on Home, as the macOS app's does. A first run shows
   // what is still to set up.
   if (state.projects.length) openHome();
   else loadSetup().then(render);
-  await applyKeepAwake();
-  setInterval(monitorTick, 2000);
-  setInterval(pipelineTick, 2000);
-  setInterval(intakeTick, 60000);
-  setTimeout(intakeTick, 10000);
-  setInterval(applyKeepAwake, 10000);
+  // The drivers — the agents' hooks, the pipeline, the task import, keeping
+  // the machine awake — are the host's own window's. A window on another host
+  // would run them a second time.
+  if (!isRemote) {
+    await applyKeepAwake();
+    setInterval(monitorTick, 2000);
+    setInterval(pipelineTick, 2000);
+    setInterval(intakeTick, 60000);
+    setTimeout(intakeTick, 10000);
+    setInterval(applyKeepAwake, 10000);
+  }
   refreshLimits(false);
-  setInterval(() => refreshLimits(false), 60000);
+  if (!isRemote) setInterval(() => refreshLimits(false), 60000);
   scheduleGitPolling();
   loadActivity();
   setInterval(loadActivity, 5000);
@@ -5243,7 +5318,7 @@ try {
   await listen("chat:event", ({ payload }) => onChatEvent(payload));
   // Approvals asked before this window listened — a reload, or a session it
   // never opened — are still waiting in the backend.
-  await adoptWaiting();
+  if (!isRemote) await adoptWaiting();
   // How long each has waited, kept current while the inbox is open.
   setInterval(() => state.menu?.kind === "approvals" && render(), 30000);
   // The backend found a Codex id or a pull request in an agent's output.
@@ -5263,6 +5338,8 @@ try {
     await automations.reload();
   });
   await listen("session:changed", async () => {
+    // A device started or stopped an agent: what runs is read again.
+    await loadWorkspace();
     await loadSessions();
     if (state.tab === "tasks") await loadPlanning();
     // A new reviewer or QA agent folds under its task.
@@ -5286,7 +5363,7 @@ try {
   });
   // The welcome screen links to the macOS app's workspace when there is one;
   // it is never offered unasked.
-  if (!state.projects.length) checkMacImport().then(render);
+  if (!state.projects.length && !isRemote) checkMacImport().then(render);
   started = true;
 } catch (error) {
   fatal(error?.stack ?? String(error));

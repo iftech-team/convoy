@@ -1580,7 +1580,16 @@ try {
   await page.evaluate(() => document.querySelector('[data-settings-section="Agents"]').setAttribute("data-settings-section", "Setup"));
   await page.locator('[data-settings-section="Setup"]').click();
   await page.locator(".prefs__title", { hasText: "Get started" }).waitFor();
-  assert.equal(await page.locator(".prefs__item").count(), 10, "ten sections");
+  assert.equal(await page.locator(".prefs__item").count(), 11, "eleven sections");
+  // Remote access: not connected to a server, it asks for the address and a code.
+  await page.locator('[data-settings-section="Remote access"]').click();
+  await page.locator(".prefs__title", { hasText: "Remote access" }).waitFor();
+  await page.locator("#relay-url").waitFor();
+  await page.locator('[data-relay-how="secret"]').click();
+  await page.locator(".pref-row__title", { hasText: "Server secret" }).first().waitFor();
+  if (shots) await page.screenshot({ path: `${shots}/remote-access.png` });
+  await page.locator('[data-settings-section="Get started"]').click();
+  await page.locator(".prefs__title", { hasText: "Get started" }).waitFor();
   await page.locator(".pref-row", { has: page.locator(".pref-row__title", { hasText: /^gh$/ }) }).locator(".pref-missing").waitFor();
   // Past the tools: logins and Convoy's own pieces, as on macOS.
   await page.locator(".pref-row", { hasText: "Claude login" }).locator(".pref-ok").waitFor();
