@@ -224,6 +224,15 @@ export function applySettings() {
 export const shownIds = () =>
   [...terminals].filter(([, entry]) => entry.opened && entry.host.isConnected).map(([id]) => id).sort();
 
+/// Output sent while the link to the host was down never arrived: the terminal
+/// is emptied, so what the host kept can be shown again in its place.
+export function reload(id) {
+  const entry = terminals.get(id);
+  if (!entry) return;
+  entry.terminal.reset();
+  entry.restored = false;
+}
+
 /// Whether any output of the session has reached this window.
 export const hasOutput = (id) => !!terminals.get(id)?.restored;
 

@@ -61,7 +61,7 @@ import { chooseTheme } from "./themes.js";
 import { applyMonoFont, chooseMonoFont, setCustomMonoFont } from "./fonts.js";
 import { dialogView, effortLevels, sweepChoices, sweepGroups, sweepProject, sweepVisible } from "./dialogs.js";
 import * as terminal from "./terminal.js";
-import { adoptApprovals, answer, chatEvent, chatExited, chatSnapshot, chatText, historyChanged, insertDraft, mountChat, rememberScroll, sendText, shownAsTranscript, viewOf, waitingFor } from "./views-chat.js";
+import { adoptApprovals, answer, chatEvent, chatExited, chatSnapshot, chatText, historyChanged, insertDraft, mountChat, reloadHistories, rememberScroll, sendText, shownAsTranscript, viewOf, waitingFor } from "./views-chat.js";
 import { inboxItems } from "./views-inbox.js";
 import {
   header,
@@ -126,6 +126,7 @@ const remote = installRemote({
   notifyHere: (payload) => notifyFromHost(payload),
   startQueue: (projectId) => runQueue(projectId),
   stopQueue: (projectId) => pauseQueue(projectId),
+  reread: rereadHost,
 });
 const hints = installHints();
 const isImportDialog = () => ["import", "integrations", "connection", "task-model"].includes(state.dialog?.kind);
@@ -4928,6 +4929,17 @@ function onChatEvent(payload) {
   updateBadge();
 }
 
+/// The link to the host is back after a break: everything this window shows of
+/// it is read again, and the terminals it watches get what the host kept.
+async function rereadHost() {
+  await loadWorkspace();
+  await loadSessions();
+  await reloadTasks();
+  await adoptWaiting();
+  reloadHistories();
+  for (const id of terminal.shownIds()) if (state.running.includes(id)) terminal.reload(id);
+}
+
 async function adoptWaiting() {
   const listed = await attempt("chat_approvals");
   if (!listed.ok) return;
@@ -5340,7 +5352,7 @@ try {
   await listen("chat:event", ({ payload }) => onChatEvent(payload));
   // Approvals asked before this window listened — a reload, or a session it
   // never opened — are still waiting in the backend.
-  if (!isRemote) await adoptWaiting();
+  await adoptWaiting();
   // How long each has waited, kept current while the inbox is open.
   setInterval(() => state.menu?.kind === "approvals" && render(), 30000);
   // The backend found a Codex id or a pull request in an agent's output.

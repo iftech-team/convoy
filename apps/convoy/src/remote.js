@@ -25,7 +25,7 @@ export function tellDevices(kind, { sessionId = null, projectId = null, title, b
   call("remote_notify", { kind, sessionId, projectId, title, body });
 }
 
-export function installRemote({ render, openModal, notifyHere, startQueue, stopQueue }) {
+export function installRemote({ render, openModal, notifyHere, startQueue, stopQueue, reread }) {
   const relay = state.relay;
   Object.assign(relay, { devices: null, pair: null, busy: false, how: "code", error: "" });
 
@@ -45,7 +45,7 @@ export function installRemote({ render, openModal, notifyHere, startQueue, stopQ
     let wasOnline = false;
     const settle = () => {
       const online = hostOnline();
-      if (isRemote && online && !wasOnline) syncHost().then(render);
+      if (isRemote && online && !wasOnline) resync().then(render);
       wasOnline = online;
     };
     await listenLocal("remote:status", ({ payload }) => {
@@ -88,6 +88,15 @@ export function installRemote({ render, openModal, notifyHere, startQueue, stopQ
     }
     const queues = await attempt("remote_queues");
     if (queues.ok) state.queues.mirror(queues.value ?? []);
+  }
+
+  /// The host is back after a break: this window missed events meanwhile, so
+  /// it reads everything again, and tells the host which terminals to send.
+  async function resync() {
+    await syncHost();
+    await reread();
+    watching = "";
+    watch();
   }
 
   /// A window on another host sends the terminals it shows to that host, so

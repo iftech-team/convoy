@@ -288,6 +288,16 @@ function loadHistory(id) {
   });
 }
 
+/// After the link to a host dropped and came back, what happened in between
+/// never arrived: every conversation this window has read is read again.
+export function reloadHistories() {
+  for (const [id, chat] of state.chats) {
+    if (!chat.loaded) continue;
+    chat.loaded = false;
+    loadHistory(id);
+  }
+}
+
 /// The models the agent listed the last time this session's chat ran, for a
 /// window opened since. Asked once; a live `models` event replaces it.
 function loadModels(id) {

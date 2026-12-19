@@ -54,6 +54,8 @@ try {
   const hostCalls = () => page.evaluate(() => window.checkCalls.filter((c) => c.cmd === "remote_invoke").map((c) => c.args.cmd));
   const first = await hostCalls();
   assert.ok(first.includes("workspace_read") && first.includes("remote_agent_states"), first.join());
+  // Approvals asked before the window opened are waiting on the host.
+  assert.ok(first.includes("chat_approvals"), first.join());
   assert.ok(await page.evaluate(() => window.checkCalls.some((c) => c.cmd === "remote_invoke" && c.args.host === "h1")));
 
   // The host's own window runs the drivers; this one must not run them twice.
@@ -74,8 +76,21 @@ try {
   // The host's event reaches the window; its own do not.
   await page.evaluate(() => window.emitTauri("remote:event", { name: "session:changed", payload: "" }));
   await page.waitForFunction(() => window.checkCalls.filter((c) => c.cmd === "remote_invoke" && c.args.cmd === "workspace_read").length > 1);
+
+  // The host drops out of the relay's list and comes back: what was missed
+  // meanwhile is read again, approvals included.
+  const count = (cmd) => page.evaluate((name) => window.checkCalls.filter((c) => c.cmd === "remote_invoke" && c.args.cmd === name).length, cmd);
+  const before = { workspace: await count("workspace_read"), approvals: await count("chat_approvals"), states: await count("remote_agent_states") };
+  const host = (online) => ({ id: "h1", name: "Build server", kind: "server", version: "0.1.0", platform: "linux", online, last_seen: 0 });
+  await page.evaluate((offline) => window.emitTauri("remote:hosts", [offline]), host(false));
+  await page.waitForTimeout(300);
+  assert.equal(await count("workspace_read"), before.workspace, "nothing is read while the host is away");
+  await page.evaluate((online) => window.emitTauri("remote:hosts", [online]), host(true));
+  await page.waitForFunction((was) => window.checkCalls.filter((c) => c.cmd === "remote_invoke" && c.args.cmd === "chat_approvals").length > was, before.approvals);
+  assert.ok((await count("workspace_read")) > before.workspace, "the workspace is read again");
+  assert.ok((await count("remote_agent_states")) > before.states, "the agents' states are read again");
   assert.deepEqual(errors, []);
-  console.log("PASS: a window on another host talks only to that host, runs no drivers, takes a folder as a path, and follows the host's events.");
+  console.log("PASS: a window on another host talks only to that host, runs no drivers, takes a folder as a path, follows the host's events, and reads everything again when the host comes back.");
 } finally {
   await browser?.close();
   await server.close();
