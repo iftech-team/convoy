@@ -5378,6 +5378,15 @@ try {
     if (state.tab === "tasks" || state.taskScope === "all") await reloadTasks();
     render();
   });
+  // A task changed somewhere: here, on a device, in the queue or the pipeline.
+  // Bursts are read once.
+  let tasksTimer = null;
+  await listen("tasks:changed", ({ payload }) => {
+    const shown = state.taskScope === "all" || state.allTasks || payload?.projectIds?.includes(state.projectId);
+    if (!shown) return;
+    clearTimeout(tasksTimer);
+    tasksTimer = setTimeout(reloadTasks, 150);
+  });
   // The welcome screen links to the macOS app's workspace when there is one;
   // it is never offered unasked.
   if (!state.projects.length && !isRemote) checkMacImport().then(render);

@@ -131,6 +131,7 @@ pub fn run() {
             if !remote::headless() {
                 update::start_worker(app.handle().clone());
             }
+            app.state::<commands::Workspace>().announce_tasks(app.handle().clone());
             remote::start(app.handle().clone());
             Ok(())
         })

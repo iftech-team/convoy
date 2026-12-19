@@ -22,9 +22,10 @@ use convoy_core::model::Session;
 use convoy_core::{Storage, Workspace as CoreWorkspace};
 use serde::Serialize;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use tauri::State;
+use std::sync::{Arc, Mutex, OnceLock};
+use tauri::{Emitter, Runtime, State};
 
 use crate::pty::Terminals;
 
@@ -33,6 +34,24 @@ use crate::pty::Terminals;
 pub struct Workspace {
     pub storage: Storage,
     inner: Mutex<Option<CoreWorkspace>>,
+    /// What each project's tasks looked like after the last call, as a digest.
+    seen: Mutex<Option<HashMap<String, u64>>>,
+    /// Told which projects' tasks changed, once the call that changed them is over.
+    on_tasks: OnceLock<Box<dyn Fn(Vec<String>) + Send + Sync>>,
+}
+
+/// One digest per project of its tasks, in order. A change to any field of
+/// any task changes it.
+fn task_digests(tasks: &[convoy_core::model::Task]) -> HashMap<String, u64> {
+    let mut hashers: HashMap<String, std::collections::hash_map::DefaultHasher> = HashMap::new();
+    for task in tasks {
+        let hasher = hashers.entry(task.project_id.clone()).or_default();
+        serde_json::to_vec(task).unwrap_or_default().hash(hasher);
+    }
+    hashers
+        .into_iter()
+        .map(|(project, hasher)| (project, hasher.finish()))
+        .collect()
 }
 
 impl Workspace {
@@ -46,20 +65,63 @@ impl Workspace {
         Workspace {
             storage,
             inner: Mutex::new(None),
+            seen: Mutex::new(None),
+            on_tasks: OnceLock::new(),
         }
+    }
+
+    /// Every change to a task, from whichever window, device, queue or
+    /// pipeline step made it, is announced as `tasks:changed {projectIds}`
+    /// (docs/remote.md). All of them pass through [`Workspace::with`], so the
+    /// tasks are compared there rather than in each command.
+    pub fn announce_tasks<R: Runtime>(&self, app: tauri::AppHandle<R>) {
+        let _ = self.on_tasks.set(Box::new(move |project_ids| {
+            let _ = app.emit(
+                "tasks:changed",
+                serde_json::json!({ "projectIds": project_ids }),
+            );
+        }));
     }
 
     pub fn with<T>(
         &self,
         action: impl FnOnce(&mut CoreWorkspace) -> Result<T, String>,
     ) -> Result<T, String> {
-        let mut guard = self.inner.lock().map_err(|_| "Workspace unavailable.")?;
-        if guard.is_none() {
-            let loaded = CoreWorkspace::load(self.storage.workspace_file())
-                .map_err(|error| error.to_string())?;
-            *guard = Some(loaded);
+        let (result, changed) = {
+            let mut guard = self.inner.lock().map_err(|_| "Workspace unavailable.")?;
+            if guard.is_none() {
+                let loaded = CoreWorkspace::load(self.storage.workspace_file())
+                    .map_err(|error| error.to_string())?;
+                // What was loaded is the baseline, not a change.
+                *self.seen.lock().map_err(|_| "Workspace unavailable.")? =
+                    Some(task_digests(&loaded.state().tasks));
+                *guard = Some(loaded);
+            }
+            let workspace = guard.as_mut().expect("just loaded");
+            let result = action(workspace);
+            let now = task_digests(&workspace.state().tasks);
+            let mut seen = self.seen.lock().map_err(|_| "Workspace unavailable.")?;
+            let before = seen.replace(now.clone());
+            let before = before.unwrap_or_default();
+            let changed: Vec<String> = now
+                .iter()
+                .filter(|(project, digest)| before.get(*project) != Some(digest))
+                .map(|(project, _)| project.clone())
+                .chain(
+                    before
+                        .keys()
+                        .filter(|project| !now.contains_key(*project))
+                        .cloned(),
+                )
+                .collect();
+            (result, changed)
+        };
+        if !changed.is_empty() {
+            if let Some(announce) = self.on_tasks.get() {
+                announce(changed);
+            }
         }
-        action(guard.as_mut().expect("just loaded"))
+        result
     }
 
     /// Runs a core call that returns `Result`, turning its message into the
@@ -716,5 +778,81 @@ mod migration_tests {
         );
         drop(app);
         std::fs::remove_dir_all(&directory).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod task_announcement_tests {
+    use super::*;
+    use std::sync::mpsc;
+    use tauri::{Listener, Manager};
+
+    fn input(project: &str, title: &str) -> planning::TaskFormInput {
+        planning::TaskFormInput {
+            id: None,
+            project_id: project.into(),
+            spec_id: None,
+            title: title.into(),
+            details: String::new(),
+            findings: String::new(),
+            agent: "claude".into(),
+            mode: "none".into(),
+            auto_review: false,
+            skills: None,
+        }
+    }
+
+    /// Whatever changes a task, and only that, says so with the projects it
+    /// touched: the window's own call and a read that changes nothing.
+    #[test]
+    fn a_changed_task_is_announced_once_with_its_project_and_a_read_is_not() {
+        let directory =
+            std::env::temp_dir().join(format!("convoy-tasks-{}", convoy_core::workspace::new_id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let app = tauri::test::mock_app();
+        app.manage(Workspace::at(Storage::new(directory.join("state"))));
+        app.state::<Workspace>()
+            .announce_tasks(app.handle().clone());
+        let (tx, rx) = mpsc::channel::<String>();
+        app.listen_any("tasks:changed", move |event| {
+            tx.send(event.payload().to_string()).unwrap();
+        });
+
+        project::project_open(directory.to_string_lossy().into_owned(), app.state()).unwrap();
+        let project = app
+            .state::<Workspace>()
+            .with(|w| Ok(w.state().projects[0].id.clone()))
+            .unwrap();
+        assert!(
+            rx.try_recv().is_err(),
+            "opening a project and reading change no task"
+        );
+
+        let id = planning::task_save(input(&project, "First"), app.state()).unwrap();
+        assert_eq!(
+            rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap(),
+            format!(r#"{{"projectIds":["{project}"]}}"#)
+        );
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(200))
+                .is_err(),
+            "one announcement for one change"
+        );
+
+        app.state::<Workspace>()
+            .with(|w| Ok(w.state().tasks.len()))
+            .unwrap();
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(200))
+                .is_err(),
+            "a read is not a change"
+        );
+
+        planning::task_status(id, "review".into(), app.state()).unwrap();
+        assert_eq!(
+            rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap(),
+            format!(r#"{{"projectIds":["{project}"]}}"#)
+        );
+        std::fs::remove_dir_all(&directory).ok();
     }
 }
