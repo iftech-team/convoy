@@ -22,6 +22,7 @@ use serde_json::{json, Value};
 use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponse, InvokeResponseBody};
 use tauri::webview::InvokeRequest;
 use tauri::{AppHandle, Emitter, Listener, Manager, Runtime, State};
+use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot, Notify};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
@@ -33,6 +34,13 @@ const NOT_REMOTE: &str = "Not available remotely";
 const FIRST_DELAY: Duration = Duration::from_secs(1);
 const LONGEST_DELAY: Duration = Duration::from_secs(30);
 const PING_EVERY: Duration = Duration::from_secs(20);
+/// A connection that has said nothing for this long, not even a pong, is dead.
+const SILENCE_LIMIT: Duration = Duration::from_secs(60);
+/// A write that has not gone out in this long means the peer does not read.
+const WRITE_LIMIT: Duration = Duration::from_secs(15);
+/// Frames waiting to be sent. Beyond it terminal output is dropped, and
+/// anything else ends the connection, which is made again from scratch.
+const OUTBOX: usize = 4096;
 /// The relay answers an unanswered call itself after this long; the client
 /// side only needs to not wait forever if the relay never does.
 const CALL_LIMIT: Duration = Duration::from_secs(convoy_remote::INVOKE_TIMEOUT_SECS + 10);
@@ -127,9 +135,59 @@ impl Link {
     }
 }
 
+/// What a headless app was started with, `CONVOY_REMOTE_*`. Taken out of the
+/// process environment at the very start (see [`take_environment`]), so the
+/// agents and commands this app starts never inherit a secret.
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct Environment {
+    pub url: Option<String>,
+    pub token: Option<String>,
+    /// A one-time pairing code: it is spent on first use, so it is harmless
+    /// afterwards.
+    pub code: Option<String>,
+    pub secret: Option<String>,
+    pub name: Option<String>,
+}
+
+/// Reads every `CONVOY_REMOTE_*` variable and removes it from the environment.
+/// Called before anything else runs, so no thread is reading the environment
+/// and no child process has been started yet.
+pub fn take_environment() -> Environment {
+    let mut taken = Environment::default();
+    for (key, value) in std::env::vars_os() {
+        let Some(key) = key.to_str().filter(|key| key.starts_with("CONVOY_REMOTE_")) else {
+            continue;
+        };
+        let value = value.to_str().map(str::to_string);
+        match key {
+            "CONVOY_REMOTE_URL" => taken.url = value,
+            "CONVOY_REMOTE_TOKEN" => taken.token = value,
+            "CONVOY_REMOTE_CODE" => taken.code = value,
+            "CONVOY_REMOTE_SECRET" => taken.secret = value,
+            "CONVOY_REMOTE_NAME" => taken.name = value,
+            _ => {}
+        }
+        std::env::remove_var(key);
+    }
+    taken
+}
+
+/// The live connection, as the rest of the app sees it.
+struct Conn {
+    id: u64,
+    tx: mpsc::Sender<Up>,
+    /// Told when something that must not be lost could not be queued.
+    broken: Arc<Notify>,
+}
+
 pub struct Remote {
     path: Mutex<Option<PathBuf>>,
     config: Mutex<Config>,
+    /// One change to the settings at a time: file first, then memory.
+    saving: Mutex<()>,
+    environment: Environment,
+    /// A headless app that was signed out gets a new token the next time.
+    reenroll: AtomicBool,
     headless: bool,
     link: Mutex<(Link, Option<String>)>,
     hosts: Mutex<Vec<Host>>,
@@ -140,7 +198,8 @@ pub struct Remote {
     pending: Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>,
     next_call: AtomicU64,
     /// What the live connection is sent; `None` while there is none.
-    out: Mutex<Option<mpsc::UnboundedSender<Up>>>,
+    out: Mutex<Option<Conn>>,
+    next_conn: AtomicU64,
     /// The terminals each host's window watches, sent again after a reconnect.
     watches: Mutex<HashMap<String, Vec<String>>>,
     /// Online and hosting: the cheap check before an event is serialised.
@@ -150,10 +209,18 @@ pub struct Remote {
 }
 
 impl Remote {
+    #[cfg(test)]
     pub fn new(headless: bool) -> Arc<Self> {
+        Remote::with_environment(headless, Environment::default())
+    }
+
+    pub fn with_environment(headless: bool, environment: Environment) -> Arc<Self> {
         Arc::new(Remote {
             path: Mutex::new(None),
             config: Mutex::new(Config::default()),
+            saving: Mutex::new(()),
+            environment,
+            reenroll: AtomicBool::new(false),
             headless,
             link: Mutex::new((Link::Off, None)),
             hosts: Mutex::default(),
@@ -162,6 +229,7 @@ impl Remote {
             pending: Mutex::default(),
             next_call: AtomicU64::new(1),
             out: Mutex::default(),
+            next_conn: AtomicU64::new(1),
             watches: Mutex::default(),
             forwarding: AtomicBool::new(false),
             wake: Notify::new(),
@@ -183,37 +251,77 @@ impl Remote {
         self.config.lock().unwrap().clone()
     }
 
-    /// Changes the settings, writes them and wakes the connection.
-    fn update(&self, change: impl FnOnce(&mut Config)) -> Result<(), String> {
-        let saved = {
-            let mut config = self.config.lock().unwrap();
-            change(&mut config);
-            config.clone()
-        };
+    /// Changes the settings, writes them, and only then makes them the ones in
+    /// use. With `wake` the connection is made again with them.
+    fn store(&self, change: impl FnOnce(&mut Config), wake: bool) -> Result<(), String> {
+        let _one_at_a_time = self.saving.lock().unwrap();
+        let mut next = self.config();
+        change(&mut next);
+        if next == self.config() {
+            return Ok(());
+        }
         if let Some(file) = self.path.lock().unwrap().clone() {
             write_private(
                 &file,
-                &serde_json::to_vec_pretty(&saved).map_err(|e| e.to_string())?,
+                &serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?,
             )?;
         }
-        self.wake.notify_one();
+        *self.config.lock().unwrap() = next;
+        // Hosting turned off stops forwarding at once, not at the next connection.
+        self.refresh_forwarding();
+        if wake {
+            self.wake.notify_one();
+        }
         Ok(())
     }
 
+    fn update(&self, change: impl FnOnce(&mut Config)) -> Result<(), String> {
+        self.store(change, true)
+    }
+
+    fn refresh_forwarding(&self) {
+        let online = self.link.lock().unwrap().0 == Link::Online;
+        self.forwarding
+            .store(online && self.config().host_enabled, Ordering::Relaxed);
+    }
+
     fn send(&self, up: Up) -> bool {
-        self.out
-            .lock()
-            .unwrap()
-            .as_ref()
-            .is_some_and(|out| out.send(up).is_ok())
+        self.send_via(None, up)
+    }
+
+    /// Sends only if `connection` is still the live one: an answer to a call
+    /// that came in on a connection that has since ended belongs to nobody.
+    fn send_on(&self, connection: u64, up: Up) -> bool {
+        self.send_via(Some(connection), up)
+    }
+
+    fn send_via(&self, only: Option<u64>, up: Up) -> bool {
+        let out = self.out.lock().unwrap();
+        let Some(conn) = out.as_ref() else {
+            return false;
+        };
+        if only.is_some_and(|id| id != conn.id) {
+            return false;
+        }
+        match conn.tx.try_send(up) {
+            Ok(()) => true,
+            Err(TrySendError::Full(up)) => {
+                // Terminal output is the one thing that may be lost: it is
+                // read again from the terminal's snapshot. Anything else lost
+                // would leave the other side wrong, so the connection starts over.
+                let output = matches!(&up, Up::Event { name, .. } if name == "terminal:data");
+                if !output {
+                    conn.broken.notify_one();
+                }
+                false
+            }
+            Err(TrySendError::Closed(_)) => false,
+        }
     }
 
     fn set_link(&self, link: Link, error: Option<String>) {
         *self.link.lock().unwrap() = (link, error);
-        self.forwarding.store(
-            link == Link::Online && self.config().host_enabled,
-            Ordering::Relaxed,
-        );
+        self.refresh_forwarding();
     }
 
     pub fn status(&self) -> Value {
@@ -327,53 +435,80 @@ pub fn start<R: Runtime>(app: AppHandle<R>) {
     if let Ok(folder) = app.path().app_config_dir() {
         remote.load(folder);
     }
-    if remote.headless {
-        if let Err(error) = configure_from_environment(&remote) {
-            eprintln!("convoy: remote setup from the environment failed: {error}");
-        }
-    }
     forward_events(&app, &remote);
     let task_app = app.clone();
     tauri::async_runtime::spawn(async move { keep_connected(task_app, remote).await });
 }
 
-/// `CONVOY_REMOTE_URL` with `CONVOY_REMOTE_TOKEN`, or `CONVOY_REMOTE_SECRET`
-/// to get a token from the relay, makes a headless app a host from its first
-/// start. A token it already holds for that server is kept.
-fn configure_from_environment(remote: &Remote) -> Result<(), String> {
-    let Ok(url) = std::env::var("CONVOY_REMOTE_URL") else {
+/// Why a headless app could not join the server it was told to.
+enum Enrolment {
+    /// The server could not be reached or failed: try again later.
+    Retry(String),
+    /// The server said no. Asking again with the same words cannot help.
+    Refused(String),
+}
+
+/// Headless: makes the settings match the environment, asking the server for a
+/// token when there is none. An explicit `CONVOY_REMOTE_TOKEN` wins over a
+/// saved one; otherwise a saved token for that server is kept, and only then a
+/// one-time `CONVOY_REMOTE_CODE` or the server's `CONVOY_REMOTE_SECRET` is
+/// spent. Blocking: it calls the server.
+fn enroll_from_environment(remote: &Remote) -> Result<(), Enrolment> {
+    let env = &remote.environment;
+    let Some(url) = env.url.as_deref().map(base_url) else {
         return Ok(());
     };
-    let url = base_url(&url);
-    let name = std::env::var("CONVOY_REMOTE_NAME").unwrap_or_else(|_| hostname());
+    let name = env.name.clone().unwrap_or_else(hostname);
     let current = remote.config();
-    if current.server_url == url && !current.token.is_empty() {
-        return remote.update(|config| {
-            config.name = name;
-            config.host_enabled = true;
+    let save = |change: &dyn Fn(&mut Config)| {
+        remote
+            .store(
+                |config| {
+                    change(config);
+                    config.name = name.clone();
+                    config.host_enabled = true;
+                },
+                false,
+            )
+            .map_err(Enrolment::Refused)
+    };
+    if let Some(token) = &env.token {
+        if current.server_url == url && current.token == *token {
+            return save(&|_| {});
+        }
+        return save(&|config| {
+            config.server_url = url.clone();
+            config.token = token.clone();
+            config.device_id = String::new();
         });
     }
-    let (device_id, token) = match (
-        std::env::var("CONVOY_REMOTE_TOKEN"),
-        std::env::var("CONVOY_REMOTE_SECRET"),
-    ) {
-        (Ok(token), _) => (String::new(), token),
-        (_, Ok(secret)) => enroll(
-            &url,
-            None,
+    if current.server_url == url
+        && !current.token.is_empty()
+        && !remote.reenroll.load(Ordering::Relaxed)
+    {
+        return save(&|_| {});
+    }
+    let (path, body) = match (&env.code, &env.secret) {
+        (Some(code), _) => (
+            "api/pair",
+            json!({"code": code.trim(), "name": name, "kind": "server"}),
+        ),
+        (_, Some(secret)) => (
             "api/bootstrap",
             json!({"secret": secret, "name": name, "kind": "server"}),
-        )?,
+        ),
         _ => return Ok(()),
     };
-    remote.update(|config| {
-        *config = Config {
-            server_url: url,
-            token,
-            device_id,
-            host_enabled: true,
-            name,
-        };
+    let (device_id, token) =
+        enroll(&url, path, body).map_err(|(status, message)| match status {
+            Some(400..=499) => Enrolment::Refused(message),
+            _ => Enrolment::Retry(message),
+        })?;
+    remote.reenroll.store(false, Ordering::Relaxed);
+    save(&|config| {
+        config.server_url = url.clone();
+        config.token = token.clone();
+        config.device_id = device_id.clone();
     })
 }
 
@@ -406,6 +541,36 @@ async fn keep_connected<R: Runtime>(app: AppHandle<R>, remote: Arc<Remote>) {
     // A change made while starting is already in the settings read below.
     let _ = tokio::time::timeout(Duration::ZERO, remote.wake.notified()).await;
     loop {
+        // Headless: the environment says which server to join, and the server
+        // may not be up yet, so asking for a token is part of trying again.
+        if remote.headless && remote.environment.url.is_some() {
+            let asking = remote.clone();
+            let outcome =
+                tauri::async_runtime::spawn_blocking(move || enroll_from_environment(&asking))
+                    .await;
+            match outcome {
+                Ok(Err(Enrolment::Retry(error))) => {
+                    eprintln!("convoy: could not join the server yet: {error}");
+                    remote.set_link(Link::Offline, Some(error));
+                    remote.changed(&app);
+                    tokio::select! {
+                        _ = tokio::time::sleep(delay) => {}
+                        _ = remote.wake.notified() => { delay = FIRST_DELAY; continue; }
+                    }
+                    delay = (delay * 2).min(LONGEST_DELAY);
+                    continue;
+                }
+                Ok(Err(Enrolment::Refused(error))) => {
+                    eprintln!("convoy: the server refused this host: {error}");
+                    remote.set_link(Link::Offline, Some(error));
+                    remote.changed(&app);
+                    remote.wake.notified().await;
+                    delay = FIRST_DELAY;
+                    continue;
+                }
+                _ => {}
+            }
+        }
         let config = remote.config();
         if !config.configured() {
             remote.set_link(Link::Off, None);
@@ -440,10 +605,16 @@ async fn keep_connected<R: Runtime>(app: AppHandle<R>, remote: Arc<Remote>) {
                     Some(error),
                 );
                 if signed_out {
-                    remote.changed(&app);
-                    remote.wake.notified().await;
-                    delay = FIRST_DELAY;
-                    continue;
+                    // With the server's secret a headless host joins afresh;
+                    // otherwise only a person connecting it again helps.
+                    if remote.headless && remote.environment.secret.is_some() {
+                        remote.reenroll.store(true, Ordering::Relaxed);
+                    } else {
+                        remote.changed(&app);
+                        remote.wake.notified().await;
+                        delay = FIRST_DELAY;
+                        continue;
+                    }
                 }
             }
         }
@@ -512,42 +683,69 @@ async fn session<R: Runtime>(
                 other => other.to_string(),
             })?;
     let (mut sink, mut stream) = socket.split();
-    let (tx, mut rx) = mpsc::unbounded_channel::<Up>();
+    let (tx, mut rx) = mpsc::channel::<Up>(OUTBOX);
     let frame = |up: &Up| Message::text(serde_json::to_string(up).expect("frames serialise"));
-    sink.send(frame(&hello(remote, config)))
-        .await
-        .map_err(|e| e.to_string())?;
-    *remote.out.lock().unwrap() = Some(tx);
+    write(&mut sink, frame(&hello(remote, config))).await?;
+    let connection = remote.next_conn.fetch_add(1, Ordering::Relaxed);
+    let broken = Arc::new(Notify::new());
+    *remote.out.lock().unwrap() = Some(Conn {
+        id: connection,
+        tx,
+        broken: broken.clone(),
+    });
 
     let mut ping = tokio::time::interval(PING_EVERY);
+    let mut heard = tokio::time::Instant::now();
     loop {
         tokio::select! {
             _ = remote.wake.notified() => return Ok(()),
-            _ = ping.tick() => sink.send(Message::Ping(Default::default())).await.map_err(|e| e.to_string())?,
-            Some(up) = rx.recv() => sink.send(frame(&up)).await.map_err(|e| e.to_string())?,
-            incoming = stream.next() => match incoming {
-                None => return Err("The server closed the connection".into()),
-                Some(Err(error)) => return Err(error.to_string()),
-                Some(Ok(Message::Close(_))) => return Err("The server closed the connection".into()),
-                Some(Ok(Message::Text(text))) => match serde_json::from_str::<Down>(text.as_str()) {
-                    Ok(down) => {
-                        if matches!(down, Down::Welcome { .. }) {
-                            *welcomed = true;
+            _ = broken.notified() => return Err("Too much was waiting to be sent".into()),
+            _ = ping.tick() => {
+                if heard.elapsed() > SILENCE_LIMIT {
+                    return Err("The server stopped answering".into());
+                }
+                write(&mut sink, Message::Ping(Default::default())).await?;
+            }
+            Some(up) = rx.recv() => write(&mut sink, frame(&up)).await?,
+            incoming = stream.next() => {
+                if matches!(incoming, Some(Ok(_))) {
+                    heard = tokio::time::Instant::now();
+                }
+                match incoming {
+                    None => return Err("The server closed the connection".into()),
+                    Some(Err(error)) => return Err(error.to_string()),
+                    Some(Ok(Message::Close(_))) => return Err("The server closed the connection".into()),
+                    Some(Ok(Message::Text(text))) => match serde_json::from_str::<Down>(text.as_str()) {
+                        Ok(down) => {
+                            if matches!(down, Down::Welcome { .. }) {
+                                *welcomed = true;
+                            }
+                            handle(app, remote, connection, down);
                         }
-                        handle(app, remote, down);
-                    }
-                    Err(error) => eprintln!("convoy: remote frame not understood: {error}"),
-                },
-                Some(Ok(_)) => {}
-            },
+                        Err(error) => eprintln!("convoy: remote frame not understood: {error}"),
+                    },
+                    Some(Ok(_)) => {}
+                }
+            }
         }
     }
 }
 
-fn handle<R: Runtime>(app: &AppHandle<R>, remote: &Arc<Remote>, down: Down) {
+/// One frame out, given up on if the peer does not take it.
+async fn write<S>(sink: &mut S, message: Message) -> Result<(), String>
+where
+    S: futures_util::Sink<Message, Error = tokio_tungstenite::tungstenite::Error> + Unpin,
+{
+    match tokio::time::timeout(WRITE_LIMIT, sink.send(message)).await {
+        Ok(sent) => sent.map_err(|e| e.to_string()),
+        Err(_) => Err("The server did not take the data in time".into()),
+    }
+}
+
+fn handle<R: Runtime>(app: &AppHandle<R>, remote: &Arc<Remote>, connection: u64, down: Down) {
     match down {
         Down::Welcome { device_id, .. } => {
-            let _ = remote.update_quietly(|config| config.device_id = device_id);
+            let _ = remote.store(|config| config.device_id = device_id, false);
             remote.set_link(Link::Online, None);
             remote.changed(app);
             for (host, terminals) in remote.watches.lock().unwrap().iter() {
@@ -570,10 +768,13 @@ fn handle<R: Runtime>(app: &AppHandle<R>, remote: &Arc<Remote>, down: Down) {
                 } else {
                     Err(NOT_REMOTE.to_string())
                 };
-                remote.send(match answer {
-                    Ok(value) => Up::ok(id, value),
-                    Err(error) => Up::err(id, error),
-                });
+                remote.send_on(
+                    connection,
+                    match answer {
+                        Ok(value) => Up::ok(id, value),
+                        Err(error) => Up::err(id, error),
+                    },
+                );
             });
         }
         Down::Result {
@@ -620,28 +821,6 @@ fn handle<R: Runtime>(app: &AppHandle<R>, remote: &Arc<Remote>, down: Down) {
             }
         }
         Down::Error { message } => eprintln!("convoy: relay: {message}"),
-    }
-}
-
-impl Remote {
-    /// Saves a change the relay made known, without waking the connection.
-    fn update_quietly(&self, change: impl FnOnce(&mut Config)) -> Result<(), String> {
-        let saved = {
-            let mut config = self.config.lock().unwrap();
-            let before = config.clone();
-            change(&mut config);
-            if *config == before {
-                return Ok(());
-            }
-            config.clone()
-        };
-        match self.path.lock().unwrap().clone() {
-            Some(file) => write_private(
-                &file,
-                &serde_json::to_vec_pretty(&saved).map_err(|e| e.to_string())?,
-            ),
-            None => Ok(()),
-        }
     }
 }
 
@@ -767,16 +946,16 @@ pub fn remote_connect(
     ) {
         (Some(code), _) => enroll(
             &url,
-            None,
             "api/pair",
             json!({"code": code.trim(), "name": name, "kind": "desktop"}),
-        )?,
+        )
+        .map_err(|(_, message)| message)?,
         (_, Some(secret)) => enroll(
             &url,
-            None,
             "api/bootstrap",
             json!({"secret": secret, "name": name, "kind": "desktop"}),
-        )?,
+        )
+        .map_err(|(_, message)| message)?,
         _ => return Err("Enter a pairing code or the server's secret".into()),
     };
     remote.update(|config| {
@@ -793,18 +972,15 @@ pub fn remote_connect(
     Ok(remote.status())
 }
 
-fn enroll(
-    base: &str,
-    token: Option<&str>,
-    path: &str,
-    body: Value,
-) -> Result<(String, String), String> {
-    let answer = call("POST", &format!("{base}/{path}"), token, Some(body))?;
+/// Asks the server for this device's token. The error carries the HTTP status
+/// when the server answered, so a refusal can be told from an outage.
+fn enroll(base: &str, path: &str, body: Value) -> Result<(String, String), (Option<u16>, String)> {
+    let answer = call_status("POST", &format!("{base}/{path}"), None, Some(body))?;
     let field = |key: &str| {
         answer[key]
             .as_str()
             .map(str::to_string)
-            .ok_or_else(|| "The server's answer was not understood".to_string())
+            .ok_or_else(|| (None, "The server's answer was not understood".to_string()))
     };
     Ok((field("device_id")?, field("token")?))
 }
@@ -895,6 +1071,15 @@ fn call(
     token: Option<&str>,
     body: Option<Value>,
 ) -> Result<Value, String> {
+    call_status(method, url, token, body).map_err(|(_, message)| message)
+}
+
+fn call_status(
+    method: &str,
+    url: &str,
+    token: Option<&str>,
+    body: Option<Value>,
+) -> Result<Value, (Option<u16>, String)> {
     let mut request = ureq::request(method, url).timeout(Duration::from_secs(15));
     if let Some(token) = token {
         request = request.set("Authorization", &format!("Bearer {token}"));
@@ -907,16 +1092,19 @@ fn call(
     };
     match answer {
         Ok(response) => {
-            let text = response.into_string().map_err(|e| e.to_string())?;
+            let text = response.into_string().map_err(|e| (None, e.to_string()))?;
             Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
         }
-        Err(ureq::Error::Status(status, response)) => Err(response
-            .into_string()
-            .ok()
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-            .and_then(|body| body["error"].as_str().map(str::to_string))
-            .unwrap_or_else(|| format!("The server answered {status}"))),
-        Err(error) => Err(error.to_string()),
+        Err(ureq::Error::Status(status, response)) => Err((
+            Some(status),
+            response
+                .into_string()
+                .ok()
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                .and_then(|body| body["error"].as_str().map(str::to_string))
+                .unwrap_or_else(|| format!("The server answered {status}")),
+        )),
+        Err(error) => Err((None, error.to_string())),
     }
 }
 
@@ -1266,21 +1454,241 @@ mod tests {
     }
 
     #[test]
-    fn states_are_kept_for_devices_that_connect_later() {
-        let remote = Remote::new(false);
-        remote
-            .agent_states
-            .lock()
-            .unwrap()
-            .insert("s1".into(), "waiting".into());
-        assert_eq!(
-            remote
-                .agent_states
-                .lock()
-                .unwrap()
-                .get("s1")
-                .map(String::as_str),
-            Some("waiting")
+    fn states_are_kept_for_devices_that_connect_later_and_idle_clears_them() {
+        let app = tauri::test::mock_app();
+        app.manage(Remote::new(false));
+        remote_publish_state("s1".into(), "waiting".into(), app.state());
+        remote_publish_state("s2".into(), "working".into(), app.state());
+        let known = remote_agent_states(app.state());
+        assert_eq!(known.get("s1").map(String::as_str), Some("waiting"));
+        assert_eq!(known.get("s2").map(String::as_str), Some("working"));
+        remote_publish_state("s1".into(), "idle".into(), app.state());
+        let known = remote_agent_states(app.state());
+        assert!(!known.contains_key("s1"), "idle is the absence of a state");
+        assert_eq!(known.len(), 1);
+    }
+
+    #[test]
+    fn the_environment_is_taken_out_of_the_process() {
+        std::env::set_var("CONVOY_REMOTE_URL", "http://relay:8787");
+        std::env::set_var("CONVOY_REMOTE_SECRET", "the-secret");
+        std::env::set_var("CONVOY_REMOTE_TOKEN", "a-token");
+        std::env::set_var("CONVOY_REMOTE_CODE", "ABCD1234");
+        std::env::set_var("CONVOY_REMOTE_NAME", "box");
+        std::env::set_var("CONVOY_REMOTE_OTHER", "x");
+        let taken = take_environment();
+        assert_eq!(taken.url.as_deref(), Some("http://relay:8787"));
+        assert_eq!(taken.secret.as_deref(), Some("the-secret"));
+        assert_eq!(taken.token.as_deref(), Some("a-token"));
+        assert_eq!(taken.code.as_deref(), Some("ABCD1234"));
+        assert_eq!(taken.name.as_deref(), Some("box"));
+        assert!(
+            std::env::vars().all(|(key, _)| !key.starts_with("CONVOY_REMOTE_")),
+            "no CONVOY_REMOTE_* is left in the process"
         );
+        // What an agent or a setup command would see.
+        let child = std::process::Command::new("env").output().unwrap();
+        let seen = String::from_utf8_lossy(&child.stdout);
+        assert!(!seen.contains("CONVOY_REMOTE_"), "{seen}");
+        assert!(!seen.contains("the-secret"));
+    }
+
+    #[test]
+    fn turning_hosting_off_stops_forwarding_at_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let remote = Remote::new(false);
+        remote.load(folder.path().to_path_buf());
+        remote.update(|config| config.host_enabled = true).unwrap();
+        remote.set_link(Link::Online, None);
+        assert!(remote.forwarding.load(Ordering::Relaxed));
+        remote.update(|config| config.host_enabled = false).unwrap();
+        assert!(!remote.forwarding.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn a_setting_that_cannot_be_written_is_not_used() {
+        let folder = tempfile::tempdir().unwrap();
+        // A file where the folder should be: writing under it fails.
+        let blocker = folder.path().join("blocked");
+        std::fs::write(&blocker, "").unwrap();
+        let remote = Remote::new(false);
+        remote.load(blocker);
+        let kept = remote.config();
+        assert!(remote.update(|config| config.token = "new".into()).is_err());
+        assert_eq!(
+            remote.config(),
+            kept,
+            "memory follows the file, not the other way round"
+        );
+    }
+
+    fn connected(remote: &Remote, id: u64, room: usize) -> (mpsc::Receiver<Up>, Arc<Notify>) {
+        let (tx, rx) = mpsc::channel(room);
+        let broken = Arc::new(Notify::new());
+        *remote.out.lock().unwrap() = Some(Conn {
+            id,
+            tx,
+            broken: broken.clone(),
+        });
+        (rx, broken)
+    }
+
+    fn event(name: &str) -> Up {
+        Up::Event {
+            name: name.into(),
+            payload: json!({}),
+        }
+    }
+
+    #[test]
+    fn an_answer_goes_only_to_the_connection_its_call_came_on() {
+        let remote = Remote::new(true);
+        let (mut rx, _) = connected(&remote, 2, 8);
+        assert!(
+            !remote.send_on(1, Up::ok("7".into(), json!(1))),
+            "the old connection is gone"
+        );
+        assert!(rx.try_recv().is_err(), "nothing was sent on the new one");
+        assert!(remote.send_on(2, Up::ok("7".into(), json!(1))));
+        assert!(rx.try_recv().is_ok());
+    }
+
+    #[test]
+    fn a_full_outbox_drops_terminal_output_and_restarts_the_connection_for_the_rest() {
+        let remote = Remote::new(true);
+        let (_rx, broken) = connected(&remote, 1, 1);
+        assert!(remote.send(event("session:changed")));
+        // Full now. Output is let go; the connection is left alone.
+        assert!(!remote.send(event("terminal:data")));
+        let notified = |broken: &Arc<Notify>| {
+            tauri::async_runtime::block_on(async {
+                tokio::time::timeout(Duration::from_millis(100), broken.notified())
+                    .await
+                    .is_ok()
+            })
+        };
+        assert!(
+            !notified(&broken),
+            "losing output does not end the connection"
+        );
+        // Anything else that cannot be queued does.
+        assert!(!remote.send(event("agent:state")));
+        assert!(notified(&broken));
+    }
+
+    /// A one-request HTTP server: records the request and answers as told.
+    fn server(status: &str, body: &str) -> (String, std::thread::JoinHandle<String>) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let (status, body) = (status.to_string(), body.to_string());
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
+                let end = line == "\r\n";
+                request.push_str(&line);
+                if end {
+                    break;
+                }
+            }
+            let mut sent = vec![0; length];
+            reader.read_exact(&mut sent).unwrap();
+            request.push_str(&String::from_utf8_lossy(&sent));
+            write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            request
+        });
+        (url, handle)
+    }
+
+    fn headless(
+        url: &str,
+        change: impl FnOnce(&mut Environment),
+    ) -> (Arc<Remote>, tempfile::TempDir) {
+        let folder = tempfile::tempdir().unwrap();
+        let mut environment = Environment {
+            url: Some(url.to_string()),
+            name: Some("box".into()),
+            ..Environment::default()
+        };
+        change(&mut environment);
+        let remote = Remote::with_environment(true, environment);
+        remote.load(folder.path().to_path_buf());
+        (remote, folder)
+    }
+
+    #[test]
+    fn a_pairing_code_makes_a_server_host() {
+        let (url, request) = server("200 OK", r#"{"device_id":"d1","token":"t1"}"#);
+        let (remote, _folder) = headless(&url, |env| env.code = Some("abcd1234".into()));
+        assert!(enroll_from_environment(&remote).is_ok());
+        let config = remote.config();
+        assert_eq!(
+            (config.token.as_str(), config.device_id.as_str()),
+            ("t1", "d1")
+        );
+        assert!(config.host_enabled);
+        let request = request.join().unwrap();
+        assert!(request.starts_with("POST /api/pair"), "{request}");
+        assert!(request.contains(r#""kind":"server""#) && request.contains("abcd1234"));
+        // A token already saved for that server is kept; nothing is asked again.
+        assert!(enroll_from_environment(&remote).is_ok());
+        assert_eq!(remote.config().token, "t1");
+    }
+
+    #[test]
+    fn a_server_that_is_not_up_yet_is_tried_again() {
+        // Nothing listens here.
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", closed.local_addr().unwrap());
+        drop(closed);
+        let (remote, _folder) = headless(&url, |env| env.secret = Some("s".into()));
+        assert!(matches!(
+            enroll_from_environment(&remote),
+            Err(Enrolment::Retry(_))
+        ));
+        assert!(remote.config().token.is_empty());
+    }
+
+    #[test]
+    fn a_refused_code_is_an_error_to_read_not_a_reason_to_retry() {
+        let (url, _request) = server("400 Bad Request", r#"{"error":"Invalid or expired code"}"#);
+        let (remote, _folder) = headless(&url, |env| env.code = Some("old".into()));
+        match enroll_from_environment(&remote) {
+            Err(Enrolment::Refused(message)) => assert_eq!(message, "Invalid or expired code"),
+            other => panic!("{:?}", other.err().map(|_| "not refused")),
+        }
+    }
+
+    #[test]
+    fn a_token_given_outright_beats_the_saved_one() {
+        let (remote, _folder) = headless("http://relay:8787", |env| env.token = Some("new".into()));
+        remote
+            .update(|config| {
+                config.server_url = "http://relay:8787".into();
+                config.token = "old".into();
+                config.device_id = "d-old".into();
+            })
+            .unwrap();
+        assert!(enroll_from_environment(&remote).is_ok());
+        let config = remote.config();
+        assert_eq!(config.token, "new");
+        assert!(
+            config.device_id.is_empty(),
+            "the old id belonged to the old token"
+        );
+        assert!(config.host_enabled);
     }
 }

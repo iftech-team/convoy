@@ -52,6 +52,10 @@ pub(crate) fn stop_agents<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // The remote settings a headless app starts with may hold a secret. They are
+    // taken out of the environment before any thread or child process exists,
+    // so no agent or setup command inherits them.
+    let remote_environment = remote::take_environment();
     // Claude runs the hook once per event with no display. It must be handled
     // before anything else starts.
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -119,7 +123,10 @@ pub fn run() {
         .manage(helpers::Helpers::default())
         .manage(automations::Automations::default())
         .manage(update::Updates::default())
-        .manage(remote::Remote::new(remote::headless()))
+        .manage(remote::Remote::with_environment(
+            remote::headless(),
+            remote_environment,
+        ))
         .setup(|app| {
             #[cfg(target_os = "macos")]
             if let Ok(folder) = app.path().app_log_dir() {
