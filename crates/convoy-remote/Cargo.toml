@@ -1,0 +1,11 @@
+[package]
+name = "convoy-remote"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+description = "The frames Convoy hosts, clients and the relay server exchange."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
