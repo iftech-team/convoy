@@ -45,6 +45,12 @@ credential is a device token, issued once and stored hashed.
 `kind` is `desktop`, `server` or `phone`. Errors are `{error: "<message>"}` with
 a 4xx/5xx status.
 
+Where the text above says Bearer, the secret works too, so the owner can manage
+devices without one (`convoy-server pair-code` does). `DELETE` answers
+`{ok: true}`. A code is typed by hand, so it is matched case-insensitively. The
+`link` base is `CONVOY_SERVER_PUBLIC_URL`, else the address the request came in
+on (`X-Forwarded-Proto` and `X-Forwarded-Host` from a proxy, else `Host`).
+
 ## The socket
 
 `GET /ws` with `Authorization: Bearer <token>` upgrades to a WebSocket of JSON
@@ -77,7 +83,15 @@ one replaces the first.
 | `error` | `message` | A frame that could not be handled. |
 
 An `invoke` to a host that is offline, or that does not answer within 120 s, is
-answered by the server with `ok: false`.
+answered by the server with `ok: false` (`Host is offline`, `Host did not
+answer`). If the host's socket closes with calls open, each gets `ok: false`
+(`Host disconnected`); a client that leaves loses its pending answers.
+
+A host that is also a client does not receive its own `event` and `notify`
+frames. A `result` is accepted only from the host the call was sent to. Frames
+the sender may not send (an `event` from a non-host, an event name outside the
+list below) are answered with `error` and dropped. A device that stops reading
+and lets its queue fill is disconnected; it reconnects and asks again.
 
 ## What a host exposes
 
