@@ -16,8 +16,10 @@ See each client's README for setup, build instructions and current limitations.
 
 Drive Convoy from your phone, and run agents on a server that keeps working when every client is closed. It is self-hosted: one relay server, one owner. [`docs/remote.md`](docs/remote.md) describes how it works and the protocol.
 
-- [`apps/server`](apps/server/README.md) is the relay, and the Docker image that runs Convoy as a host on a server.
-- [`apps/android`](apps/android/README.md) is the native Android app.
+- [`convoy-server`](https://github.com/iftech-team/convoy-server) is the relay, and how to run it with a host on a server.
+- [`convoy-mobile`](https://github.com/iftech-team/convoy-mobile) is the native Android app.
+- [`crates/convoy-remote`](crates/convoy-remote) holds the protocol's frames, shared by the desktop and the relay.
+- [`apps/convoy/docker`](apps/convoy/docker) is the image that runs Convoy as a host on a server.
 - A desktop turns remote access on under Settings → Remote access, where it also adds a phone and opens a server's window.
 
 Data from the earlier native macOS app (`~/Library/Application Support/Convoy`) is imported by `convoy_core::macos_import`; the client offers it on first launch and under Settings → Setup.

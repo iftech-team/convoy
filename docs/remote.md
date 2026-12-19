@@ -13,7 +13,7 @@ one owner.
 - **A host** is a running Convoy app. Its agents, workspace and queue are the
   ones it already has; remote access adds nothing to them. A desktop turns it on
   under Settings → Remote access. On a server, the same app runs headless in a
-  container (`apps/server/docker`) and is a host from the start.
+  container (`apps/convoy/docker`) and is a host from the start.
 - **A client** calls a host's commands and receives its events. The command set
   is the app's own: the same `invoke` names and arguments its window uses, and
   the same event names and payloads. A desktop window opened on a server host is
@@ -129,4 +129,4 @@ tasks again if it shows one of those projects.
 
 ## Running the server
 
-See `apps/server/README.md`.
+See the [`convoy-server`](https://github.com/iftech-team/convoy-server) repository.

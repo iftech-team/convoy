@@ -8,11 +8,13 @@ on:
     paths:
       - 'apps/convoy/**'
       - 'apps/linux/crates/convoy-core/**'
+      - 'crates/convoy-remote/**'
       - '.github/workflows/convoy.yml'
   pull_request:
     paths:
       - 'apps/convoy/**'
       - 'apps/linux/crates/convoy-core/**'
+      - 'crates/convoy-remote/**'
       - '.github/workflows/convoy.yml'
   workflow_dispatch:
 
@@ -65,6 +67,11 @@ jobs:
       - name: Tests
         working-directory: apps/convoy/src-tauri
         run: cargo test --workspace
+
+      # The frames the relay reads are the ones the desktop writes.
+      - name: Remote protocol
+        working-directory: crates/convoy-remote
+        run: cargo test
 
       - name: Front end builds
         run: npm run build
