@@ -4421,9 +4421,15 @@ async function advanceQueue(projectId) {
   if (isRemote) return runQueue(projectId);
   const next = (await call("queue_next", { projectId })) ?? [];
   if (!next.length) {
-    await loadPlanning();
-    const waiting = (state.planning?.tasks ?? []).some((task) => task.project_id === projectId && task.status === "queued");
-    const busy = (state.planning?.tasks ?? []).some((task) => task.project_id === projectId && ["building", "planning"].includes(task.status));
+    // This project's tasks, not those of the project the window shows.
+    const planning = await call("planning_read", { projectId });
+    if (projectId === state.projectId) {
+      state.planning = planning;
+      changed();
+    }
+    const tasks = planning?.tasks ?? [];
+    const waiting = tasks.some((task) => task.status === "queued");
+    const busy = tasks.some((task) => ["building", "planning"].includes(task.status));
     if (!waiting || !busy) state.queues.delete(projectId);
     return render();
   }
@@ -5169,8 +5175,7 @@ terminal.onExit(async (exit) => {
   if (after.ok && after.value?.length) await applyPipeline(after.value);
   const ended = anySession(exit.id);
   if (ended?.qa_of || ended?.review_of) return render();
-  const projectId =
-    state.sessions.find((item) => item.id === exit.id)?.project_id ?? state.projectId;
+  const projectId = ended?.project_id ?? state.projectId;
   // "Auto-run task queue": the queue carries on by itself in this project.
   if (state.projects.find((item) => item.id === projectId)?.auto_run_tasks) state.queues.add(projectId);
   const queued = state.queues.has(projectId);
