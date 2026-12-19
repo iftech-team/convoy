@@ -149,7 +149,7 @@ Settings → Remote access joins the app to a Convoy Remote server
   `server`: no update check, no question on closing. With `CONVOY_REMOTE_URL`
   (`http://relay:8787`) it joins and hosts from its first start, using one of:
   `CONVOY_REMOTE_CODE` (a one-time pairing code from the relay's
-  `convoy-server pair-code --host`, so a used one left in the environment is
+  `convoy-server pair-code --host --plain`, so a used one left in the environment is
   harmless; the way to join from a container), `CONVOY_REMOTE_TOKEN` (a device
   token; beats a saved one), or `CONVOY_REMOTE_SECRET` (the relay's own secret,
   to get a token; the relay takes it only from its own machine, so this is for

@@ -35,7 +35,7 @@ credential is a device token, issued once and stored hashed.
 - `POST /api/bootstrap` `{secret, name, kind}` → `{device_id, token}`. Only on
   the server's own machine, see below.
 - `POST /api/pair-codes` (Bearer token or secret), optionally `{host_only}` →
-  `{code, expires_at, link}`. A one-time code, valid ten minutes. `link` is
+  `{code, expires_at, link, host_only}`. A one-time code, valid ten minutes. `link` is
   `convoy://pair?server=<url-encoded base URL>&code=<code>`, shown as a QR code.
 - `POST /api/pair` `{code, name, kind}` → `{device_id, token}`.
 - `GET /api/devices` (Bearer) →
@@ -50,7 +50,7 @@ Where the text above says Bearer, the secret works too, so the owner can manage
 devices without one (`convoy-server pair-code` does). The secret is taken only
 on the server's own machine: from loopback, in a request no proxy handed on
 (none of `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`,
-`X-Real-IP`, `Forwarded`). Anywhere else it is a wrong token.
+`X-Real-IP`, `Forwarded`, `Via`). Anywhere else it is a wrong token.
 
 A device either acts for the owner or only hosts. One that only hosts is a
 device of kind `server`, or one paired with a `host_only` code whatever kind it
