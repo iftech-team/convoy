@@ -847,7 +847,11 @@ onIconLoaded(() => render());
 
 async function selectProject(id) {
   if (state.page === "project") closeProjectSettings();
-  if (state.projectId === id) return;
+  if (state.projectId === id) {
+    // Picked at start-up, with nothing read for it yet.
+    if (!state.planning && ["tasks", "docs"].includes(state.tab)) await loadPlanning();
+    return;
+  }
   state.projectId = id;
   state.sessionId = null;
   state.picked = null;

@@ -163,6 +163,8 @@ try {
       if (cmd === "sessions_delete") return { deleted: args.items.length, running: 0, failed: 0 };
       if (cmd === "history_sweep_import") return { imported: args.choices.length, failed: 0 };
       if (cmd === "plugin:event|listen") { (listeners[args.event] ??= []).push(args.handler); return args.handler; }
+      // The window tells its devices an agent started; nothing here listens.
+      if (cmd === "plugin:event|emit") return null;
       if (cmd === "limits_read") {
         const now = Date.now() / 1000;
         return {
