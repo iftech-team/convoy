@@ -124,6 +124,35 @@ Requests, parsing and import rules live in `convoy-core::integrations`.
 Connections are saved in `integrations.json` beside `workspace.json`, created
 owner-only (0600) — plain text, not an OS keychain.
 
+## Remote access
+
+Settings → Remote access joins the app to a Convoy Remote server
+(`docs/remote.md`) with a pairing code or the server's secret.
+
+- **As a host**, the app answers the commands other devices send it — a phone,
+  or a window on another computer — by running them through the handler its own
+  window uses, so every command the window has is available without being
+  written twice (`src-tauri/src/remote.rs`). What acts on the host's own
+  machine is refused: quitting, updating, the clipboard, keep-awake, opening a
+  file manager or a browser, the macOS import, and every `remote_*` command
+  except `remote_agent_states` (a device must not reconfigure the host through
+  it). `issue_open` and `task_pr_open` return the link instead, and the window
+  that asked opens it where the person is.
+- **As a client**, "Open" on a server (or the palette's *Open server…*) opens a
+  window with `?remote=<host>`. `src/transport.js` sends its `invoke` and
+  `listen` to that host; the window runs none of the drivers (monitor,
+  pipeline, task import, keep-awake), which are the host's own window's.
+  Queues started from such a window do not carry on by themselves.
+- **Headless**: `convoy --headless` (or `CONVOY_HEADLESS=1`) is a host of kind
+  `server`: no update check, no question on closing. With `CONVOY_REMOTE_URL`
+  (`http://relay:8787`) and `CONVOY_REMOTE_TOKEN`, or `CONVOY_REMOTE_SECRET` to
+  get one, it joins and hosts from its first start; `CONVOY_REMOTE_NAME` names
+  it. It still opens a window, on a virtual display (Xvfb): the drivers are
+  that window's timers.
+
+The link is kept in `remote.json` in the app's config folder, readable by its
+owner only.
+
 ## Run it
 
 ```sh
