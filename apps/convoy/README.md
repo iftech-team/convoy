@@ -147,8 +147,16 @@ Settings → Remote access joins the app to a Convoy Remote server
   `queue:changed`.
 - **Headless**: `convoy --headless` (or `CONVOY_HEADLESS=1`) is a host of kind
   `server`: no update check, no question on closing. With `CONVOY_REMOTE_URL`
-  (`http://relay:8787`) and `CONVOY_REMOTE_TOKEN`, or `CONVOY_REMOTE_SECRET` to
-  get one, it joins and hosts from its first start; `CONVOY_REMOTE_NAME` names
+  (`http://relay:8787`) it joins and hosts from its first start, using one of:
+  `CONVOY_REMOTE_CODE` (a one-time pairing code from the relay's
+  `POST /api/pair-codes`, so a used one left in the environment is harmless;
+  the way to join from a container), `CONVOY_REMOTE_TOKEN` (a device token;
+  beats a saved one), or `CONVOY_REMOTE_SECRET` (the relay's own secret, to
+  get a token; not for containers, where it stays visible to every startup
+  process). `CONVOY_REMOTE_NAME` names it. A server that is not up yet is asked
+  again with a growing pause; a refused code is logged and not retried.
+  All `CONVOY_REMOTE_*` are removed from the process's environment at start,
+  so agents and the commands they run never inherit them.
   it. It still opens a window, on a virtual display (Xvfb): the drivers are
   that window's timers.
 
