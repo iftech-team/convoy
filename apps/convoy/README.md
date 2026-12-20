@@ -138,6 +138,9 @@ Settings → Remote access joins the app to a Convoy Remote server
   except `remote_agent_states` (a device must not reconfigure the host through
   it). `issue_open` and `task_pr_open` return the link instead, and the window
   that asked opens it where the person is.
+  `attachment_save` is for devices only: a file a phone attaches to a message
+  is written to `attachments/<session>/` in Convoy's data folder (10 MB at
+  most, never over another file), and the message names its path.
 - **As a client**, "Open" on a server (or the palette's *Open server…*) opens a
   window with `?remote=<host>`. `src/transport.js` sends its `invoke` and
   `listen` to that host; the window runs none of the drivers (monitor,

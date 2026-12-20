@@ -215,6 +215,7 @@ pub fn run() {
             commands::clipboard::clipboard_write,
             commands::session::terminal_resize,
             commands::session::terminal_paste,
+            commands::session::attachment_save,
             commands::session::review_brief,
             commands::session::review_create,
             commands::session::review_builder,

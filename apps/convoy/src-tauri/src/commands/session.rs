@@ -448,6 +448,70 @@ pub fn terminal_paste(
     terminals.write(&id, &payload)
 }
 
+/// A file sent from another device for the session's agent: kept in Convoy's
+/// own folder, beside the tasks' attachments, and its path returned so the
+/// message can name it. A phone cannot put a file anywhere else on the host.
+#[tauri::command]
+pub fn attachment_save(
+    id: String,
+    name: String,
+    data: String,
+    workspace: State<'_, Workspace>,
+) -> Result<String, String> {
+    use base64::Engine;
+    workspace.act(|workspace| workspace.session(&id).map(|_| ()))?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data.as_bytes())
+        .map_err(|_| "The file did not arrive whole.".to_string())?;
+    if bytes.len() as u64 > convoy_core::integrations::ATTACHMENT_LIMIT {
+        return Err("The file is larger than 10 MB.".into());
+    }
+    let folder = workspace
+        .storage
+        .root()
+        .join("attachments")
+        .join(convoy_core::integrations::safe_file_name(&id));
+    let path = save_attachment(&folder, &name, &bytes)
+        .map_err(|error| format!("Could not save the file: {error}"))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Writes the file under a safe form of its name, never over another one:
+/// a second `photo.jpg` becomes `photo-2.jpg`.
+fn save_attachment(
+    folder: &std::path::Path,
+    name: &str,
+    bytes: &[u8],
+) -> std::io::Result<std::path::PathBuf> {
+    use std::io::Write;
+    std::fs::create_dir_all(folder)?;
+    let name = convoy_core::integrations::safe_file_name(name);
+    let (stem, extension) = match name.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")),
+        _ => (name.as_str(), String::new()),
+    };
+    let mut number = 1;
+    loop {
+        let path = folder.join(if number == 1 {
+            name.clone()
+        } else {
+            format!("{stem}-{number}{extension}")
+        });
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut file) => {
+                file.write_all(bytes)?;
+                return Ok(path);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => number += 1,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 /// The bounded excerpt of what the agent printed. Not a transcript: whatever
 /// the CLI put on screen, trimmed to the last 48,000 characters.
 #[tauri::command]
@@ -1174,4 +1238,28 @@ fn transcript_file(
         })
         .filter(|file| file.extension().is_some_and(|ext| ext == "jsonl"))
         .max_by_key(|file| std::fs::metadata(file).map(|meta| meta.len()).unwrap_or(0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::save_attachment;
+
+    #[test]
+    fn an_attachment_keeps_a_safe_name_and_never_replaces_another() {
+        let folder = std::env::temp_dir().join(format!("convoy-attach-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+
+        let first = save_attachment(&folder, "photo.jpg", b"one").unwrap();
+        let second = save_attachment(&folder, "photo.jpg", b"two").unwrap();
+        let escaped = save_attachment(&folder, "../../etc/passwd", b"three").unwrap();
+        let bare = save_attachment(&folder, "", b"four").unwrap();
+
+        assert_eq!(first, folder.join("photo.jpg"));
+        assert_eq!(second, folder.join("photo-2.jpg"));
+        assert_eq!(std::fs::read(&first).unwrap(), b"one");
+        assert_eq!(std::fs::read(&second).unwrap(), b"two");
+        assert_eq!(escaped.parent().unwrap(), folder);
+        assert_eq!(bare, folder.join("attachment"));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 }
