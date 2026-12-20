@@ -79,6 +79,14 @@ export function zoom(id, step) {
   return entry.terminal.options.fontSize;
 }
 
+/// How often typing says the terminal's size again, at most.
+const CLAIM_EVERY = 5000;
+
+/// Back in this window, every terminal it shows takes its size back.
+window.addEventListener("focus", () => {
+  for (const entry of terminals.values()) entry.claim();
+});
+
 /// Claude's words when a session's conversation is gone.
 const MISSING = /no conversation found with session id/i;
 
@@ -115,12 +123,26 @@ export function terminalFor(id) {
     return true;
   });
 
-  terminal.onData((data) => call("terminal_write", { id, data }));
+  // A phone, or a window on another computer, may have set the agent's
+  // terminal to its own size, and this window would go on drawing it at that
+  // width. Whoever uses the terminal has it: this window says its size again
+  // when it is focused or typed into. The same size again changes nothing.
+  let claimed = 0;
+  const claim = () => {
+    if (!entry.opened || !host.isConnected) return;
+    claimed = Date.now();
+    call("terminal_resize", { id, cols: terminal.cols, rows: terminal.rows });
+  };
+  terminal.onData((data) => {
+    if (Date.now() - claimed > CLAIM_EVERY) claim();
+    call("terminal_write", { id, data });
+  });
   terminal.onResize(({ cols, rows }) => call("terminal_resize", { id, cols, rows }));
+  host.addEventListener("focusin", claim);
 
   // `restored`: saved output is already shown. `saved`: the text last kept.
   // `missing`: the agent said the conversation it was asked to resume is gone.
-  const entry = { terminal, fit, host, search, opened: false, restored: false, saved: "", missing: false };
+  const entry = { terminal, fit, host, search, claim, opened: false, restored: false, saved: "", missing: false };
   terminals.set(id, entry);
   // The space a terminal has changes without the window changing: the tab
   // column opening, being resized or narrowed, panes splitting. It fits

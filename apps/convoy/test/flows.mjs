@@ -520,6 +520,11 @@ try {
   assert(await page.evaluate(([x, y]) => window.convoyDrop(["/tmp/a b.txt", "/work/notes.md"], x, y), [host.x + 40, host.y + 40]));
   const typed = process.platform === "win32" ? '"/tmp/a b.txt" /work/notes.md ' : "'/tmp/a b.txt' /work/notes.md ";
   await page.waitForFunction((text) => window.checkCalls.some((c) => c.cmd === "terminal_write" && c.args.id === "builder" && c.args.data.includes(text)), typed);
+  // A phone may have sized the agent's terminal to itself: back in the window,
+  // the terminal on screen says its own size again.
+  const sizedFrom = await page.evaluate(() => window.checkCalls.length);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.waitForFunction((from) => window.checkCalls.slice(from).some((c) => c.cmd === "terminal_resize" && c.args.id === "builder" && c.args.cols > 64), sizedFrom);
   await page.locator('.tab-item[data-tab-open="review"]').click({ button: "right" });
   await page.locator('[data-tab-act="close"]').click();
   await page.locator('.tab-item[data-tab-open="review"]').waitFor({ state: "detached" });
