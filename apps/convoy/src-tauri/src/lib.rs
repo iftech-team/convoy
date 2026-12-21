@@ -15,6 +15,7 @@ mod monitor;
 mod pipeline;
 mod power;
 mod pty;
+mod pull_requests;
 mod qa;
 mod remote;
 mod skills;
@@ -118,6 +119,7 @@ pub fn run() {
         .manage(commands::Repositories::default())
         .manage(power::KeepAwake::default())
         .manage(monitor::Reports::default())
+        .manage(pull_requests::Watches::default())
         .manage(commands::sweep::Sweep::default())
         .manage(Arc::new(commands::usage::Usage::default()))
         .manage(helpers::Helpers::default())
@@ -202,6 +204,14 @@ pub fn run() {
             commands::turns::turn_record,
             commands::turns::turn_diff,
             commands::turns::turn_restore,
+            pull_requests::pr_show,
+            pull_requests::pr_find,
+            pull_requests::pr_watch,
+            pull_requests::pr_log,
+            pull_requests::pr_resolve,
+            pull_requests::pr_send,
+            pull_requests::pr_tick,
+            pull_requests::pr_summaries,
             commands::planning::task_retry,
             commands::planning::task_auto_retry,
             commands::session::sessions_search,

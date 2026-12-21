@@ -12,6 +12,7 @@ import { sessionLabel } from "./session-state.js";
 import { phaseLine, runnable } from "./views-planning.js";
 import { docsPanel, planPanel, publishPanel, qaPanel, reviewPanel, syncNotice } from "./dialogs.js";
 import { SPECS } from "./views-docs.js";
+import { prStrip } from "./pull-requests.js";
 
 /// The spec files a task's details name, as Task from spec writes them.
 const specFiles = (details) => [...new Set(details.match(/\.specdesk\/specs\/[^\s`'"]+?\.md/g) ?? [])];
@@ -113,6 +114,7 @@ export function taskPage() {
           <strong>${escape(t(phaseName))}</strong>
           <span>${escape(phaseLine(phase))}</span>
         </div>
+        ${prStrip(task)}
         ${syncNotice(task)}
       </div>
       <ol class="steps">${steps.map((step) => stepRow(step, task)).join("")}</ol>

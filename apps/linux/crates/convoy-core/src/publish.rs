@@ -336,7 +336,7 @@ pub fn cli_for(remote: &str) -> &'static str {
 
 /// A tool from the user's login shell, which is where `gh` and `glab` are
 /// on their PATH; the arguments are quoted, never interpreted.
-fn tool(directory: &std::path::Path, args: &[String]) -> ProcessSpec {
+pub(crate) fn tool(directory: &std::path::Path, args: &[String]) -> ProcessSpec {
     let spec = if crate::Platform::current().is_windows() {
         ProcessSpec::new(args[0].clone(), args[1..].to_vec())
     } else {

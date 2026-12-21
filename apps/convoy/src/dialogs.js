@@ -27,6 +27,7 @@ import { agentOptions, hasTerminal, isAcp, isProviderAccount, pickedAgent } from
 import { SPECS } from "./views-docs.js";
 import { autoSkills, skillEditor, skillImport, skillPicker } from "./views-skills.js";
 import { turnBackDialog, turnsDialog } from "./turns.js";
+import { prDialog } from "./pull-requests.js";
 
 /// The agents a sheet offers: the installed ones, and the one already
 /// chosen so a choice never disappears from under it. `acp: false` keeps to
@@ -1479,6 +1480,7 @@ const VIEWS = {
   "skill-import": skillImport,
   turns: turnsDialog,
   "turn-back": turnBackDialog,
+  pr: prDialog,
 };
 
 export { session, project };

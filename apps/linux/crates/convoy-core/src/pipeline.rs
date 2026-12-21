@@ -66,6 +66,8 @@ pub enum Event {
     Review(Option<bool>, String),
     /// The QA agent's verdict; `None` when it left none.
     Qa(Option<bool>, String),
+    /// The opened request failed a check or got review comments.
+    PullRequest(String),
 }
 
 /// What comes next, as [`advance`] decides it.
@@ -200,6 +202,7 @@ pub fn advance(task: &Task, project: &Project, event: &Event) -> Step {
         Event::Qa(Some(true), _) => Step::Ready,
         Event::Qa(Some(false), findings) => fix("QA", findings),
         Event::Qa(None, _) => Step::Attention("The QA agent ended without a verdict.".into()),
+        Event::PullRequest(findings) => fix("The pull request", findings),
     }
 }
 

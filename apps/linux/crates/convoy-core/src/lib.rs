@@ -25,6 +25,7 @@ pub mod monitor;
 pub mod patterns;
 pub mod pipeline;
 pub mod plan;
+pub mod pr;
 pub mod planning;
 pub mod platform;
 pub mod process;

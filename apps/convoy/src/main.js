@@ -100,6 +100,7 @@ import { installUsage } from "./usage.js";
 import { usageView } from "./views-usage.js";
 import { hosting, installRemote, otherHosts, tellDevices } from "./remote.js";
 import { installTurns } from "./turns.js";
+import { installPullRequests } from "./pull-requests.js";
 
 const app = document.querySelector("#app");
 const imports = installTasks({ state, escape, icons, call, callDone: done, toast, render,
@@ -116,6 +117,11 @@ const automations = installAutomations({
 const turns = installTurns({
   render: () => render(),
   openModal: (dialog) => openModal(dialog),
+});
+const pullRequests = installPullRequests({
+  render: () => render(),
+  openModal: (dialog) => openModal(dialog),
+  applyPipeline: (actions) => applyPipeline(actions),
 });
 const skills = installSkills({
   render: () => render(),
@@ -1467,6 +1473,11 @@ const ACTIONS = {
   },
   "insert-feedback": insertFeedback,
   "saved-output": openSavedOutput,
+  "pull-request": () => {
+    const current = session();
+    state.menu = null;
+    if (current) pullRequests.open("session", current.id, current.title);
+  },
   checkpoints: () => {
     const current = session();
     state.menu = null;
@@ -1935,6 +1946,7 @@ app.addEventListener("click", async (event) => {
   if (await automations.onClick(target)) return;
   if (await skills.onClick(target)) return;
   if (await turns.onClick(target)) return;
+  if (await pullRequests.onClick(target)) return;
   if (usage.onClick(target)) return;
   // A double click on a session's name renames it, in the Sessions list and
   // a pinned row (the header's menu has Rename). Counted from the click
@@ -4454,6 +4466,12 @@ function pipelineNotice(action) {
       return toast(t("“{task}” waits for its QA environment: another task is testing in it.", { task }));
     case "published":
       return toast(action.detail ? t("“{task}” is published: {url}", { task, url: action.detail }) : t("“{task}” is pushed.", { task }));
+    case "pr_fixing":
+      return toast(t("The pull request “{title}” needs work. It went to its session.", { title: action.detail }));
+    case "pr_merged":
+      return toast(task ? t("The pull request of “{task}” is merged. Mark the task done when you are ready.", { task }) : t("The pull request “{title}” is merged.", { title: action.detail.split("\n")[0] }));
+    case "pr_stopped":
+      return toast(t("Stopped watching “{title}”: {reason}", { title: action.detail.split("\n")[0], reason: action.detail.split("\n")[1] ?? "" }));
   }
 }
 
@@ -5697,11 +5715,15 @@ try {
     setInterval(pipelineTick, 2000);
     setInterval(intakeTick, 60000);
     setTimeout(intakeTick, 10000);
+    // Watched pull requests: each is read every two minutes at most.
+    setInterval(pullRequests.tick, 30000);
+    setTimeout(pullRequests.tick, 15000);
     setInterval(applyKeepAwake, 10000);
   }
   refreshLimits(false);
   if (!isRemote) setInterval(() => refreshLimits(false), 60000);
   scheduleGitPolling();
+  pullRequests.loadSummaries().then(render);
   loadActivity();
   setInterval(loadActivity, 5000);
   // What each running terminal shows is kept every few seconds.

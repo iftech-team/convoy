@@ -1111,3 +1111,24 @@ fn a_long_brief_is_shortened_before_its_closing() {
     let short = format!("Short.\n\n{closing}");
     assert_eq!(stage::fit(&short), short);
 }
+
+#[test]
+fn a_pull_request_that_needs_work_goes_back_to_the_builder_within_the_rounds() {
+    let (_fixture, workspace, project, _) = setup(ProjectPatch::default());
+    let project = workspace.project(&project).unwrap().clone();
+    let mut task = task(&workspace);
+    let event = Event::PullRequest("## Failing checks\n### CI / test".into());
+    task.round = 0;
+    assert_eq!(
+        pipeline::advance(&task, &project, &event),
+        Step::Fix {
+            from: "The pull request",
+            findings: "## Failing checks\n### CI / test".into()
+        }
+    );
+    task.round = pipeline::DEFAULT_MAX_FIX_ROUNDS;
+    let Step::Attention(reason) = pipeline::advance(&task, &project, &event) else {
+        panic!("out of rounds");
+    };
+    assert!(reason.starts_with("The pull request still fails"));
+}

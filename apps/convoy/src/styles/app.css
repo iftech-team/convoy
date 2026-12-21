@@ -8700,3 +8700,132 @@ select:disabled {
   max-height: 50vh;
   overflow: auto;
 }
+
+/* ------------------------------------------------------- pull requests -- */
+
+.pr-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1-5);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.pr-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pr-head__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.pr-meta {
+  margin-top: var(--space-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+}
+
+.pr-watch {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2-5);
+  margin: var(--space-3) 0;
+  padding: var(--space-2) var(--space-2-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: var(--text-sm);
+}
+
+.pr-section {
+  margin: var(--space-3) 0 var(--space-1-5);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.pr-checks,
+.pr-threads {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.pr-check,
+.pr-thread {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.pr-check__head,
+.pr-thread__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pr-check__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pr-check__state,
+.pr-thread__author {
+  color: var(--text-muted);
+}
+
+.pr-check__log {
+  max-height: 40vh;
+  overflow: auto;
+  margin-top: var(--space-1-5);
+  font-size: var(--text-xs);
+}
+
+.pr-thread__place {
+  font-size: var(--text-xs);
+}
+
+.pr-thread__body {
+  margin: var(--space-1) 0 0 var(--space-6);
+  white-space: pre-wrap;
+}
+
+.pr-thread__replies {
+  margin: var(--space-1) 0 0 var(--space-6);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.pr-pick {
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.pr-pick[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 2px var(--bg);
+}
+
+.pr-pick--none {
+  visibility: hidden;
+}

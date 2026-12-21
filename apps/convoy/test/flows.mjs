@@ -238,6 +238,26 @@ try {
           : [];
       }
       if (cmd === "session_hibernate") { const item = sessions.find((entry) => entry.id === args.id); if (item) item.running = false; return null; }
+      if (cmd === "pr_summaries") return [];
+      if (cmd === "pr_tick") return [];
+      if (cmd === "pr_show" || cmd === "pr_find") {
+        if (cmd === "pr_show" && !window.prFound) return { url: null, on: false, stopped: null, error: null, checked: 0, summary: null, pr: null };
+        window.prFound = true;
+        return { url: "https://github.com/o/r/pull/7", on: false, stopped: null, error: null, checked: 1766300000, summary: "checks_failed", pr: {
+          reference: { forge: "github", host: "github.com", repo: "o/r", number: 7, url: "https://github.com/o/r/pull/7" },
+          title: "Fix login race", state: "open", draft: false, decision: null, conflicts: false, head: "abc", branch: "fix/login", base: "main",
+          checks: [
+            { name: "CI / test", state: "failed", url: "https://github.com/o/r/actions/runs/1/job/2", job: "2" },
+            { name: "CI / lint", state: "passed", url: null, job: null },
+          ],
+          threads: [
+            { id: "T1", path: "src/auth.rs", line: 12, author: "ana", body: "Why unwrap here?", replies: [], url: null, resolved: false, outdated: false },
+            { id: "T2", path: null, line: null, author: "bob", body: "Add a test", replies: ["ana: +1"], url: null, resolved: false, outdated: false },
+          ] } };
+      }
+      if (cmd === "pr_log") return "error[E0308]: mismatched types";
+      if (cmd === "pr_resolve" || cmd === "pr_watch") return null;
+      if (cmd === "pr_send") return [{ kind: "send", task: "", session: args.id, text: "brief" }];
       if (cmd === "turns_list") {
         window.turnsRestored ??= false;
         return { available: true, turns: [
@@ -2956,6 +2976,23 @@ try {
   await page.locator(".turns__row").first().waitFor();
   await page.keyboard.press("Escape");
   await page.locator(".turns").waitFor({ state: "detached" });
+  // A session's pull request: find it, read a failed check's log, resolve
+  // a comment, send the rest to the agent.
+  await page.locator('.workbench__bar [data-action="session-menu"]').first().click();
+  await page.locator('[data-action="pull-request"]').click();
+  await page.locator('[data-action="pr-find"]').click();
+  await page.locator(".pr-check", { hasText: "CI / test" }).waitFor();
+  await page.locator('.pr-check--failed [data-action="pr-log"]').click();
+  await page.locator(".pr-check__log", { hasText: "E0308" }).waitFor();
+  await page.locator('.pr-thread', { hasText: "Add a test" }).locator('[data-action="pr-resolve"]').click();
+  await page.locator(".pr-thread", { hasText: "Add a test" }).waitFor({ state: "detached" });
+  await page.locator('[data-action="pr-watch"]').click();
+  await page.locator('[data-action="pr-watch"][aria-pressed="true"]').waitFor();
+  await page.locator('[data-action="pr-send"]:not([disabled])', { hasText: "2" }).click();
+  await page.locator(".toast", { hasText: "Sent to the agent" }).waitFor();
+  const sent = await page.evaluate(() => window.checkCalls.find((c) => c.cmd === "pr_send").args);
+  assert.deepEqual([sent.checks, sent.threads], [["CI / test"], ["T1"]]);
+  assert(await page.evaluate(() => window.checkCalls.some((c) => c.cmd === "pr_watch" && c.args.on === true)));
   // Closing a running session's tab puts its agent to sleep once it is not
   // working, so a forgotten session does not hold memory.
   await page.locator('.tab-item[data-tab-open="builder-fork"] [data-tab-close]').click();
@@ -2967,7 +3004,7 @@ try {
   assert.deepEqual(errors, []);
   assert.equal(await page.locator(".toast--error").count(), 0);
   if (process.env.CONVOY_TEST_SCREENSHOT) await page.screenshot({ path: process.env.CONVOY_TEST_SCREENSHOT });
-  console.log("PASS: folder → builder → review → feedback; Linear MCP import → per-task model; sidebar menus; settled dialogs; settings page saves; chat session events, approval, composer and view switch; approvals inbox across sessions; manager sessions with nested helpers, live helper cards and the helpers menu; automations: editor, list, switch, run now, edit, delete; skills: templates, editor and preview, picker in New session, chat chip menu, delete; usage page: tiles, charts, tables, filters, tooltips, prices editor; checkpoints: turn changes and going back; no browser errors. IPC mocked.");
+  console.log("PASS: folder → builder → review → feedback; Linear MCP import → per-task model; sidebar menus; settled dialogs; settings page saves; chat session events, approval, composer and view switch; approvals inbox across sessions; manager sessions with nested helpers, live helper cards and the helpers menu; automations: editor, list, switch, run now, edit, delete; skills: templates, editor and preview, picker in New session, chat chip menu, delete; usage page: tiles, charts, tables, filters, tooltips, prices editor; checkpoints: turn changes and going back; pull requests: find, logs, resolve, watch, send; no browser errors. IPC mocked.");
 } finally {
   await browser?.close();
   await server.close();
