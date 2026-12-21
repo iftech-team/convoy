@@ -27,6 +27,22 @@ export function installUsage({ render }) {
   };
   state.pricesEditor = null;
 
+  // The heatmap is one stop for the Tab key, on its last day. Up and down
+  // move a day, left and right a week, Home and End to either end.
+  addEventListener("keydown", (event) => {
+    const cell = event.target.closest?.(".usage-heat");
+    if (!cell) return;
+    const cells = [...cell.closest("svg").querySelectorAll(".usage-heat")];
+    const at = cells.indexOf(cell);
+    const step = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -7, ArrowRight: 7 }[event.key];
+    const to = step !== undefined ? at + step : event.key === "Home" ? 0 : event.key === "End" ? cells.length - 1 : null;
+    if (to === null || !cells[to]) return;
+    event.preventDefault();
+    cell.tabIndex = -1;
+    cells[to].tabIndex = 0;
+    cells[to].focus();
+  });
+
   const remember = () => {
     try {
       localStorage.setItem(KEY, JSON.stringify({ days: state.usageView.days, agent: state.usageView.agent }));

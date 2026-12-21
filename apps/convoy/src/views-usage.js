@@ -168,7 +168,7 @@ function heatmap(days) {
         }
       }
       return `<rect class="usage-heat usage-heat--${level(day.total)}" x="${left + week * step}" y="${top + row * step}" width="${cell}" height="${cell}" rx="3"
-                tabindex="0" role="img" aria-label="${escape(`${dayLabel(day.day, true)}: ${whole(day.total)} ${t("tokens")}`)}"
+                tabindex="${index === days.length - 1 ? 0 : -1}" role="img" aria-label="${escape(`${dayLabel(day.day, true)}: ${whole(day.total)} ${t("tokens")}`)}"
                 data-tip="${tip(dayLabel(day.day, true), [{ value: compact(day.total), label: t("tokens") }])}"/>`;
     })
     .join("");

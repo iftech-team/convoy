@@ -1176,6 +1176,7 @@ function projectTabItem(id, number, grouped = false) {
   const glyph = icons[PROJECT_VIEW_ICONS[info.view] ?? "terminal"] ?? "";
   return `
     <div class="tab-item tab-item--project${selected ? " tab-item--selected" : ""}" data-tab-open="${escape(id)}"
+         role="button" tabindex="${selected ? 0 : -1}" aria-current="${selected ? "page" : "false"}"
          title="${escape(`${owner.title} · ${t(view)}`)}">
       ${
         grouped
@@ -1206,6 +1207,7 @@ function tabItem(id, number, grouped = false) {
   const inPane = state.layout > 1 && pane >= 0 && pane < state.layout;
   return `
     <div class="tab-item${selected ? " tab-item--selected" : ""}" data-tab-open="${escape(id)}"
+         role="button" tabindex="${selected ? 0 : -1}" aria-current="${selected ? "page" : "false"}"
          title="${escape(`${info.title} · ${owner?.title ?? ""} · ${agentName(info.agent)}${running ? "" : ` · ${t(sessionLabel(sessionState({ ...info, id }, false)))}`}`)}">
       ${grouped ? "" : `<span class="tab-item__bar" style="background:${owner ? projectTint(owner) : "var(--border-strong)"}"></span>`}
       ${tabGlyph(id, running, info)}
@@ -1220,7 +1222,7 @@ function tabItem(id, number, grouped = false) {
           : ""
       }
       ${selected || (state.layout > 1 && state.panes.includes(id)) ? "" : numberHint(number)}
-      <button class="tab-item__close" data-tab-close="${escape(id)}"
+      <button class="tab-item__close" data-tab-close="${escape(id)}" tabindex="-1"
               title="${escape(running ? t("Hide tab — the agent keeps running") : t("Close tab"))}">${icons.close}</button>
     </div>`;
 }

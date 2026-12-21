@@ -800,6 +800,12 @@ function render() {
   // one clicked in the strip is already there, so nothing moves.
   const tab = document.querySelector(".tab-item--selected");
   if (tab && tab.dataset.tabOpen !== selectedTab) tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+  markTabOverflow();
+  // Each tab strip is one stop for the Tab key: its selected tab, else its first.
+  for (const strip of document.querySelectorAll(".tabbar__tabs, .vtabs__list")) {
+    const items = strip.querySelectorAll(".tab-item");
+    if (items.length && ![...items].some((item) => item.tabIndex === 0)) items[0].tabIndex = 0;
+  }
 
   // A freshly opened editor starts with the caret at the end of the file.
   if (state.docs?.focusEditor) {
@@ -2523,6 +2529,52 @@ app.addEventListener("change", async (event) => {
   if (event.target.dataset.toggleState) {
     state[event.target.dataset.toggleState] = event.target.checked;
     await loadSessions();
+  }
+});
+
+/// Fades the tab strip at an edge with more tabs past it.
+function markTabOverflow() {
+  const strip = document.querySelector(".tabbar__tabs");
+  if (!strip) return;
+  const end = strip.scrollWidth - strip.clientWidth - strip.scrollLeft;
+  strip.classList.toggle("tabbar__tabs--more-start", strip.scrollLeft > 1);
+  strip.classList.toggle("tabbar__tabs--more-end", end > 1);
+}
+addEventListener("resize", markTabOverflow);
+addEventListener(
+  "scroll",
+  (event) => {
+    if (event.target.classList?.contains("tabbar__tabs")) markTabOverflow();
+  },
+  true,
+);
+
+/// A focused tab: the arrows, Home and End move along its strip, Enter or
+/// Space opens it and Delete closes it.
+addEventListener("keydown", (event) => {
+  const tab = event.target.closest?.(".tab-item");
+  if (!tab || event.metaKey || event.ctrlKey || event.altKey) return;
+  const items = [...tab.closest(".tabbar__tabs, .vtabs__list")?.querySelectorAll(".tab-item") ?? []];
+  const at = items.indexOf(tab);
+  const next = {
+    ArrowRight: at + 1,
+    ArrowDown: at + 1,
+    ArrowLeft: at - 1,
+    ArrowUp: at - 1,
+    Home: 0,
+    End: items.length - 1,
+  }[event.key];
+  if (next !== undefined) {
+    event.preventDefault();
+    const target = items[Math.max(0, Math.min(items.length - 1, next))];
+    for (const item of items) item.tabIndex = item === target ? 0 : -1;
+    target?.focus();
+  } else if (event.key === "Enter" || event.key === " ") {
+    event.preventDefault();
+    openTab(tab.dataset.tabOpen);
+  } else if (event.key === "Delete" || event.key === "Backspace") {
+    event.preventDefault();
+    tab.querySelector(".tab-item__close")?.click();
   }
 });
 

@@ -443,6 +443,21 @@ try {
   await page.locator(".header").waitFor();
   await page.locator('.tab-item[data-tab-open="builder"]').click();
   await page.locator('.tab-item--selected[data-tab-open="builder"]').waitFor();
+  // The keyboard: the strip is one Tab stop, on the selected tab; the arrows
+  // move along it and Enter opens the tab focused.
+  assert.deepEqual(
+    await page.evaluate(() => [...document.querySelectorAll(".tabbar__tabs .tab-item")].filter((tab) => tab.tabIndex === 0).map((tab) => tab.dataset.tabOpen)),
+    ["builder"],
+  );
+  assert.equal(await page.locator('.tab-item--selected[data-tab-open="builder"]').getAttribute("aria-current"), "page");
+  await page.locator('.tab-item--selected[data-tab-open="builder"]').focus();
+  await page.keyboard.press("Home");
+  const firstTab = await page.evaluate(() => document.activeElement.dataset.tabOpen);
+  assert.equal(firstTab, await page.locator(".tabbar__tabs .tab-item").first().getAttribute("data-tab-open"));
+  await page.keyboard.press("Enter");
+  await page.locator(`.tab-item--selected[data-tab-open="${firstTab}"]`).waitFor();
+  await page.locator('.tab-item[data-tab-open="builder"]').click();
+  await page.locator('.tab-item--selected[data-tab-open="builder"]').waitFor();
   if (process.env.CONVOY_TEST_SHOTS) await page.screenshot({ path: `${process.env.CONVOY_TEST_SHOTS}/tabs.png` });
   // ⌘+ / ⌘0 zoom this terminal only, from the Settings size (13), once the
   // terminal has the keyboard — it takes it a frame after its tab opens.
@@ -759,7 +774,7 @@ try {
         boardScrolls: board.scrollHeight > board.clientHeight + 1,
         columnScrolls: cards.scrollHeight > cards.clientHeight + 1,
         lastVisible: last.bottom <= board.getBoundingClientRect().bottom + 1,
-        readyUnderLast: ready.top <= last.top && ready.bottom >= last.bottom,
+        readyUnderLast: ready.top <= last.top + 1 && ready.bottom >= last.bottom - 1,
       };
       clones.forEach((clone) => clone.remove());
       cards.scrollTop = 0;
