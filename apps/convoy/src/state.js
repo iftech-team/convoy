@@ -236,7 +236,11 @@ export function toast(message, kind = "info") {
   element.className = `toast${kind === "error" ? " toast--error" : ""}`;
   element.textContent = String(message);
   host.append(element);
-  setTimeout(() => element.remove(), kind === "error" ? 8000 : 4000);
+  setTimeout(() => {
+    if (!element.isConnected) return;
+    element.classList.add("toast--leaving");
+    setTimeout(() => element.remove(), 180);
+  }, kind === "error" ? 8000 : 4000);
 }
 
 // ------------------------------------------------------------------- call --

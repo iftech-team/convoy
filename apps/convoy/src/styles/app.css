@@ -86,7 +86,7 @@ select:disabled {
   /* The sidebar's column: its full width, or icons only when slim. */
   --sidebar-col: var(--sidebar-width);
   display: grid;
-  grid-template-columns: var(--sidebar-col) 1fr;
+  grid-template-columns: var(--sidebar-col) minmax(0, 1fr);
   grid-template-rows: 1fr var(--status-height);
   grid-template-areas:
     "sidebar main"
@@ -100,7 +100,9 @@ select:disabled {
   grid-area: sidebar;
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
+  overflow: hidden;
   background: var(--bg-sunken);
   border-right: 1px solid var(--border);
 }
@@ -151,6 +153,7 @@ select:disabled {
   border-radius: var(--radius);
   background: var(--bg);
   outline: none;
+  transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
 }
 
 .sidebar__search input:focus {
@@ -263,6 +266,7 @@ select:disabled {
   font-size: 13px;
   font-weight: 500;
   color: var(--text-muted);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .tab:hover {
@@ -296,14 +300,20 @@ select:disabled {
   font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    scale 120ms var(--ease-out);
 }
 
 .button:hover {
   background: var(--bg-hover);
 }
 
-.button:active {
+.button:active:not(:disabled) {
   background: var(--bg-active);
+  scale: 0.97;
 }
 
 .button:disabled {
@@ -517,6 +527,7 @@ select:disabled {
   gap: 14px;
   padding: 13px 28px;
   border-bottom: 1px solid var(--border);
+  transition: background-color var(--duration-fast) ease;
 }
 
 .row:hover {
@@ -791,11 +802,25 @@ select:disabled {
   background: var(--bg);
   box-shadow: var(--shadow-lg);
   font-size: 13px;
-  animation: rise 160ms ease-out;
+  animation: toast-in var(--duration-panel) var(--ease-out);
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+}
+
+.toast--leaving {
+  opacity: 0;
+  transform: translateY(6px) scale(0.97);
+  pointer-events: none;
 }
 
 .toast--error {
   border-color: color-mix(in srgb, var(--state-failed) 40%, var(--border));
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
 }
 
 @keyframes rise {
@@ -807,7 +832,11 @@ select:disabled {
 
 @media (prefers-reduced-motion: reduce) {
   .toast {
-    animation: none;
+    animation: fade 140ms ease;
+  }
+
+  .toast--leaving {
+    transform: none;
   }
 }
 
@@ -833,7 +862,7 @@ select:disabled {
   place-items: center;
   padding: 24px;
   background: rgba(24, 24, 27, 0.35);
-  animation: fade 120ms ease-out;
+  animation: fade var(--duration-base) var(--ease-out);
 }
 
 .modal {
@@ -848,7 +877,14 @@ select:disabled {
   border-radius: var(--radius-xl);
   background: var(--bg);
   box-shadow: var(--shadow-lg);
-  animation: rise 140ms ease-out;
+  animation: modal-in 200ms var(--ease-out);
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
 }
 
 .modal__head {
@@ -907,6 +943,7 @@ select:disabled {
   background: var(--bg);
   outline: none;
   user-select: text;
+  transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
 }
 
 .field textarea {
@@ -939,6 +976,7 @@ select:disabled {
   border-radius: var(--radius);
   font-size: 13px;
   font-weight: 500;
+  transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .choice button:hover {
@@ -958,9 +996,12 @@ select:disabled {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .scrim,
+  .scrim {
+    animation: fade 120ms ease;
+  }
+
   .modal {
-    animation: none;
+    animation: fade 140ms ease;
   }
 }
 
@@ -1020,6 +1061,7 @@ select:disabled {
   outline: none;
   text-align: right;
   font-variant-numeric: tabular-nums;
+  transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
 }
 
 .setting input[type="number"]:focus {
@@ -1035,7 +1077,7 @@ select:disabled {
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-strong);
   background: var(--bg-hover);
-  transition: background 120ms ease, border-color 120ms ease;
+  transition: background-color var(--duration-base) var(--ease-out), border-color var(--duration-base) var(--ease-out);
 }
 
 .switch::after {
@@ -1048,7 +1090,7 @@ select:disabled {
   border-radius: 50%;
   background: var(--bg);
   box-shadow: var(--shadow-sm);
-  transition: transform 140ms cubic-bezier(0.2, 0, 0, 1);
+  transition: transform 200ms var(--ease-out);
 }
 
 .switch[aria-pressed="true"] {
@@ -1074,6 +1116,7 @@ select:disabled {
   font-size: 12.5px;
   font-weight: 500;
   color: var(--text-muted);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
 }
 
 .segmented button:hover {
@@ -1124,7 +1167,19 @@ select:disabled {
   border-radius: var(--radius-lg);
   background: var(--bg);
   box-shadow: var(--shadow-lg);
-  animation: rise 120ms ease-out;
+  transform-origin: top center;
+  animation: menu-in 160ms var(--ease-out);
+}
+
+.menu[style*="bottom:"] {
+  transform-origin: bottom center;
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px) scale(0.97);
+  }
 }
 
 .menu--session {
@@ -1141,6 +1196,7 @@ select:disabled {
   border-radius: var(--radius-sm);
   text-align: left;
   font-size: 13.5px;
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .menu__item:hover:not(:disabled) {
@@ -1174,6 +1230,12 @@ select:disabled {
 .modal--palette {
   width: min(620px, 100%);
   padding: 0;
+  animation: none;
+}
+
+/* Keyboard-invoked palette opens instantaneously. */
+.scrim:has(.modal--palette) {
+  animation: none;
 }
 
 .palette__search {
@@ -1547,6 +1609,7 @@ select:disabled {
   background: var(--bg);
   box-shadow: var(--shadow-sm);
   text-align: left;
+  transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
 }
 
 .card:hover {
@@ -2001,11 +2064,16 @@ select:disabled {
   height: 20px;
   border-radius: var(--radius-sm);
   color: var(--text-faint);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease, scale 120ms var(--ease-out);
 }
 
 .sidebar__add:hover {
   background: var(--bg-hover);
   color: var(--text);
+}
+
+.sidebar__add:active {
+  scale: 0.97;
 }
 
 .project-row {
@@ -2015,6 +2083,7 @@ select:disabled {
   min-height: 30px;
   padding: 0 4px 0 2px;
   border-radius: 7px;
+  transition: background-color var(--duration-fast) ease;
 }
 
 .project-row:hover {
@@ -2033,6 +2102,7 @@ select:disabled {
   width: 18px;
   height: 24px;
   color: var(--text-faint);
+  transition: color var(--duration-fast) ease;
 }
 
 .project-row__main {
@@ -2076,6 +2146,7 @@ select:disabled {
   border-radius: 6px;
   color: var(--text-muted);
   opacity: 0;
+  transition: opacity var(--duration-fast) ease, background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .project-row:hover .project-row__more,
@@ -2115,6 +2186,7 @@ select:disabled {
   text-align: left;
   font-size: 12.5px;
   color: var(--text-muted);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .side-session:hover {
@@ -2247,6 +2319,7 @@ select:disabled {
   height: 28px;
   border-radius: var(--radius);
   color: var(--text-muted);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease, scale 120ms var(--ease-out);
 }
 
 .sidebar__gear:hover,
@@ -2254,6 +2327,11 @@ select:disabled {
 .sidebar__gear[aria-pressed="true"] {
   background: var(--bg-hover);
   color: var(--accent-text);
+}
+
+.sidebar__gear:active,
+.sidebar__help:active {
+  scale: 0.97;
 }
 
 .sidebar__help {
@@ -2398,6 +2476,7 @@ select:disabled {
   text-align: left;
   font-size: 13px;
   color: var(--text);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .prefs__item svg {
@@ -2578,6 +2657,7 @@ select:disabled {
   padding: 2px 6px;
   margin-left: -6px;
   border-radius: var(--radius-sm);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .status__button:hover,
@@ -2705,6 +2785,7 @@ select:disabled {
   background: var(--bg);
   font-family: var(--font-mono);
   font-size: 12px;
+  transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
 }
 
 .pref-block {
@@ -2721,6 +2802,7 @@ select:disabled {
   font-size: 12px;
   line-height: 1.5;
   resize: vertical;
+  transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
 }
 
 .pref-text:focus,
@@ -3008,6 +3090,7 @@ select:disabled {
   text-align: left;
   font-size: 12.5px;
   color: var(--text);
+  transition: background-color var(--duration-fast) ease;
 }
 
 .doc-file svg {
@@ -3218,6 +3301,7 @@ select:disabled {
   width: 100%;
   padding: 6px 14px;
   text-align: left;
+  transition: background-color var(--duration-fast) ease;
 }
 
 .activity:hover {
@@ -3647,10 +3731,15 @@ select:disabled {
   height: 30px;
   border-radius: 7px;
   color: var(--text-muted);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease, scale 120ms var(--ease-out);
 }
 
 .tabbar__home:hover {
   background: var(--bg-hover);
+}
+
+.tabbar__home:active {
+  scale: 0.97;
 }
 
 .tabbar__home--on {
@@ -3707,6 +3796,7 @@ select:disabled {
   border-radius: 7px;
   cursor: default;
   user-select: none;
+  transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease;
 }
 
 .tab-item:hover {
@@ -3810,6 +3900,7 @@ select:disabled {
   height: 16px;
   border-radius: 4px;
   color: var(--text-muted);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .tab-item__close svg {
@@ -3848,14 +3939,6 @@ select:disabled {
   min-width: 0;
 }
 
-/* The sidebar folds away, as on macOS. */
-.shell--nosidebar {
-  grid-template-columns: 1fr;
-  grid-template-areas:
-    "main"
-    "status";
-}
-
 /* ------------------------------------------------ tab groups, vertical -- */
 
 /* Open tabs as a column beside the content, on either side of it. */
@@ -3871,20 +3954,6 @@ select:disabled {
   grid-template-areas:
     "sidebar main vtabs"
     "status status status";
-}
-
-.shell--vtabs-left.shell--nosidebar {
-  grid-template-columns: var(--vtabs-width, 240px) minmax(0, 1fr);
-  grid-template-areas:
-    "vtabs main"
-    "status status";
-}
-
-.shell--vtabs-right.shell--nosidebar {
-  grid-template-columns: minmax(0, 1fr) var(--vtabs-width, 240px);
-  grid-template-areas:
-    "main vtabs"
-    "status status";
 }
 
 /* Narrow windows drop the sidebar but keep the tabs. */
@@ -3975,6 +4044,7 @@ select:disabled {
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .vtabs__tool {
@@ -3985,11 +4055,16 @@ select:disabled {
   height: 28px;
   border-radius: 7px;
   color: var(--text-muted);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease, scale 120ms var(--ease-out);
 }
 
 .vtabs__tool:hover {
   background: var(--bg-hover);
   color: var(--text);
+}
+
+.vtabs__tool:active {
+  scale: 0.97;
 }
 
 .vtabs__tool svg {
@@ -4057,6 +4132,7 @@ select:disabled {
   background: color-mix(in srgb, var(--group-tint) 12%, var(--bg-hover));
   cursor: default;
   user-select: none;
+  transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease;
 }
 
 .vtabs__pins .tab-pin {
@@ -4077,9 +4153,16 @@ select:disabled {
   opacity: 0.35;
 }
 
-/* Slim: icons only, widening over the content while hovered. */
+/* Slim: icons only, widening over the content while hovered or focused. */
 .vtabs--slim {
   --vtabs-open: 240px;
+  width: 52px;
+  overflow: hidden;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0);
+  transition:
+    width var(--duration-panel) var(--ease-drawer) 50ms,
+    box-shadow var(--duration-panel) var(--ease-drawer) 50ms,
+    z-index 0ms step-end calc(var(--duration-panel) + 50ms);
 }
 
 .shell--vtabs-left:has(.vtabs--slim) {
@@ -4090,65 +4173,289 @@ select:disabled {
   grid-template-columns: var(--sidebar-col) minmax(0, 1fr) 52px;
 }
 
-.shell--vtabs-left.shell--nosidebar:has(.vtabs--slim) {
-  grid-template-columns: 52px minmax(0, 1fr);
+.vtabs--slim:hover,
+.vtabs--slim:has(#vtabs-filter:focus) {
+  z-index: 30;
+  width: var(--vtabs-open);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.22);
+  transition:
+    width var(--duration-panel) var(--ease-drawer) 70ms,
+    box-shadow var(--duration-panel) var(--ease-drawer) 70ms,
+    z-index 0ms step-start 70ms;
 }
 
-.shell--vtabs-right.shell--nosidebar:has(.vtabs--slim) {
-  grid-template-columns: minmax(0, 1fr) 52px;
+.vtabs--slim:has(#vtabs-filter:focus) {
+  transition-delay: 0ms;
 }
 
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-item__text,
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-item__number,
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-item__pane,
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-item__close,
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-group__title,
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-group__chevron,
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .vtabs__new span,
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .vtabs__filter input,
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .vtabs__tool[data-action="tabs-clean"] {
-  display: none;
+.vtabs--slim .vtabs__filter {
+  margin: 8px 10px 0;
+  padding: 0 10px;
+  overflow: hidden;
+}
+
+.vtabs--slim .vtabs__filter input {
+  white-space: nowrap;
+  overflow: hidden;
+  transition: opacity 160ms var(--ease-out) calc(70ms + var(--duration-panel));
+}
+
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .vtabs__filter input {
+  opacity: 0;
+  caret-color: transparent;
+  pointer-events: none;
+  transition: opacity 70ms ease;
+}
+
+.vtabs--slim:has(#vtabs-filter:focus) .vtabs__filter input {
+  transition-delay: var(--duration-panel);
+}
+
+.vtabs--slim .vtabs__list {
+  padding: 8px 6px;
+  overflow-x: hidden;
+}
+
+.vtabs--slim .tab-item {
+  overflow: hidden;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    margin-left var(--duration-panel) var(--ease-drawer) 70ms,
+    padding var(--duration-panel) var(--ease-drawer) 70ms,
+    gap var(--duration-panel) var(--ease-drawer) 70ms;
+}
+
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-item {
+  gap: 3px;
+  padding: 0 6px 0 8px;
+  transition-delay: 0ms, 0ms, 50ms, 50ms, 50ms;
+}
+
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-item--project {
+  padding: 0 6px 0 12px;
 }
 
 .vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .vtabs__group .tab-group--row ~ .tab-item {
   margin-left: 0;
 }
 
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .vtabs__list {
-  padding: 8px 4px;
-}
-
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-item {
-  justify-content: center;
-  gap: 3px;
-  padding: 0 2px;
-}
-
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-item__bar,
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-group__count {
-  display: none;
+.vtabs--slim .tab-group--row {
+  overflow: hidden;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    padding var(--duration-panel) var(--ease-drawer) 70ms,
+    gap var(--duration-panel) var(--ease-drawer) 70ms;
 }
 
 .vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-group--row {
-  justify-content: center;
-  padding: 0 2px;
+  padding: 0 6px 0 11px;
+  gap: 0;
+  transition-delay: 0ms, 0ms, 50ms, 50ms;
 }
 
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .vtabs__filter {
-  margin: 8px 4px 0;
-  justify-content: center;
+.vtabs--slim .tab-group--row .tab-group__open {
+  overflow: hidden;
+  transition: gap var(--duration-panel) var(--ease-drawer) 70ms;
 }
 
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .vtabs__foot {
-  flex-direction: column;
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-group--row .tab-group__open {
+  gap: 0;
+  transition-delay: 50ms;
 }
 
-.vtabs--slim:hover,
-.vtabs--slim:has(#vtabs-filter:focus) {
-  z-index: 30;
-  width: var(--vtabs-open);
-  box-shadow: 0 8px 28px rgb(0 0 0 / 0.28);
-  transition: width 120ms ease-out 150ms;
+.vtabs--slim .tab-item__bar,
+.vtabs--slim .tab-group__chevron {
+  overflow: hidden;
+  transition:
+    width var(--duration-panel) var(--ease-drawer) 70ms,
+    opacity 160ms var(--ease-out) calc(70ms + var(--duration-panel)),
+    visibility 0ms linear calc(70ms + var(--duration-panel)),
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) :is(.tab-item__bar, .tab-group__chevron) {
+  width: 0;
+  min-width: 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    width var(--duration-panel) var(--ease-drawer) 50ms,
+    opacity 70ms ease,
+    visibility 0ms linear 70ms,
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.vtabs--slim :is(
+    .tab-item__text,
+    .tab-group__title,
+    .vtabs__none,
+    .vtabs__new span
+  ) {
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.vtabs--slim :is(
+    .tab-item__text,
+    .tab-item__number,
+    .tab-item__pane,
+    .tab-group__title,
+    .tab-group__state,
+    .tab-group__count,
+    .vtabs__none,
+    .vtabs__new span
+  ) {
+  transition:
+    opacity 160ms var(--ease-out) calc(70ms + var(--duration-panel)),
+    visibility 0ms linear calc(70ms + var(--duration-panel));
+}
+
+.vtabs--slim .tab-item__close {
+  transition:
+    opacity 160ms var(--ease-out) calc(70ms + var(--duration-panel)),
+    visibility 0ms linear calc(70ms + var(--duration-panel)),
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) :is(
+    .tab-item__text,
+    .tab-item__number,
+    .tab-item__pane,
+    .tab-group__title,
+    .tab-group__state,
+    .tab-group__count,
+    .vtabs__none,
+    .vtabs__new span
+  ) {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 70ms ease,
+    visibility 0ms linear 70ms;
+}
+
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-item__close {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 70ms ease,
+    visibility 0ms linear 70ms,
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.vtabs--slim:has(#vtabs-filter:focus) :is(
+    .tab-item,
+    .tab-group--row,
+    .tab-group--row .tab-group__open
+  ) {
+  transition-delay: 0ms;
+}
+
+.vtabs--slim:has(#vtabs-filter:focus) :is(.tab-item__bar, .tab-group__chevron) {
+  transition-delay: 0ms, var(--duration-panel), var(--duration-panel), 0ms, 0ms;
+}
+
+.vtabs--slim:has(#vtabs-filter:focus) :is(
+    .tab-item__text,
+    .tab-item__number,
+    .tab-item__pane,
+    .tab-group__title,
+    .tab-group__state,
+    .tab-group__count,
+    .vtabs__none,
+    .vtabs__new span
+  ) {
+  transition-delay: var(--duration-panel);
+}
+
+.vtabs--slim:has(#vtabs-filter:focus) .tab-item__close {
+  transition-delay: var(--duration-panel), var(--duration-panel), 0ms, 0ms;
+}
+
+.vtabs--slim .vtabs__foot {
+  position: relative;
+  height: 68px;
+  padding: 0 6px 8px;
+  overflow: hidden;
+}
+
+.vtabs--slim .vtabs__tool[data-action="tabs-slim"] {
+  position: absolute;
+  right: 11px;
+  bottom: 8px;
+}
+
+.vtabs--slim .vtabs__tool[data-action="tabs-clean"] {
+  position: absolute;
+  right: 42px;
+  bottom: 8px;
+  transition:
+    opacity 160ms var(--ease-out) calc(70ms + var(--duration-panel)),
+    transform 160ms var(--ease-out) calc(70ms + var(--duration-panel)),
+    visibility 0ms linear calc(70ms + var(--duration-panel)),
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    scale 120ms var(--ease-out);
+}
+
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .vtabs__tool[data-action="tabs-clean"] {
+  opacity: 0;
+  transform: translateX(4px);
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 70ms ease,
+    transform 70ms ease,
+    visibility 0ms linear 70ms,
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.vtabs--slim .vtabs__new {
+  position: absolute;
+  left: 6px;
+  top: 4px;
+  width: calc(var(--vtabs-open) - 78px);
+  height: 30px;
+  padding: 0 10px;
+  gap: 8px;
+  transform: translateY(26px);
+  transition:
+    transform var(--duration-panel) var(--ease-drawer) 70ms,
+    left var(--duration-panel) var(--ease-drawer) 70ms,
+    width var(--duration-panel) var(--ease-drawer) 70ms,
+    height var(--duration-panel) var(--ease-drawer) 70ms,
+    padding var(--duration-panel) var(--ease-drawer) 70ms,
+    gap var(--duration-panel) var(--ease-drawer) 70ms,
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .vtabs__new {
+  left: 10px;
+  width: 32px;
+  height: 28px;
+  padding: 0 10px;
+  gap: 0;
+  transform: translateY(0);
+  transition-delay: 50ms, 50ms, 50ms, 50ms, 50ms, 50ms, 0ms, 0ms;
+}
+
+.vtabs--slim:has(#vtabs-filter:focus) .vtabs__new {
+  transition-delay: 0ms;
+}
+
+.vtabs--slim:has(#vtabs-filter:focus) .vtabs__tool[data-action="tabs-clean"] {
+  transition-delay: var(--duration-panel), var(--duration-panel), var(--duration-panel), 0ms, 0ms, 0ms;
 }
 
 .shell--vtabs-right .vtabs--slim {
@@ -4165,6 +4472,7 @@ select:disabled {
 }
 
 .vtabs__new svg {
+  flex: none;
   width: 12px;
   height: 12px;
 }
@@ -4178,6 +4486,7 @@ select:disabled {
   width: 6px;
   z-index: 2;
   cursor: col-resize;
+  transition: background-color var(--duration-fast) ease;
 }
 
 .shell--vtabs-right .vtabs__resize {
@@ -4233,6 +4542,7 @@ select:disabled {
   font-weight: 600;
   color: var(--text-muted);
   user-select: none;
+  transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .tab-group:hover {
@@ -4270,6 +4580,7 @@ select:disabled {
   height: 18px;
   border-radius: 4px;
   color: var(--text-faint);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .tab-group__chevron:hover {
@@ -4421,6 +4732,7 @@ select:disabled {
   font-size: 13px;
   font-weight: 550;
   color: var(--accent-text);
+  transition: background-color var(--duration-fast) ease;
 }
 
 .crumb--menu:hover {
@@ -4503,6 +4815,7 @@ select:disabled {
   height: 24px;
   border-radius: 5px;
   color: var(--text-muted);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .layouts__button:hover:not(:disabled) {
@@ -5551,6 +5864,7 @@ select:disabled {
   color: var(--text-faint);
   text-align: left;
   cursor: pointer;
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .sidebar__group--fold .project-row__count {
@@ -5939,7 +6253,7 @@ select:disabled {
   flex: none;
   display: grid;
   color: var(--text-faint);
-  transition: transform 0.12s ease;
+  transition: transform var(--duration-base) var(--ease-out);
 }
 
 .tool[open] .tool__chevron,
@@ -7868,6 +8182,7 @@ select:disabled {
   font-size: 12px;
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease;
 }
 
 .flow-chip:hover {
@@ -7903,6 +8218,7 @@ select:disabled {
   font-size: 12px;
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease, border-color var(--duration-fast) ease;
 }
 
 .tabbar__search {
@@ -7993,32 +8309,32 @@ select:disabled {
 
 /* The sidebar on the right: the same grid, mirrored. The tab column, when
    there is one, stays beside the content and the sidebar takes the edge. */
-.shell--sidebar-right:not(.shell--nosidebar) {
+.shell--sidebar-right {
   grid-template-columns: minmax(0, 1fr) var(--sidebar-col);
   grid-template-areas:
     "main sidebar"
     "status status";
 }
 
-.shell--sidebar-right.shell--vtabs-left:not(.shell--nosidebar) {
+.shell--sidebar-right.shell--vtabs-left {
   grid-template-columns: var(--vtabs-width, 240px) minmax(0, 1fr) var(--sidebar-col);
   grid-template-areas:
     "vtabs main sidebar"
     "status status status";
 }
 
-.shell--sidebar-right.shell--vtabs-right:not(.shell--nosidebar) {
+.shell--sidebar-right.shell--vtabs-right {
   grid-template-columns: minmax(0, 1fr) var(--vtabs-width, 240px) var(--sidebar-col);
   grid-template-areas:
     "main vtabs sidebar"
     "status status status";
 }
 
-.shell--sidebar-right.shell--vtabs-left:not(.shell--nosidebar):has(.vtabs--slim) {
+.shell--sidebar-right.shell--vtabs-left:has(.vtabs--slim) {
   grid-template-columns: 52px minmax(0, 1fr) var(--sidebar-col);
 }
 
-.shell--sidebar-right.shell--vtabs-right:not(.shell--nosidebar):has(.vtabs--slim) {
+.shell--sidebar-right.shell--vtabs-right:has(.vtabs--slim) {
   grid-template-columns: minmax(0, 1fr) 52px var(--sidebar-col);
 }
 
@@ -8029,19 +8345,19 @@ select:disabled {
 
 /* Narrow windows drop the sidebar on this side too. */
 @media (max-width: 900px) {
-  .shell--sidebar-right:not(.shell--nosidebar) {
+  .shell--sidebar-right {
     grid-template-columns: 1fr;
     grid-template-areas: "main" "status";
   }
 
-  .shell--sidebar-right.shell--vtabs-left:not(.shell--nosidebar),
-  .shell--sidebar-right.shell--vtabs-left:not(.shell--nosidebar):has(.vtabs--slim) {
+  .shell--sidebar-right.shell--vtabs-left,
+  .shell--sidebar-right.shell--vtabs-left:has(.vtabs--slim) {
     grid-template-columns: var(--vtabs-width, 240px) minmax(0, 1fr);
     grid-template-areas: "vtabs main" "status status";
   }
 
-  .shell--sidebar-right.shell--vtabs-right:not(.shell--nosidebar),
-  .shell--sidebar-right.shell--vtabs-right:not(.shell--nosidebar):has(.vtabs--slim) {
+  .shell--sidebar-right.shell--vtabs-right,
+  .shell--sidebar-right.shell--vtabs-right:has(.vtabs--slim) {
     grid-template-columns: minmax(0, 1fr) var(--vtabs-width, 240px);
     grid-template-areas: "main vtabs" "status status";
   }
@@ -8057,11 +8373,16 @@ select:disabled {
   margin-left: auto;
   border-radius: 7px;
   color: var(--text-muted);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease, scale 120ms var(--ease-out);
 }
 
 .sidebar__tool:hover {
   background: var(--bg-hover);
   color: var(--text);
+}
+
+.sidebar__tool:active {
+  scale: 0.97;
 }
 
 .sidebar__tool svg {
@@ -8075,10 +8396,62 @@ select:disabled {
   --sidebar-col: 52px;
 }
 
+.shell.shell--nosidebar {
+  --sidebar-col: 0px;
+}
+
+.shell--sidebar-anim {
+  transition: grid-template-columns var(--duration-panel) var(--ease-drawer);
+}
+
+.shell--sidebar-anim .sidebar {
+  transition:
+    opacity 180ms var(--ease-out),
+    border-color var(--duration-panel) var(--ease-drawer);
+}
+
+.shell--sidebar-anim .sidebar:not(.sidebar--slim) {
+  align-items: flex-end;
+}
+
+.shell--sidebar-anim.shell--sidebar-right .sidebar:not(.sidebar--slim) {
+  align-items: flex-start;
+}
+
+.shell--sidebar-anim .sidebar:not(.sidebar--slim) > * {
+  width: var(--sidebar-width);
+  min-width: var(--sidebar-width);
+}
+
+.shell--sidebar-anim .sidebar--slim {
+  transition:
+    width var(--duration-panel) var(--ease-drawer),
+    opacity 180ms var(--ease-out),
+    border-color var(--duration-panel) var(--ease-drawer);
+}
+
+.shell--nosidebar .sidebar {
+  opacity: 0;
+  border-color: transparent;
+  pointer-events: none;
+}
+
+.shell--nosidebar .sidebar--slim,
+.shell--nosidebar .sidebar--slim:hover {
+  width: 0;
+  box-shadow: none;
+}
+
 .sidebar--slim {
   position: relative;
   z-index: 2;
   width: 52px;
+  overflow: hidden;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0);
+  transition:
+    width var(--duration-panel) var(--ease-drawer) 50ms,
+    box-shadow var(--duration-panel) var(--ease-drawer) 50ms,
+    z-index 0ms step-end calc(var(--duration-panel) + 50ms);
 }
 
 .shell--sidebar-right .sidebar--slim {
@@ -8089,78 +8462,210 @@ select:disabled {
 .sidebar--slim:has(#project-search:focus) {
   z-index: 30;
   width: var(--sidebar-width);
-  box-shadow: 0 8px 28px rgb(0 0 0 / 0.28);
-  transition: width 120ms ease-out 150ms;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.22);
+  transition:
+    width var(--duration-panel) var(--ease-drawer) 70ms,
+    box-shadow var(--duration-panel) var(--ease-drawer) 70ms,
+    z-index 0ms step-start 70ms;
 }
 
-.sidebar--slim:not(:hover, :has(#project-search:focus)) :is(
-    .sidebar__name,
-    .sidebar__tool,
-    .sidebar__label > span,
-    .sidebar__label [data-action="workspace-menu"],
-    .sidebar__group:not(.sidebar__group--fold),
-    .sidebar__group--fold > span,
-    .sidebar__group--fold .project-row__count,
-    .sidebar__none,
-    .sidebar__open,
-    .project-row__chevron,
-    .project-row__text,
-    .project-row__count,
-    .project-row__more,
-    .side-session__text,
-    .side-session .chip,
-    .side-session__tag
-  ) {
-  display: none;
+.sidebar--slim:has(#project-search:focus) {
+  transition-delay: 0ms;
 }
 
-.sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__brand {
-  justify-content: center;
-  padding: 0;
+.sidebar--slim .sidebar__brand {
+  min-width: var(--sidebar-width);
+  padding: 0 14px 0 15px;
 }
 
-/* The search box stays focusable — ⌘F reaches it — but shows only its icon. */
-.sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__search {
-  padding: 0 8px 12px;
+/* The search box stays focusable — ⌘F reaches it — and keeps its icon fixed. */
+.sidebar--slim .sidebar__search {
+  padding: 0 10px 12px;
+}
+
+.sidebar--slim .sidebar__search svg {
+  left: 19px;
+}
+
+.sidebar--slim .sidebar__search input {
+  transition:
+    color 160ms var(--ease-out) calc(70ms + var(--duration-panel)),
+    border-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
+}
+
+.sidebar--slim .sidebar__search input::placeholder {
+  transition: opacity 160ms var(--ease-out) calc(70ms + var(--duration-panel));
 }
 
 .sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__search input {
-  padding: 0;
   color: transparent;
+  caret-color: transparent;
   cursor: pointer;
+  transition:
+    color 70ms ease,
+    border-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
 }
 
 .sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__search input::placeholder {
-  color: transparent;
+  opacity: 0;
+  transition: opacity 70ms ease;
 }
 
-.sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__search svg {
-  left: 50%;
-  transform: translate(-50%, -50%);
+.sidebar--slim:has(#project-search:focus) .sidebar__search input {
+  transition-delay: var(--duration-panel), 0ms, 0ms;
 }
 
-.sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__label {
-  justify-content: center;
-  padding: 4px 0 6px;
+.sidebar--slim:has(#project-search:focus) .sidebar__search input::placeholder {
+  transition-delay: var(--duration-panel);
 }
 
-.sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__list {
-  padding: 0 6px 12px;
+.sidebar--slim .sidebar__label {
+  padding: 4px 16px 6px;
+  min-height: 28px;
+  gap: 0;
+  overflow: hidden;
+}
+
+.sidebar--slim .sidebar__label > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.sidebar--slim .sidebar__label .sidebar__add {
+  flex: none;
+}
+
+.sidebar--slim .sidebar__label [data-action="workspace-menu"] {
+  overflow: hidden;
+  transition:
+    width var(--duration-panel) var(--ease-drawer) 70ms,
+    opacity 160ms var(--ease-out) calc(70ms + var(--duration-panel)),
+    visibility 0ms linear calc(70ms + var(--duration-panel)),
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__label [data-action="workspace-menu"] {
+  width: 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    width var(--duration-panel) var(--ease-drawer) 50ms,
+    opacity 70ms ease,
+    visibility 0ms linear 70ms,
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.sidebar--slim .sidebar__list {
+  padding: 0 8px 12px;
   overflow-x: hidden;
+}
+
+.sidebar--slim :is(.sidebar__children, .sidebar__children--nested) {
+  transition: padding-left var(--duration-panel) var(--ease-drawer) 70ms;
 }
 
 .sidebar--slim:not(:hover, :has(#project-search:focus)) :is(.sidebar__children, .sidebar__children--nested) {
   padding-left: 0;
+  transition-delay: 50ms;
 }
 
-.sidebar--slim:not(:hover, :has(#project-search:focus)) :is(.project-row, .side-session, .sidebar__group--fold) {
+.sidebar--slim .project-row {
   position: relative;
-  justify-content: center;
-  padding: 0;
+  overflow: hidden;
+  transition:
+    background-color var(--duration-fast) ease,
+    padding-left var(--duration-panel) var(--ease-drawer) 70ms,
+    gap var(--duration-panel) var(--ease-drawer) 70ms;
+}
+
+.sidebar--slim:not(:hover, :has(#project-search:focus)) .project-row {
+  padding-left: 9.5px;
+  gap: 0;
+  transition-delay: 0ms, 50ms, 50ms;
+}
+
+.sidebar--slim .project-row__main {
+  min-width: 17px;
+  overflow: hidden;
+  transition: gap var(--duration-panel) var(--ease-drawer) 70ms;
 }
 
 .sidebar--slim:not(:hover, :has(#project-search:focus)) .project-row__main {
-  justify-content: center;
+  gap: 0;
+  transition-delay: 50ms;
+}
+
+.sidebar--slim .project-row__chevron {
+  overflow: hidden;
+  transition:
+    width var(--duration-panel) var(--ease-drawer) 70ms,
+    opacity 160ms var(--ease-out) calc(70ms + var(--duration-panel)),
+    visibility 0ms linear calc(70ms + var(--duration-panel)),
+    color var(--duration-fast) ease;
+}
+
+.sidebar--slim:not(:hover, :has(#project-search:focus)) .project-row__chevron {
+  width: 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    width var(--duration-panel) var(--ease-drawer) 50ms,
+    opacity 70ms ease,
+    visibility 0ms linear 70ms,
+    color var(--duration-fast) ease;
+}
+
+.sidebar--slim .project-row__count {
+  max-width: 40px;
+  overflow: hidden;
+  transition:
+    max-width var(--duration-panel) var(--ease-drawer) 70ms,
+    min-width var(--duration-panel) var(--ease-drawer) 70ms,
+    opacity 160ms var(--ease-out) calc(70ms + var(--duration-panel)),
+    visibility 0ms linear calc(70ms + var(--duration-panel));
+}
+
+.sidebar--slim:not(:hover, :has(#project-search:focus)) .project-row__count {
+  max-width: 0;
+  min-width: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    max-width var(--duration-panel) var(--ease-drawer) 50ms,
+    min-width var(--duration-panel) var(--ease-drawer) 50ms,
+    opacity 70ms ease,
+    visibility 0ms linear 70ms;
+}
+
+.sidebar--slim .project-row__more {
+  overflow: hidden;
+  transition:
+    width var(--duration-panel) var(--ease-drawer) 70ms,
+    opacity var(--duration-fast) ease,
+    visibility 0ms linear calc(70ms + var(--duration-panel)),
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.sidebar--slim:not(:hover, :has(#project-search:focus)) .project-row__more {
+  width: 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    width var(--duration-panel) var(--ease-drawer) 50ms,
+    opacity 70ms ease,
+    visibility 0ms linear 70ms,
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
 }
 
 /* A project's running or waiting dot sits on the corner of its icon. */
@@ -8170,8 +8675,248 @@ select:disabled {
   right: 7px;
 }
 
-.sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__footer {
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 0;
+.sidebar--slim .side-session {
+  overflow: hidden;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    padding var(--duration-panel) var(--ease-drawer) 70ms,
+    gap var(--duration-panel) var(--ease-drawer) 70ms;
+}
+
+.sidebar--slim:not(:hover, :has(#project-search:focus)) .side-session {
+  padding: 3px 6.5px;
+  gap: 3px;
+  transition-delay: 0ms, 0ms, 50ms, 50ms;
+}
+
+.sidebar--slim .sidebar__group--fold {
+  white-space: nowrap;
+  overflow: hidden;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    padding var(--duration-panel) var(--ease-drawer) 70ms,
+    gap var(--duration-panel) var(--ease-drawer) 70ms;
+}
+
+.sidebar--slim .sidebar__group--fold > svg {
+  flex: none;
+}
+
+.sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__group--fold {
+  padding: 10px 12px 4px;
+  gap: 0;
+  transition-delay: 0ms, 0ms, 50ms, 50ms;
+}
+
+.sidebar--slim .sidebar__group:not(.sidebar__group--fold) {
+  overflow: hidden;
+  white-space: nowrap;
+  max-height: 36px;
+  transition:
+    max-height var(--duration-panel) var(--ease-drawer) 70ms,
+    padding var(--duration-panel) var(--ease-drawer) 70ms,
+    opacity 160ms var(--ease-out) calc(70ms + var(--duration-panel)),
+    visibility 0ms linear calc(70ms + var(--duration-panel));
+}
+
+.sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__group:not(.sidebar__group--fold) {
+  max-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    max-height var(--duration-panel) var(--ease-drawer) 50ms,
+    padding var(--duration-panel) var(--ease-drawer) 50ms,
+    opacity 70ms ease,
+    visibility 0ms linear 70ms;
+}
+
+.sidebar--slim :is(
+    .sidebar__name,
+    .sidebar__tool,
+    .sidebar__label > span,
+    .sidebar__group--fold > span,
+    .sidebar__group--fold .project-row__count,
+    .sidebar__none,
+    .project-row__text,
+    .side-session__text,
+    .side-session .chip,
+    .side-session__tag
+  ) {
+  white-space: nowrap;
+  transition:
+    opacity 160ms var(--ease-out) calc(70ms + var(--duration-panel)),
+    visibility 0ms linear calc(70ms + var(--duration-panel));
+}
+
+.sidebar--slim :is(.project-row__text, .side-session__text, .side-session .chip, .side-session__tag) {
+  overflow: hidden;
+}
+
+.sidebar--slim:not(:hover, :has(#project-search:focus)) :is(.side-session .chip, .side-session__tag) {
+  max-width: 0;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.sidebar--slim:not(:hover, :has(#project-search:focus)) :is(
+    .sidebar__name,
+    .sidebar__tool,
+    .sidebar__label > span,
+    .sidebar__group--fold > span,
+    .sidebar__group--fold .project-row__count,
+    .sidebar__none,
+    .project-row__text,
+    .side-session__text,
+    .side-session .chip,
+    .side-session__tag
+  ) {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 70ms ease, visibility 0ms linear 70ms;
+}
+
+.sidebar--slim .sidebar__footer {
+  position: relative;
+  height: 68px;
+  padding: 12px 12px 12px 16px;
+  overflow: hidden;
+}
+
+.sidebar--slim .sidebar__open {
+  width: calc(var(--sidebar-width) - 96px);
+  overflow: hidden;
+  white-space: nowrap;
+  transition:
+    opacity 160ms var(--ease-out) calc(70ms + var(--duration-panel)),
+    transform 160ms var(--ease-out) calc(70ms + var(--duration-panel)),
+    visibility 0ms linear calc(70ms + var(--duration-panel));
+}
+
+.sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__open {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateX(-4px);
+  transition:
+    opacity 70ms ease,
+    transform 70ms ease,
+    visibility 0ms linear 70ms;
+}
+
+.sidebar--slim .sidebar__help,
+.sidebar--slim .sidebar__gear {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transition:
+    transform var(--duration-panel) var(--ease-drawer) 70ms,
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    scale 120ms var(--ease-out);
+}
+
+.sidebar--slim .sidebar__help {
+  transform: translate(-36px, -50%);
+}
+
+.sidebar--slim .sidebar__gear {
+  transform: translate(0, -50%);
+}
+
+.sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__help {
+  transform: translate(0, calc(-100% - 2px));
+  transition-delay: 50ms, 0ms, 0ms, 0ms;
+}
+
+.sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__gear {
+  transform: translate(0, 2px);
+  transition-delay: 50ms, 0ms, 0ms, 0ms;
+}
+
+.sidebar--slim:has(#project-search:focus) :is(
+    .sidebar__children,
+    .sidebar__children--nested,
+    .project-row,
+    .project-row__main,
+    .side-session,
+    .sidebar__group--fold,
+    .sidebar__help,
+    .sidebar__gear
+  ) {
+  transition-delay: 0ms;
+}
+
+.sidebar--slim:has(#project-search:focus) .project-row__chevron {
+  transition-delay: 0ms, var(--duration-panel), var(--duration-panel), 0ms;
+}
+
+.sidebar--slim:has(#project-search:focus) .sidebar__group:not(.sidebar__group--fold) {
+  transition-delay: 0ms, 0ms, var(--duration-panel), var(--duration-panel);
+}
+
+.sidebar--slim:has(#project-search:focus) .sidebar__label [data-action="workspace-menu"] {
+  transition-delay: 0ms, var(--duration-panel), var(--duration-panel), 0ms, 0ms;
+}
+
+.sidebar--slim:has(#project-search:focus) .project-row__count {
+  transition-delay: 0ms, 0ms, var(--duration-panel), var(--duration-panel);
+}
+
+.sidebar--slim:has(#project-search:focus) .project-row__more {
+  transition-delay: 0ms, 0ms, var(--duration-panel), 0ms, 0ms;
+}
+
+.sidebar--slim:has(#project-search:focus) :is(
+    .sidebar__name,
+    .sidebar__tool,
+    .sidebar__label > span,
+    .sidebar__group--fold > span,
+    .sidebar__group--fold .project-row__count,
+    .sidebar__none,
+    .project-row__text,
+    .side-session__text,
+    .side-session .chip,
+    .side-session__tag,
+    .sidebar__open
+  ) {
+  transition-delay: var(--duration-panel);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shell--sidebar-anim,
+  .shell--sidebar-anim .sidebar,
+  .sidebar--slim,
+  .sidebar--slim *,
+  .vtabs--slim,
+  .vtabs--slim * {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+
+  .menu {
+    animation: fade 140ms ease;
+  }
+
+  .scrim--settled .modal,
+  .scrim--settled .menu,
+  .modal--palette,
+  .scrim:has(.modal--palette) {
+    animation: none;
+  }
+
+  .button:active:not(:disabled),
+  .sidebar__tool:active,
+  .sidebar__add:active,
+  .sidebar__gear:active,
+  .sidebar__help:active,
+  .tabbar__home:active,
+  .vtabs__tool:active {
+    scale: none;
+  }
 }

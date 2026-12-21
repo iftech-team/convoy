@@ -686,6 +686,8 @@ function restoreUnsaved({ fields, scrolls }) {
   }
 }
 
+let sidebarAnimCleanup = null;
+
 function shellClass() {
   const classes = ["shell"];
   if (state.sidebarHidden) classes.push("shell--nosidebar");
@@ -737,6 +739,11 @@ function render() {
   const kept = view === renderedView ? keepUnsaved() : null;
   renderedView = view;
   rememberScroll();
+
+  if (sidebarAnimCleanup) {
+    sidebarAnimCleanup(false);
+    sidebarAnimCleanup = null;
+  }
 
   replacing = true;
   try {
@@ -1217,8 +1224,57 @@ const ACTIONS = {
     } catch {
       /* not remembered */
     }
-    render();
-    terminal.refit();
+    const shell = app.querySelector(".shell:not(.shell--page)");
+    if (
+      !shell ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      window.matchMedia("(max-width: 900px)").matches
+    ) {
+      render();
+      terminal.refit();
+      return;
+    }
+    if (sidebarAnimCleanup) {
+      sidebarAnimCleanup(false);
+      sidebarAnimCleanup = null;
+    }
+    const btn = shell.querySelector('[data-action="toggle-sidebar"]');
+    if (btn) {
+      btn.classList.toggle("tabbar__home--on", !state.sidebarHidden);
+      btn.title = state.sidebarHidden ? t("Show sidebar") : t("Hide sidebar");
+    }
+    shell.classList.add("shell--sidebar-anim");
+    if (state.sidebarHidden) {
+      shell.classList.add("shell--nosidebar");
+    } else {
+      if (!shell.querySelector(".sidebar")) {
+        shell.classList.add("shell--nosidebar");
+        shell.insertAdjacentHTML("afterbegin", sidebar());
+        void shell.offsetWidth;
+      }
+      shell.classList.remove("shell--nosidebar");
+    }
+    let timer = 0;
+    let finish;
+    const onEnd = (event) => {
+      if (event.target !== shell || event.propertyName !== "grid-template-columns") return;
+      finish(true);
+    };
+    finish = (apply) => {
+      clearTimeout(timer);
+      shell.removeEventListener("transitionend", onEnd);
+      if (sidebarAnimCleanup === finish) sidebarAnimCleanup = null;
+      if (!apply || !shell.isConnected) return;
+      shell.classList.remove("shell--sidebar-anim");
+      if (state.sidebarHidden) {
+        shell.querySelector(".sidebar")?.remove();
+        hints.afterRender();
+      }
+      terminal.refit();
+    };
+    sidebarAnimCleanup = finish;
+    shell.addEventListener("transitionend", onEnd);
+    timer = setTimeout(() => finish(true), 300);
   },
   // Home is the macOS app's: every project at once. The project's own page
   // is a click on the project.

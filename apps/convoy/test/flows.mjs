@@ -597,6 +597,7 @@ try {
   await page.locator(".sidebar").waitFor({ state: "detached" });
   await page.keyboard.press(`${primary}+b`);
   await page.locator(".sidebar").waitFor();
+  await page.waitForFunction(() => !document.querySelector(".shell--sidebar-anim") && document.querySelector(".sidebar").getBoundingClientRect().width > 200);
   // Home spans every project, as on macOS; the Dashboard sorts every session
   // by what its agent is doing.
   await page.locator('[data-action="home"]').click();
@@ -1727,9 +1728,30 @@ try {
     await page.locator(".shell--sidebar-slim .sidebar--slim").waitFor();
     assert.equal(await page.evaluate(() => localStorage.getItem("convoy.sidebarSlim")), "1", "kept per machine");
     await page.mouse.move(400, 400);
-    await page.waitForFunction(() => document.querySelector(".sidebar").getBoundingClientRect().width < 60);
+    await page.waitForFunction(() => document.querySelector(".sidebar").getBoundingClientRect().width <= 53);
     const slim = await box(".sidebar");
     assert.equal(await page.locator(".sidebar .project-row__title").first().isVisible(), false, "no names while slim");
+    const rowMain = await page.locator(".sidebar .project-row__main").first().boundingBox();
+    const projectIcon = await page.locator(".sidebar .project-row .project-icon").first().boundingBox();
+    const addProject = await page.locator('.sidebar .sidebar__label [data-action="open-folder"]').boundingBox();
+    assert.ok(rowMain && rowMain.width >= 17, `project icon container stays unclipped while slim (${rowMain?.width})`);
+    assert.ok(
+      projectIcon &&
+        projectIcon.width >= 15 &&
+        projectIcon.height >= 15 &&
+        projectIcon.x >= rowMain.x - 0.5 &&
+        projectIcon.x + projectIcon.width <= rowMain.x + rowMain.width + 0.5 &&
+        projectIcon.x >= slim.x &&
+        projectIcon.x + projectIcon.width <= slim.x + slim.width,
+      "project folder icon stays visible inside the collapsed slim sidebar"
+    );
+    assert.ok(
+      addProject &&
+        addProject.width >= 18 &&
+        addProject.x >= slim.x &&
+        addProject.x + addProject.width <= slim.x + slim.width,
+      "open-folder button stays visible inside the collapsed slim sidebar"
+    );
     if (shots) await page.screenshot({ path: `${shots}/sidebar-slim-right.png` });
     await page.locator(".sidebar").hover();
     await page.waitForFunction(() => document.querySelector(".sidebar").getBoundingClientRect().width > 200);

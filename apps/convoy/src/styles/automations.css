@@ -1,6 +1,11 @@
 /* The Automations tab, its editor, and Home's "next automation". Colours come
  * from tokens.css only, so light and dark follow the rest of the window. */
 
+.auto-row .row__mark,
+.auto-row .row__body {
+  transition: opacity var(--duration-base) ease;
+}
+
 .auto-row--off .row__mark,
 .auto-row--off .row__body {
   opacity: 0.55;
@@ -87,6 +92,7 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .auto-last__open:hover {
@@ -234,6 +240,7 @@
   font-size: 12.5px;
   font-weight: 550;
   cursor: pointer;
+  transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .auto-day:hover {
@@ -311,6 +318,7 @@
   color: var(--text-muted);
   font-size: 12px;
   cursor: pointer;
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .home__next:hover {
