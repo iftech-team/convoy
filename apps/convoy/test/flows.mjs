@@ -136,8 +136,10 @@ try {
         changes: [
           { status: "UU", staged: false, untracked: false, conflict: true, path: "src/app.js", original: null },
           { status: " M", staged: false, untracked: false, conflict: false, path: "README.md", original: null },
+          { status: " M", staged: false, untracked: false, conflict: false, path: "src/auth.rs", original: null },
         ],
       };
+      if (cmd === "files_read" && args.selection.path === "src/auth.rs") return { kind: "text", text: "diff --git a/src/auth.rs b/src/auth.rs\n--- a/src/auth.rs\n+++ b/src/auth.rs\n@@ -40,3 +40,4 @@\n fn refresh() {\n-    token.unwrap()\n+    let token = token?;\n+    retry(token)\n }", language: "diff", hash: "a" };
       if (cmd === "files_read") return args.selection.path === "README.md"
         ? { kind: "text", text: Array.from({ length: 3500 }, (_, i) => `+line ${i}`).join("\n"), language: "diff", hash: "r" }
         : { kind: "text", text: "<<<<<<< HEAD", language: "diff", hash: "h" };
@@ -1029,6 +1031,18 @@ try {
   await page.locator(".preview__text .diff-line", { hasText: "+line 3499" }).waitFor();
   await page.locator('[data-action="files-wrap"]').click();
   await page.locator(".preview__text--wrap").waitFor();
+  // Comments on lines go to the agent in one message, with their places.
+  await page.locator('[data-change="src/auth.rs"]').click();
+  await page.locator('.diff-line--pickable', { hasText: "let token" }).click();
+  await page.locator('.diff-line--pickable', { hasText: "retry(token)" }).click({ modifiers: ["Shift"] });
+  await page.locator(".line-comment__where", { hasText: "src/auth.rs:41-42" }).waitFor();
+  await page.locator("#line-comment-text").fill("Retry only on a timeout");
+  await page.locator('[data-action="line-add"]').click();
+  await page.locator(".line-comments", { hasText: "1 comments for the agent" }).waitFor();
+  await page.locator(".diff-line--commented").first().waitFor();
+  await page.locator('[data-action="line-send"]:not([disabled])').click();
+  await page.locator(".toast", { hasText: "Sent 1 comments" }).waitFor();
+  await page.locator(".line-comments").waitFor({ state: "detached" });
   // The log copies a commit's SHA or subject.
   await page.locator('[data-files-view="log"]').click();
   await page.locator('[data-commit="abc1234def5678"]').click();
@@ -3004,7 +3018,7 @@ try {
   assert.deepEqual(errors, []);
   assert.equal(await page.locator(".toast--error").count(), 0);
   if (process.env.CONVOY_TEST_SCREENSHOT) await page.screenshot({ path: process.env.CONVOY_TEST_SCREENSHOT });
-  console.log("PASS: folder → builder → review → feedback; Linear MCP import → per-task model; sidebar menus; settled dialogs; settings page saves; chat session events, approval, composer and view switch; approvals inbox across sessions; manager sessions with nested helpers, live helper cards and the helpers menu; automations: editor, list, switch, run now, edit, delete; skills: templates, editor and preview, picker in New session, chat chip menu, delete; usage page: tiles, charts, tables, filters, tooltips, prices editor; checkpoints: turn changes and going back; pull requests: find, logs, resolve, watch, send; no browser errors. IPC mocked.");
+  console.log("PASS: folder → builder → review → feedback; Linear MCP import → per-task model; sidebar menus; settled dialogs; settings page saves; chat session events, approval, composer and view switch; approvals inbox across sessions; manager sessions with nested helpers, live helper cards and the helpers menu; automations: editor, list, switch, run now, edit, delete; skills: templates, editor and preview, picker in New session, chat chip menu, delete; usage page: tiles, charts, tables, filters, tooltips, prices editor; checkpoints: turn changes and going back; pull requests: find, logs, resolve, watch, send; line comments to the agent; no browser errors. IPC mocked.");
 } finally {
   await browser?.close();
   await server.close();

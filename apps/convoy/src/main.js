@@ -101,6 +101,8 @@ import { usageView } from "./views-usage.js";
 import { hosting, installRemote, otherHosts, tellDevices } from "./remote.js";
 import { installTurns } from "./turns.js";
 import { installPullRequests } from "./pull-requests.js";
+import { commentFrom, commentsMessage } from "./review-comments.js";
+import { commentTarget } from "./views-files.js";
 
 const app = document.querySelector("#app");
 const imports = installTasks({ state, escape, icons, call, callDone: done, toast, render,
@@ -1947,6 +1949,7 @@ app.addEventListener("click", async (event) => {
   if (await skills.onClick(target)) return;
   if (await turns.onClick(target)) return;
   if (await pullRequests.onClick(target)) return;
+  if (data.action?.startsWith("line-") && (await lineComment(target, event))) return;
   if (usage.onClick(target)) return;
   // A double click on a session's name renames it, in the Sessions list and
   // a pinned row (the header's menu has Rename). Counted from the click
@@ -4789,11 +4792,83 @@ async function loadFiles() {
   if (state.files.selection) await readSelection();
 }
 
+/// Comments on lines of Files & Changes: picking lines, writing the
+/// comment, and sending the draft to the agent in one message.
+async function lineComment(target, event) {
+  const files = state.files;
+  if (!files) return false;
+  const data = target.dataset;
+  const drafts = (state.lineComments ??= {});
+  const keepText = () => {
+    const box = document.querySelector("#line-comment-text");
+    if (box) files.pickText = box.value;
+  };
+  switch (data.action) {
+    case "line-pick": {
+      const index = Number(data.lineIndex);
+      keepText();
+      files.pick = event.shiftKey && files.pick ? { from: files.pick.from, to: index } : { from: index, to: index };
+      render();
+      document.querySelector("#line-comment-text")?.focus();
+      return true;
+    }
+    case "line-cancel":
+      files.pick = null;
+      files.pickText = "";
+      render();
+      return true;
+    case "line-add": {
+      const text = document.querySelector("#line-comment-text")?.value ?? "";
+      const comment = files.lines && files.pick ? commentFrom(files.lines, files.pick.from, files.pick.to, text) : null;
+      if (!comment) {
+        toast(t("Write the comment first."));
+        return true;
+      }
+      (drafts[files.id] ??= []).push(comment);
+      files.pick = null;
+      files.pickText = "";
+      render();
+      return true;
+    }
+    case "line-remove":
+      drafts[files.id]?.splice(Number(data.commentIndex), 1);
+      render();
+      return true;
+    case "line-clear":
+      drafts[files.id] = [];
+      render();
+      return true;
+    case "line-send": {
+      const id = commentTarget(files);
+      const comments = drafts[files.id] ?? [];
+      if (!id || !comments.length) return true;
+      const item = anySession(id);
+      const text = commentsMessage(comments);
+      if (viewOf(item) === "chat") await sendText(id, text);
+      else if (isRunning(id)) await terminal.paste(id, text, true);
+      else {
+        toast(t("Start the session first, then send the comments."), "bad");
+        return true;
+      }
+      drafts[files.id] = [];
+      toast(t("Sent {count} comments to “{title}”.", { count: comments.length, title: item?.title ?? "" }));
+      render();
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
 /// A generation counter makes a slow read harmless: if the selection has moved
 /// on by the time it returns, the result is dropped.
 let generation = 0;
 async function readSelection() {
   const files = state.files;
+  if (files) {
+    files.pick = null;
+    files.pickText = "";
+  }
   if (!files?.selection) return render();
   generation += 1;
   const mine = generation;

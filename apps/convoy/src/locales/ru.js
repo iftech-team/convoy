@@ -4,6 +4,15 @@
 
 export default {
   strings: {
+    "Shift-click another line to cover more.": "Shift-клик по другой строке расширит выбор.",
+    "What should change here?": "Что здесь нужно изменить?",
+    "Add comment": "Добавить комментарий",
+    "{count} comments for the agent": "Комментариев для агента: {count}",
+    "Click to remove": "Нажмите, чтобы убрать",
+    "Open a session of this project to send them to": "Откройте сессию этого проекта, чтобы отправить их",
+    "Write the comment first.": "Сначала напишите комментарий.",
+    "Start the session first, then send the comments.": "Сначала запустите сессию, потом отправьте комментарии.",
+    "Sent {count} comments to “{title}”.": "Отправлено комментариев в «{title}»: {count}.",
     "Merged": "Слит",
     "Closed without merging": "Закрыт без слияния",
     "Checks failed": "Проверки упали",

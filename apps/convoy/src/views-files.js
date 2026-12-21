@@ -9,6 +9,19 @@ import { icons } from "./icons.js";
 import { button, escape, empty } from "./ui.js";
 import { language, t } from "./i18n.js";
 import { project, session, state } from "./state.js";
+import { annotate, annotateFile, commentBox, commentableLines, commentsBar } from "./review-comments.js";
+
+/// The session comments on lines go to: the one whose folder this is, or
+/// the open session of the project shown.
+export function commentTarget(files) {
+  if (!files) return null;
+  if (state.sessions.some((item) => item.id === files.id)) return files.id;
+  const open = session();
+  if (open && open.project_id === files.id) return open.id;
+  // Otherwise the project's running session, when there is just one.
+  const running = state.sessions.filter((item) => item.project_id === files.id && state.running.includes(item.id) && !item.review_of);
+  return running.length === 1 ? running[0].id : null;
+}
 
 const VIEWS = [
   ["changes", "Changes", "diff"],
@@ -77,6 +90,7 @@ export function filesView() {
         ${files.preview?.kind === "markdown" ? button({ label: files.raw ? t("Rendered") : t("Raw"), action: "files-raw" }) : ""}
         ${button({ label: t("Remote"), icon: "git", action: "files-remote" })}
       </div>
+      ${commentsBar(state.lineComments?.[files.id], commentTarget(files))}
       <div class="files__body">
         <div class="files__column">
           <div class="files__scroll" data-scroll="files">${list(files)}</div>
@@ -251,6 +265,16 @@ function preview(files) {
   const lines = shown.text.split("\n");
   const cut = !files.loadAll && lines.length > LINES;
   const text = cut ? lines.slice(0, LINES).join("\n") : shown.text;
+  // Diffs and plain files take comments on their lines, for the agent.
+  const path = files.selection?.path ?? "";
+  const commentable = shown.language === "diff" || (files.view === "files" && path);
+  if (commentable) {
+    files.lines = shown.language === "diff" ? annotate(text, path) : annotateFile(text, path);
+    return `<pre class="preview__text preview__text--lines${files.wrap ? " preview__text--wrap" : ""}">${commentableLines(files.lines, files.pick, state.lineComments?.[files.id] ?? [])}</pre>
+      ${commentBox(files.lines, files.pick, files.pickText ?? "")}
+      ${cut ? `<div class="preview__more">${button({ label: t("Load all {count} lines", { count: lines.length.toLocaleString(language()) }), action: "files-load-all" })}</div>` : ""}`;
+  }
+  files.lines = null;
   return `<pre class="preview__text${files.wrap ? " preview__text--wrap" : ""}">${highlight(text, shown.language)}</pre>
     ${cut ? `<div class="preview__more">${button({ label: t("Load all {count} lines", { count: lines.length.toLocaleString(language()) }), action: "files-load-all" })}</div>` : ""}`;
 }

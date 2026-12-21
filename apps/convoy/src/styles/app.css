@@ -8829,3 +8829,63 @@ select:disabled {
 .pr-pick--none {
   visibility: hidden;
 }
+
+/* ------------------------------------------------------- line comments -- */
+
+.diff-line--pickable {
+  cursor: pointer;
+}
+
+.diff-line--pickable:hover {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.diff-line--picked {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.diff-line--commented {
+  box-shadow: inset 2px 0 0 var(--state-review);
+}
+
+.line-comment {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-2-5);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-size: var(--text-sm);
+}
+
+.line-comment__where span {
+  color: var(--text-muted);
+}
+
+.line-comment__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.line-comments {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1-5) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--accent-soft);
+  font-size: var(--text-sm);
+}
+
+.line-comments__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-width: 0;
+}
