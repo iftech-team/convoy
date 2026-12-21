@@ -4,6 +4,22 @@
 
 export default {
   strings: {
+    "Claude Code": "Claude Code",
+    "Codex (~/.codex/config.toml)": "Codex (~/.codex/config.toml)",
+    "Any MCP client": "Любой MCP-клиент",
+    "Refused": "Отклонён",
+    "Refuse": "Отклонить",
+    "Forget": "Забыть",
+    "No agent has connected yet.": "Пока ни один агент не подключался.",
+    "Connect Convoy to another agent": "Подключить Convoy к другому агенту",
+    "Convoy becomes an MCP server: an agent outside it can list projects and sessions, start a session, write to one, add tasks and run the queue.": "Convoy становится MCP-сервером: внешний агент может смотреть проекты и сессии, запускать сессии, писать в них, добавлять задачи и запускать очередь.",
+    "An agent's first call waits until you allow it here. Convoy must be running.": "Первый вызов агента ждёт, пока вы не разрешите его здесь. Convoy должен быть запущен.",
+    "{client} asks to use Convoy. Open “Connect Convoy to another agent” to allow it.": "{client} просит доступ к Convoy. Откройте «Подключить Convoy к другому агенту», чтобы разрешить.",
+    "{client} can use Convoy now.": "{client} теперь может работать с Convoy.",
+    "{client} was refused.": "{client} отклонён.",
+    "Allow {client} to use Convoy?": "Разрешить {client} работать с Convoy?",
+    "An agent outside Convoy connected as an MCP client. Allowed, it can see your projects, sessions and tasks, start sessions, send them messages and run the queue.": "Внешний агент подключился как MCP-клиент. Если разрешить, он увидит ваши проекты, сессии и задачи, сможет запускать сессии, писать в них и запускать очередь.",
+    "Claude Code, Codex or any MCP client": "Claude Code, Codex или любой MCP-клиент",
     "Tests": "Тесты",
     "Cleanup": "Очистка",
     "Shared paths": "Общие файлы",

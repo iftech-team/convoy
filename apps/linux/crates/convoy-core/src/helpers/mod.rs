@@ -233,7 +233,7 @@ fn ensure_dir(dir: &Path) -> Result<()> {
 
 /// Written under a name no reader looks at, then renamed into place, so a
 /// reader never sees half a file.
-fn write_atomic(dir: &Path, name: &Path, body: &[u8]) -> Result<()> {
+pub(crate) fn write_atomic(dir: &Path, name: &Path, body: &[u8]) -> Result<()> {
     ensure_dir(dir)?;
     let temporary = dir.join(format!(".{}.tmp", Uuid::new_v4()));
     let written = (|| -> Result<()> {

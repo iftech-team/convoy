@@ -11,6 +11,7 @@ mod commands;
 #[cfg(target_os = "macos")]
 mod exceptions;
 mod helpers;
+mod mcp;
 mod monitor;
 mod pipeline;
 mod power;
@@ -70,6 +71,10 @@ pub fn run() {
             }
         }
         return;
+    }
+    // An outside agent reaches Convoy this way, as an MCP server on stdio.
+    if arguments.first().is_some_and(|value| value == "--mcp") {
+        std::process::exit(convoy_core::mcp::run_stdio());
     }
     // A manager's agent starts, waits for and reads its helpers this way.
     // It needs the running app, but never a window of its own.
@@ -135,6 +140,7 @@ pub fn run() {
                 exceptions::install(folder);
             }
             helpers::start_poller(app.handle().clone());
+            mcp::start_poller(app.handle().clone());
             automations::start_scheduler(app.handle().clone());
             sync::start_worker(app.handle().clone());
             if !remote::headless() {
@@ -206,6 +212,9 @@ pub fn run() {
             commands::turns::turn_restore,
             commands::project::project_file_status,
             commands::project::project_file_write,
+            mcp::mcp_status,
+            mcp::mcp_decide,
+            mcp::mcp_forget,
             pull_requests::pr_show,
             pull_requests::pr_find,
             pull_requests::pr_watch,

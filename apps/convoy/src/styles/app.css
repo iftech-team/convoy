@@ -8894,3 +8894,39 @@ select:disabled {
   font-size: var(--text-xs);
   color: var(--text-muted);
 }
+
+.mcp-snippet {
+  margin-bottom: var(--space-3);
+}
+
+.mcp-snippet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-1);
+}
+
+.mcp-snippet__text {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: text;
+}
+
+.mcp-clients {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.mcp-clients__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+}

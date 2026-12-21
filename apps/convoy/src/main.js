@@ -101,6 +101,7 @@ import { usageView } from "./views-usage.js";
 import { hosting, installRemote, otherHosts, tellDevices } from "./remote.js";
 import { installTurns } from "./turns.js";
 import { installPullRequests } from "./pull-requests.js";
+import { installMcp } from "./mcp-connect.js";
 import { commentFrom, commentsMessage } from "./review-comments.js";
 import { commentTarget } from "./views-files.js";
 
@@ -124,6 +125,10 @@ const pullRequests = installPullRequests({
   render: () => render(),
   openModal: (dialog) => openModal(dialog),
   applyPipeline: (actions) => applyPipeline(actions),
+});
+const mcp = installMcp({
+  render: () => render(),
+  openModal: (dialog) => openModal(dialog),
 });
 const skills = installSkills({
   render: () => render(),
@@ -1483,6 +1488,7 @@ const ACTIONS = {
   },
   "insert-feedback": insertFeedback,
   "saved-output": openSavedOutput,
+  "connect-agent": () => mcp.open(),
   "pull-request": () => {
     const current = session();
     state.menu = null;
@@ -1957,6 +1963,7 @@ app.addEventListener("click", async (event) => {
   if (await skills.onClick(target)) return;
   if (await turns.onClick(target)) return;
   if (await pullRequests.onClick(target)) return;
+  if (await mcp.onClick(target)) return;
   if (data.action?.startsWith("line-") && (await lineComment(target, event))) return;
   if (usage.onClick(target)) return;
   // A double click on a session's name renames it, in the Sessions list and
@@ -5104,6 +5111,7 @@ function paletteEntries() {
           ...otherHosts().filter((host) => host.online).map((host) => [t("Open server: {name}", { name: host.name }), "", () => remote.openHost(host.id)]),
         ]),
     ["Project settings", "", openProjectSettings],
+    ...(isRemote ? [] : [["Connect Convoy to another agent", "Claude Code, Codex or any MCP client", () => mcp.open()]]),
     ["Import provider history", "Conversations the agent already has for this folder", openTranscripts],
     ["Import all history…", "Every Claude Code and Codex conversation on this computer", openHistorySweep],
     ["Skills…", "Instructions you attach to sessions, tasks and automations", () => openSettings("Skills")],
@@ -5825,6 +5833,8 @@ try {
   // The backend found a Codex id or a pull request in an agent's output.
   // A manager started a helper from its shell: a new session, already running.
   await listen("session:spawned", () => loadWorkspace());
+  // An agent outside Convoy called it over MCP for the first time.
+  await listen("mcp:ask", ({ payload }) => mcp.ask(payload));
   // An automation ran, was skipped or finished: its list is redrawn, and a
   // finished run is told as a notification.
   await automations.load();

@@ -244,6 +244,9 @@ try {
         ? { state: "read", file: { setup: ["composer install", "php artisan key:generate"], test: "vendor/bin/phpunit", shared: [".env"], roles: { review: "Check indexes." } } }
         : { state: "missing" };
       if (cmd === "project_file_write") { window.projectFileWritten = true; return "/fixture/Example/convoy.json"; }
+      if (cmd === "mcp_status") return { program: "/Applications/Convoy.app/Contents/MacOS/convoy", clients: window.mcpClients ?? { allowed: [], refused: [], waiting: ["codex-mcp-client"] } };
+      if (cmd === "mcp_decide") { window.mcpClients = { allowed: args.allow ? [args.client] : [], refused: args.allow ? [] : [args.client], waiting: [] }; return null; }
+      if (cmd === "mcp_forget") { window.mcpClients = { allowed: [], refused: [], waiting: [] }; return null; }
       if (cmd === "pr_summaries") return [];
       if (cmd === "pr_tick") return [];
       if (cmd === "pr_show" || cmd === "pr_find") {
@@ -571,6 +574,20 @@ try {
   await page.locator(".palette__row", { hasText: "Git: Push" }).waitFor();
   await page.locator("#palette-input").fill("switch");
   assert.equal(await page.locator(".palette__row").first().locator(".palette__kind").textContent(), primary === "Meta" ? "⌘E" : "Ctrl+E");
+  await page.keyboard.press("Escape");
+  // An outside agent asks to use Convoy over MCP; the person allows it,
+  // then finds it in the sheet that tells how to connect one.
+  await page.evaluate(() => window.emitTauri("mcp:ask", "codex-mcp-client"));
+  await page.locator(".modal", { hasText: "Allow codex-mcp-client to use Convoy?" }).waitFor();
+  await page.locator('[data-action="mcp-answer"][data-allow="1"]').click();
+  await page.locator(".toast", { hasText: "codex-mcp-client can use Convoy now." }).waitFor();
+  await page.keyboard.press(`${primary}+k`);
+  await page.locator("#palette-input").fill("connect convoy");
+  await page.locator(".palette__row", { hasText: "Connect Convoy to another agent" }).click();
+  await page.locator(".mcp-snippet__text", { hasText: "claude mcp add --scope user convoy -- /Applications/Convoy.app/Contents/MacOS/convoy --mcp" }).waitFor();
+  await page.locator(".mcp-clients__row", { hasText: "Allowed" }).waitFor();
+  await page.locator('[data-action="mcp-forget"]').click();
+  await page.getByText("No agent has connected yet.").waitFor();
   await page.keyboard.press("Escape");
   // Search finds sessions by what was said in them too, below the title
   // matches, the words marked in their context.
@@ -3028,7 +3045,7 @@ try {
   assert.deepEqual(errors, []);
   assert.equal(await page.locator(".toast--error").count(), 0);
   if (process.env.CONVOY_TEST_SCREENSHOT) await page.screenshot({ path: process.env.CONVOY_TEST_SCREENSHOT });
-  console.log("PASS: folder → builder → review → feedback; Linear MCP import → per-task model; sidebar menus; settled dialogs; settings page saves; chat session events, approval, composer and view switch; approvals inbox across sessions; manager sessions with nested helpers, live helper cards and the helpers menu; automations: editor, list, switch, run now, edit, delete; skills: templates, editor and preview, picker in New session, chat chip menu, delete; usage page: tiles, charts, tables, filters, tooltips, prices editor; checkpoints: turn changes and going back; pull requests: find, logs, resolve, watch, send; line comments to the agent; convoy.json for the team; no browser errors. IPC mocked.");
+  console.log("PASS: folder → builder → review → feedback; Linear MCP import → per-task model; sidebar menus; settled dialogs; settings page saves; chat session events, approval, composer and view switch; approvals inbox across sessions; manager sessions with nested helpers, live helper cards and the helpers menu; automations: editor, list, switch, run now, edit, delete; skills: templates, editor and preview, picker in New session, chat chip menu, delete; usage page: tiles, charts, tables, filters, tooltips, prices editor; checkpoints: turn changes and going back; pull requests: find, logs, resolve, watch, send; line comments to the agent; convoy.json for the team; Convoy as an MCP server; no browser errors. IPC mocked.");
 } finally {
   await browser?.close();
   await server.close();

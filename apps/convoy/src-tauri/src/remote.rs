@@ -50,6 +50,8 @@ const CALL_LIMIT: Duration = Duration::from_secs(convoy_remote::INVOKE_TIMEOUT_S
 /// quitting or updating it, the macOS import. Each of them answers `ok: false`.
 const LOCAL_ONLY: &[&str] = &[
     "quit_now",
+    "mcp_decide",
+    "mcp_forget",
     "update_install",
     "update_check",
     "path_reveal",
@@ -854,7 +856,7 @@ fn handle<R: Runtime>(app: &AppHandle<R>, remote: &Arc<Remote>, connection: u64,
 
 /// Runs a command a device asked for through the handler the window uses, as
 /// if the window had called it.
-async fn dispatch<R: Runtime>(
+pub(crate) async fn dispatch<R: Runtime>(
     app: &AppHandle<R>,
     cmd: String,
     args: Value,
