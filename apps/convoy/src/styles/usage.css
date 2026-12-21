@@ -55,6 +55,11 @@
   transition: opacity var(--duration-fast) var(--ease);
 }
 
+.usage-tiles,
+.usage-card {
+  transition: opacity var(--duration-base) var(--ease-out);
+}
+
 /* A refetch keeps the frame: the last numbers stay, dimmed. */
 .usage--refreshing .usage-tiles,
 .usage--refreshing .usage-card {
@@ -603,6 +608,7 @@ rect.usage-heat:focus-visible {
   font-family: var(--font-mono);
   font-size: var(--text-sm);
   color: var(--text);
+  transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .usage-chip:hover {

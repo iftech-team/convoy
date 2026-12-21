@@ -93,7 +93,7 @@ select:disabled {
   /* The sidebar's column: its full width, or icons only when slim. */
   --sidebar-col: var(--sidebar-width);
   display: grid;
-  grid-template-columns: var(--sidebar-col) 1fr;
+  grid-template-columns: var(--sidebar-col) minmax(0, 1fr);
   grid-template-rows: 1fr var(--status-height);
   grid-template-areas:
     "sidebar main"
@@ -107,7 +107,9 @@ select:disabled {
   grid-area: sidebar;
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
+  overflow: hidden;
   background: var(--bg-sunken);
   border-right: 1px solid var(--border);
 }
@@ -158,6 +160,7 @@ select:disabled {
   border-radius: var(--radius);
   background: var(--bg);
   outline: none;
+  transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
 }
 
 .sidebar__search input:focus {
@@ -270,6 +273,7 @@ select:disabled {
   font-size: var(--text-base);
   font-weight: var(--weight-medium);
   color: var(--text-muted);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .tab:hover {
@@ -303,14 +307,20 @@ select:disabled {
   font-size: var(--text-base);
   font-weight: var(--weight-medium);
   white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    scale var(--duration-fast) var(--ease-out);
 }
 
 .button:hover {
   background: var(--bg-hover);
 }
 
-.button:active {
+.button:active:not(:disabled) {
   background: var(--bg-active);
+  scale: 0.97;
 }
 
 .button:disabled {
@@ -524,6 +534,7 @@ select:disabled {
   gap: var(--space-3-5);
   padding: var(--space-3-5) var(--space-7);
   border-bottom: 1px solid var(--border);
+  transition: background-color var(--duration-fast) ease;
 }
 
 .row:hover {
@@ -829,7 +840,14 @@ select:disabled {
   background: var(--bg);
   box-shadow: var(--shadow-lg);
   font-size: var(--text-base);
-  animation: rise 160ms ease-out;
+  animation: toast-in var(--duration-panel) var(--ease-out);
+  transition: opacity var(--duration-base) var(--ease-out), transform var(--duration-base) var(--ease-out);
+}
+
+.toast--leaving {
+  opacity: 0;
+  transform: translateY(var(--space-1-5)) scale(0.97);
+  pointer-events: none;
 }
 
 .toast--error {
@@ -847,6 +865,13 @@ select:disabled {
   color: var(--state-failed-text);
 }
 
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
+
 @keyframes rise {
   from {
     opacity: 0;
@@ -856,7 +881,11 @@ select:disabled {
 
 @media (prefers-reduced-motion: reduce) {
   .toast {
-    animation: none;
+    animation: fade var(--duration-fast) var(--ease);
+  }
+
+  .toast--leaving {
+    transform: none;
   }
 }
 
@@ -882,7 +911,7 @@ select:disabled {
   place-items: center;
   padding: var(--space-6);
   background: var(--scrim);
-  animation: fade 120ms ease-out;
+  animation: fade var(--duration-base) var(--ease-out);
 }
 
 .modal {
@@ -897,7 +926,14 @@ select:disabled {
   border-radius: var(--radius-xl);
   background: var(--bg);
   box-shadow: var(--shadow-lg);
-  animation: rise 140ms ease-out;
+  animation: modal-in 200ms var(--ease-out);
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
 }
 
 .modal__head {
@@ -956,6 +992,7 @@ select:disabled {
   background: var(--bg);
   outline: none;
   user-select: text;
+  transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
 }
 
 .field textarea {
@@ -988,6 +1025,7 @@ select:disabled {
   border-radius: var(--radius);
   font-size: var(--text-base);
   font-weight: var(--weight-medium);
+  transition: background-color var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
 }
 
 .choice button:hover {
@@ -1016,7 +1054,24 @@ select:disabled {
 
   .scrim,
   .modal {
-    animation: none;
+    animation: fade var(--duration-fast) var(--ease);
+  }
+
+  /* The sidebar shows and hides at once; the palette opens at once anyway;
+     a press does not shrink. */
+  .shell--sidebar-anim,
+  .shell--sidebar-anim .sidebar {
+    transition: none;
+  }
+
+  .button:active:not(:disabled),
+  .sidebar__tool:active,
+  .sidebar__add:active,
+  .sidebar__gear:active,
+  .sidebar__help:active,
+  .tabbar__home:active,
+  .vtabs__tool:active {
+    scale: none;
   }
 }
 
@@ -1076,6 +1131,7 @@ select:disabled {
   outline: none;
   text-align: right;
   font-variant-numeric: tabular-nums;
+  transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
 }
 
 .setting input[type="number"]:focus {
@@ -1091,7 +1147,7 @@ select:disabled {
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-strong);
   background: var(--bg-hover);
-  transition: background var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease);
+  transition: background-color var(--duration-base) var(--ease-out), border-color var(--duration-base) var(--ease-out);
 }
 
 .switch::after {
@@ -1104,7 +1160,7 @@ select:disabled {
   border-radius: 50%;
   background: var(--bg);
   box-shadow: var(--shadow-sm);
-  transition: transform var(--duration) var(--ease);
+  transition: transform var(--duration-base) var(--ease-out);
 }
 
 .switch[aria-pressed="true"] {
@@ -1130,6 +1186,7 @@ select:disabled {
   font-size: var(--text-base);
   font-weight: var(--weight-medium);
   color: var(--text-muted);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
 }
 
 .segmented button:hover {
@@ -1180,7 +1237,19 @@ select:disabled {
   border-radius: var(--radius-lg);
   background: var(--bg);
   box-shadow: var(--shadow-lg);
-  animation: rise 120ms ease-out;
+  transform-origin: top center;
+  animation: menu-in 160ms var(--ease-out);
+}
+
+.menu[style*="bottom:"] {
+  transform-origin: bottom center;
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px) scale(0.97);
+  }
 }
 
 .menu--session {
@@ -1197,6 +1266,7 @@ select:disabled {
   border-radius: var(--radius-sm);
   text-align: left;
   font-size: var(--text-md);
+  transition: background-color var(--duration-fast) var(--ease), color var(--duration-fast) var(--ease);
 }
 
 .menu__item:hover:not(:disabled) {
@@ -1230,6 +1300,12 @@ select:disabled {
 .modal--palette {
   width: min(620px, 100%);
   padding: 0;
+  animation: none;
+}
+
+/* Keyboard-invoked palette opens instantaneously. */
+.scrim:has(.modal--palette) {
+  animation: none;
 }
 
 .palette__search {
@@ -1603,6 +1679,7 @@ select:disabled {
   background: var(--bg);
   box-shadow: var(--shadow-sm);
   text-align: left;
+  transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
 }
 
 .card:hover {
@@ -2057,11 +2134,16 @@ select:disabled {
   height: 20px;
   border-radius: var(--radius-sm);
   color: var(--text-faint);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease, scale var(--duration-fast) var(--ease-out);
 }
 
 .sidebar__add:hover {
   background: var(--bg-hover);
   color: var(--text);
+}
+
+.sidebar__add:active {
+  scale: 0.97;
 }
 
 .project-row {
@@ -2071,6 +2153,7 @@ select:disabled {
   min-height: 30px;
   padding: 0 var(--space-1) 0 var(--space-0-5);
   border-radius: var(--radius);
+  transition: background-color var(--duration-fast) var(--ease);
 }
 
 .project-row:hover {
@@ -2089,6 +2172,7 @@ select:disabled {
   width: 18px;
   height: 24px;
   color: var(--text-faint);
+  transition: color var(--duration-fast) ease;
 }
 
 .project-row__main {
@@ -2132,6 +2216,7 @@ select:disabled {
   border-radius: var(--radius-sm);
   color: var(--text-muted);
   opacity: 0;
+  transition: opacity var(--duration-fast) ease, background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .project-row:hover .project-row__more,
@@ -2171,6 +2256,7 @@ select:disabled {
   text-align: left;
   font-size: var(--text-base);
   color: var(--text-muted);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .side-session:hover {
@@ -2303,6 +2389,7 @@ select:disabled {
   height: 28px;
   border-radius: var(--radius);
   color: var(--text-muted);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease, scale var(--duration-fast) var(--ease-out);
 }
 
 .sidebar__gear:hover,
@@ -2310,6 +2397,11 @@ select:disabled {
 .sidebar__gear[aria-pressed="true"] {
   background: var(--bg-hover);
   color: var(--accent-text);
+}
+
+.sidebar__gear:active,
+.sidebar__help:active {
+  scale: 0.97;
 }
 
 .sidebar__help {
@@ -2454,6 +2546,7 @@ select:disabled {
   text-align: left;
   font-size: var(--text-base);
   color: var(--text);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .prefs__item svg {
@@ -2634,6 +2727,7 @@ select:disabled {
   padding: var(--space-0-5) var(--space-1-5);
   margin-left: calc(var(--space-1-5) * -1);
   border-radius: var(--radius-sm);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .status__button:hover,
@@ -2761,6 +2855,7 @@ select:disabled {
   background: var(--bg);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
+  transition: border-color var(--duration-fast) var(--ease), box-shadow var(--duration-fast) var(--ease);
 }
 
 .pref-block {
@@ -2777,6 +2872,7 @@ select:disabled {
   font-size: var(--text-sm);
   line-height: 1.5;
   resize: vertical;
+  transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease;
 }
 
 .pref-text:focus,
@@ -3064,6 +3160,7 @@ select:disabled {
   text-align: left;
   font-size: var(--text-base);
   color: var(--text);
+  transition: background-color var(--duration-fast) ease;
 }
 
 .doc-file svg {
@@ -3274,6 +3371,7 @@ select:disabled {
   width: 100%;
   padding: var(--space-1-5) var(--space-3-5);
   text-align: left;
+  transition: background-color var(--duration-fast) ease;
 }
 
 .activity:hover {
@@ -3703,10 +3801,15 @@ select:disabled {
   height: 30px;
   border-radius: var(--radius);
   color: var(--text-muted);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease, scale var(--duration-fast) var(--ease-out);
 }
 
 .tabbar__home:hover {
   background: var(--bg-hover);
+}
+
+.tabbar__home:active {
+  scale: 0.97;
 }
 
 .tabbar__home--on {
@@ -3780,6 +3883,7 @@ select:disabled {
   border-radius: var(--radius);
   cursor: default;
   user-select: none;
+  transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease;
 }
 
 .tab-item:hover {
@@ -3883,6 +3987,7 @@ select:disabled {
   height: 16px;
   border-radius: var(--radius-xs);
   color: var(--text-muted);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .tab-item__close svg {
@@ -3921,14 +4026,6 @@ select:disabled {
   min-width: 0;
 }
 
-/* The sidebar folds away, as on macOS. */
-.shell--nosidebar {
-  grid-template-columns: 1fr;
-  grid-template-areas:
-    "main"
-    "status";
-}
-
 /* ------------------------------------------------ tab groups, vertical -- */
 
 /* Open tabs as a column beside the content, on either side of it. */
@@ -3944,20 +4041,6 @@ select:disabled {
   grid-template-areas:
     "sidebar main vtabs"
     "status status status";
-}
-
-.shell--vtabs-left.shell--nosidebar {
-  grid-template-columns: var(--vtabs-width, 240px) minmax(0, 1fr);
-  grid-template-areas:
-    "vtabs main"
-    "status status";
-}
-
-.shell--vtabs-right.shell--nosidebar {
-  grid-template-columns: minmax(0, 1fr) var(--vtabs-width, 240px);
-  grid-template-areas:
-    "main vtabs"
-    "status status";
 }
 
 /* Narrow windows drop the sidebar but keep the tabs. */
@@ -4048,6 +4131,7 @@ select:disabled {
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .vtabs__tool {
@@ -4058,11 +4142,16 @@ select:disabled {
   height: 28px;
   border-radius: var(--radius);
   color: var(--text-muted);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease, scale var(--duration-fast) var(--ease-out);
 }
 
 .vtabs__tool:hover {
   background: var(--bg-hover);
   color: var(--text);
+}
+
+.vtabs__tool:active {
+  scale: 0.97;
 }
 
 .vtabs__tool svg {
@@ -4134,6 +4223,7 @@ select:disabled {
   background: color-mix(in srgb, var(--group-tint) 12%, var(--bg-hover));
   cursor: default;
   user-select: none;
+  transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease;
 }
 
 .vtabs__pins .tab-pin {
@@ -4242,6 +4332,7 @@ select:disabled {
 }
 
 .vtabs__new svg {
+  flex: none;
   width: 12px;
   height: 12px;
 }
@@ -4255,6 +4346,7 @@ select:disabled {
   width: 6px;
   z-index: var(--z-sticky);
   cursor: col-resize;
+  transition: background-color var(--duration-fast) ease;
 }
 
 .shell--vtabs-right .vtabs__resize {
@@ -4310,6 +4402,7 @@ select:disabled {
   font-weight: var(--weight-semibold);
   color: var(--text-muted);
   user-select: none;
+  transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .tab-group:hover {
@@ -4347,6 +4440,7 @@ select:disabled {
   height: 18px;
   border-radius: var(--radius-xs);
   color: var(--text-faint);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .tab-group__chevron:hover {
@@ -4498,6 +4592,7 @@ select:disabled {
   font-size: var(--text-base);
   font-weight: var(--weight-medium);
   color: var(--accent-text);
+  transition: background-color var(--duration-fast) ease;
 }
 
 .crumb--menu:hover {
@@ -4584,6 +4679,7 @@ select:disabled {
   height: 24px;
   border-radius: var(--radius-sm);
   color: var(--text-muted);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .layouts__button:hover:not(:disabled) {
@@ -5672,6 +5768,7 @@ select:disabled {
   color: var(--text-faint);
   text-align: left;
   cursor: pointer;
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .sidebar__group--fold .project-row__count {
@@ -6060,7 +6157,7 @@ select:disabled {
   flex: none;
   display: grid;
   color: var(--text-faint);
-  transition: transform var(--duration-fast) var(--ease);
+  transition: transform var(--duration-base) var(--ease-out);
 }
 
 .tool[open] .tool__chevron,
@@ -7996,6 +8093,7 @@ select:disabled {
   font-size: var(--text-sm);
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease, border-color var(--duration-fast) ease;
 }
 
 .flow-chip:hover {
@@ -8031,6 +8129,7 @@ select:disabled {
   font-size: var(--text-sm);
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease;
 }
 
 .tabbar__search {
@@ -8121,32 +8220,32 @@ select:disabled {
 
 /* The sidebar on the right: the same grid, mirrored. The tab column, when
    there is one, stays beside the content and the sidebar takes the edge. */
-.shell--sidebar-right:not(.shell--nosidebar) {
+.shell--sidebar-right {
   grid-template-columns: minmax(0, 1fr) var(--sidebar-col);
   grid-template-areas:
     "main sidebar"
     "status status";
 }
 
-.shell--sidebar-right.shell--vtabs-left:not(.shell--nosidebar) {
+.shell--sidebar-right.shell--vtabs-left {
   grid-template-columns: var(--vtabs-width, 240px) minmax(0, 1fr) var(--sidebar-col);
   grid-template-areas:
     "vtabs main sidebar"
     "status status status";
 }
 
-.shell--sidebar-right.shell--vtabs-right:not(.shell--nosidebar) {
+.shell--sidebar-right.shell--vtabs-right {
   grid-template-columns: minmax(0, 1fr) var(--vtabs-width, 240px) var(--sidebar-col);
   grid-template-areas:
     "main vtabs sidebar"
     "status status status";
 }
 
-.shell--sidebar-right.shell--vtabs-left:not(.shell--nosidebar):has(.vtabs--slim) {
+.shell--sidebar-right.shell--vtabs-left:has(.vtabs--slim) {
   grid-template-columns: 52px minmax(0, 1fr) var(--sidebar-col);
 }
 
-.shell--sidebar-right.shell--vtabs-right:not(.shell--nosidebar):has(.vtabs--slim) {
+.shell--sidebar-right.shell--vtabs-right:has(.vtabs--slim) {
   grid-template-columns: minmax(0, 1fr) 52px var(--sidebar-col);
 }
 
@@ -8157,19 +8256,19 @@ select:disabled {
 
 /* Narrow windows drop the sidebar on this side too. */
 @media (max-width: 900px) {
-  .shell--sidebar-right:not(.shell--nosidebar) {
+  .shell--sidebar-right {
     grid-template-columns: 1fr;
     grid-template-areas: "main" "status";
   }
 
-  .shell--sidebar-right.shell--vtabs-left:not(.shell--nosidebar),
-  .shell--sidebar-right.shell--vtabs-left:not(.shell--nosidebar):has(.vtabs--slim) {
+  .shell--sidebar-right.shell--vtabs-left,
+  .shell--sidebar-right.shell--vtabs-left:has(.vtabs--slim) {
     grid-template-columns: var(--vtabs-width, 240px) minmax(0, 1fr);
     grid-template-areas: "vtabs main" "status status";
   }
 
-  .shell--sidebar-right.shell--vtabs-right:not(.shell--nosidebar),
-  .shell--sidebar-right.shell--vtabs-right:not(.shell--nosidebar):has(.vtabs--slim) {
+  .shell--sidebar-right.shell--vtabs-right,
+  .shell--sidebar-right.shell--vtabs-right:has(.vtabs--slim) {
     grid-template-columns: minmax(0, 1fr) var(--vtabs-width, 240px);
     grid-template-areas: "main vtabs" "status status";
   }
@@ -8185,11 +8284,16 @@ select:disabled {
   margin-left: auto;
   border-radius: var(--radius);
   color: var(--text-muted);
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease, scale var(--duration-fast) var(--ease-out);
 }
 
 .sidebar__tool:hover {
   background: var(--bg-hover);
   color: var(--text);
+}
+
+.sidebar__tool:active {
+  scale: 0.97;
 }
 
 .sidebar__tool svg {
@@ -8201,6 +8305,52 @@ select:disabled {
    or while the search has the keyboard, as the slim tab column does. */
 .shell--sidebar-slim {
   --sidebar-col: 52px;
+}
+
+.shell.shell--nosidebar {
+  --sidebar-col: 0px;
+}
+
+.shell--sidebar-anim {
+  transition: grid-template-columns var(--duration-panel) var(--ease-drawer);
+}
+
+.shell--sidebar-anim .sidebar {
+  transition:
+    opacity 180ms var(--ease-out),
+    border-color var(--duration-panel) var(--ease-drawer);
+}
+
+.shell--sidebar-anim .sidebar:not(.sidebar--slim) {
+  align-items: flex-end;
+}
+
+.shell--sidebar-anim.shell--sidebar-right .sidebar:not(.sidebar--slim) {
+  align-items: flex-start;
+}
+
+.shell--sidebar-anim .sidebar:not(.sidebar--slim) > * {
+  width: var(--sidebar-width);
+  min-width: var(--sidebar-width);
+}
+
+.shell--sidebar-anim .sidebar--slim {
+  transition:
+    width var(--duration-panel) var(--ease-drawer),
+    opacity 180ms var(--ease-out),
+    border-color var(--duration-panel) var(--ease-drawer);
+}
+
+.shell--nosidebar .sidebar {
+  opacity: 0;
+  border-color: transparent;
+  pointer-events: none;
+}
+
+.shell--nosidebar .sidebar--slim,
+.shell--nosidebar .sidebar--slim:hover {
+  width: 0;
+  box-shadow: none;
 }
 
 .sidebar--slim {

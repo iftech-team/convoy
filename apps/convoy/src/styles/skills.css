@@ -132,7 +132,7 @@
   text-align: left;
   font: inherit;
   cursor: pointer;
-  transition: border-color var(--duration-fast), background-color var(--duration-fast);
+  transition: border-color var(--duration-fast) ease, background-color var(--duration-fast) ease;
 }
 
 .skill-template:hover {
@@ -225,7 +225,7 @@
   font: inherit;
   font-size: var(--text-base);
   cursor: pointer;
-  transition: border-color var(--duration-fast), background-color var(--duration-fast), color var(--duration-fast);
+  transition: border-color var(--duration-fast) ease, background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .skill-chip:hover {
@@ -246,6 +246,7 @@
   border: 1px solid var(--border-strong);
   border-radius: 50%;
   color: transparent;
+  transition: border-color var(--duration-fast) ease, background-color var(--duration-fast) ease, color var(--duration-fast) ease;
 }
 
 .skill-chip__check svg {
@@ -301,6 +302,7 @@
   font-size: var(--text-sm);
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease, border-color var(--duration-fast) ease;
 }
 
 .skills-chip svg {

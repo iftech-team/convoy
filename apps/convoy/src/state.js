@@ -296,7 +296,11 @@ export function toast(message, kind = "info") {
   element.addEventListener("click", () => element.remove());
   while (host.children.length >= TOASTS) host.firstElementChild.remove();
   host.append(element);
-  setTimeout(() => element.remove(), error ? 12000 : 4000);
+  setTimeout(() => {
+    if (!element.isConnected) return;
+    element.classList.add("toast--leaving");
+    setTimeout(() => element.remove(), 180);
+  }, error ? 12000 : 4000);
 }
 
 // ------------------------------------------------------------------- call --
