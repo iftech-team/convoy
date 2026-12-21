@@ -231,7 +231,7 @@ export function skillImport(dialog) {
   const projects = ordered
     .map(
       ([project, depth]) => `
-      <button class="import-row import-row--project" style="padding-left: ${8 + depth * 18}px" data-import-project="${escape(project.id)}"
+      <button class="import-row import-row--project" style="padding-left: calc(var(--space-2) + ${depth} * var(--space-4))" data-import-project="${escape(project.id)}"
               aria-pressed="${dialog.projects.includes(project.id)}">
         ${check(!dialog.everywhere && dialog.projects.includes(project.id))}
         <span class="import-row__name">${escape(project.title)}</span>

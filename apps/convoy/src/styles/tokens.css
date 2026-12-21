@@ -1,9 +1,14 @@
-/* Design tokens, read off the macOS build.
+/* Design tokens: Convoy's design system. DESIGN.md says how to use them.
  *
- * One accent, one border weight, three text weights. The restraint is the
+ * One accent, one border weight, four text weights. The restraint is the
  * point: the screens that look calm do so because almost nothing competes for
- * attention except the violet, and the violet only ever marks the one action
- * a screen is for. */
+ * attention except the accent, and the accent only ever marks the one action
+ * a screen is for.
+ *
+ * Every size, space, corner, shadow, layer and timing in the stylesheets is
+ * one of these; test/design-tokens.test.mjs fails on a value typed by hand.
+ * A theme (themes.js) replaces the surface, text and accent colours, so a
+ * rule that uses the tokens follows whichever theme is chosen. */
 
 :root {
   color-scheme: light dark;
@@ -57,15 +62,46 @@
   --state-failed-soft: #fdecec;
   --state-failed-text: #b91c1c;
 
+  /* Text and marks drawn on the accent or a solid state colour. */
+  --on-accent: #ffffff;
+  /* Behind a dialog. */
+  --scrim: rgba(24, 24, 27, 0.35);
+  /* Stays white in every theme: a QR code must be dark on light to scan. */
+  --qr-light: #ffffff;
+
+  /* Corners. Nested surfaces take the next step down, so the curves stay
+   * concentric: a control inside a card is one step rounder than its gap. */
+  --radius-2xs: 2px;
+  --radius-xs: 4px;
   --radius-sm: 6px;
   --radius: 8px;
   --radius-lg: 10px;
   --radius-xl: 14px;
+  --radius-2xl: 18px;
   --radius-pill: 999px;
 
   --shadow-sm: 0 1px 2px rgba(24, 24, 27, 0.05);
   --shadow: 0 1px 2px rgba(24, 24, 27, 0.04), 0 2px 6px rgba(24, 24, 27, 0.06);
   --shadow-lg: 0 4px 12px rgba(24, 24, 27, 0.08), 0 1px 3px rgba(24, 24, 27, 0.06);
+  /* Something lifted off the window while it is dragged or hovered over. */
+  --shadow-overlay: 0 8px 28px rgb(0 0 0 / 0.28);
+  /* Keyboard focus on a field or a control that draws its own. */
+  --focus-ring: 0 0 0 3px var(--accent-ring);
+
+  /* Layers, lowest first. A toast is above a dialog, so an error raised
+   * from inside one is seen. */
+  --z-raised: 1;
+  --z-sticky: 2;
+  --z-flyout: 30;
+  --z-overlay: 50;
+  --z-toast: 60;
+  --z-drag: 1000;
+
+  /* Motion: short, and only for state a person caused. Reduced motion turns
+   * it off (app.css). */
+  --duration-fast: 120ms;
+  --duration: 150ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
 
   --font: ui-sans-serif, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
     "Inter", system-ui, sans-serif;
@@ -81,23 +117,41 @@
   --term-find: #fde68a;
   --term-find-active: #f59e0b;
 
-  /* Type scale. New and touched rules use these instead of one-off sizes. */
+  /* Type scale. Body text is base; md for prominent text; lg to 3xl for
+   * titles, from a dialog's up to a page's. */
   --text-xs: 11px;
   --text-sm: 12px;
   --text-base: 13px;
   --text-md: 14px;
   --text-lg: 16px;
-  --text-xl: 20px;
-  --text-2xl: 24px;
+  --text-xl: 18px;
+  --text-2xl: 20px;
+  --text-3xl: 24px;
 
-  /* Spacing, on a 4px step. */
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* Spacing: 4px steps, with 2px half steps for the dense parts (rows,
+   * chips, the tab bar). The name is the step: --space-2-5 is 10px. */
+  --space-0-5: 2px;
   --space-1: 4px;
+  --space-1-5: 6px;
   --space-2: 8px;
+  --space-2-5: 10px;
   --space-3: 12px;
+  --space-3-5: 14px;
   --space-4: 16px;
   --space-5: 20px;
   --space-6: 24px;
+  --space-7: 28px;
   --space-8: 32px;
+  --space-9: 36px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-14: 56px;
+  --space-16: 64px;
 
   --header-height: 52px;
   --status-height: 34px;

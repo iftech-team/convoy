@@ -445,7 +445,7 @@ export function installTasks({ state, escape, icons, call, callDone, toast, rend
           : ""
       }
       <span class="field__note">${escape(help)}</span>
-      ${draft.result ? `<span class="field__note" style="color:var(${draft.result.ok ? "--state-done" : "--state-failed"})">${escape(draft.result.text)}</span>` : ""}`;
+      ${draft.result ? `<span class="field__note" style="color:var(${draft.result.ok ? "--state-done-text" : "--state-failed-text"})">${escape(draft.result.text)}</span>` : ""}`;
     const foot = `
       <button class="button" data-action="integrations">${escape(t("Back"))}</button>
       <span class="section__spacer"></span>

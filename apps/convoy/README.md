@@ -180,6 +180,12 @@ Needs `webkit2gtk-4.1`, `libsoup-3.0` and a Rust toolchain. It reads the real
 `${XDG_CONFIG_HOME:-~/.config}/Convoy Desktop Preview/workspace.json`, the same
 schema-3 file the GTK build uses. **Do not run both against it at once** — each writes the whole document.
 
+## Design system
+
+The tokens, components and rules the interface is built from are in
+[DESIGN.md](DESIGN.md). `npm run test:unit` fails when a stylesheet types a
+size, space, corner, colour or timing by hand.
+
 ## Look at it without a display
 
 ```sh
