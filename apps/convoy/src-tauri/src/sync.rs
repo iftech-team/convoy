@@ -14,7 +14,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 use crate::commands::Workspace;
-use crate::tasks::{connection, send, Trackers};
+use crate::tasks::{project_connection, send, Trackers};
 
 /// How often pending changes are looked for; a change waits at most this.
 const INTERVAL: Duration = Duration::from_secs(3);
@@ -66,7 +66,13 @@ fn pass<R: Runtime>(app: &AppHandle<R>) {
                 task.source.is_some() && link.sync.as_ref().is_some_and(|sync| sync.enabled)
             })
             .and_then(|link| {
-                let tracker = connection(&trackers, &workspace, &link.connection_id).ok()?;
+                let tracker = project_connection(
+                    &trackers,
+                    &workspace,
+                    &task.project_id,
+                    &link.connection_id,
+                )
+                .ok()?;
                 let kind_matches = task
                     .source
                     .as_ref()
@@ -114,7 +120,7 @@ pub async fn tracker_statuses(
     else {
         return Err("Link the project to an integration first.".into());
     };
-    let tracker = connection(&trackers, &workspace, &link.connection_id)?;
+    let tracker = project_connection(&trackers, &workspace, &project_id, &link.connection_id)?;
     tauri::async_runtime::spawn_blocking(move || {
         let statuses = sync::list_statuses(&tracker, &link, &mut |request| {
             send(&tracker, request).map_err(ConvoyError::message)

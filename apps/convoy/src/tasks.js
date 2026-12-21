@@ -34,6 +34,10 @@ export function installTasks({ state, escape, icons, call, callDone, toast, rend
   let parseSeq = 0;
 
   const project = () => state.projects.find((item) => item.id === state.projectId);
+  // The project the integration list is for: Settings shows every
+  // connection, anywhere else only those the open project may use.
+  const listProject = () => (state.page === "settings" ? null : state.projectDraft?.id ?? state.projectId ?? null);
+  const projectTitle = (id) => state.projects.find((item) => item.id === id)?.title;
   const connection = () => state.integrations.find((item) => item.id === state.dialog?.connectionId);
 
   // ------------------------------------------------------------ helpers --
@@ -90,7 +94,9 @@ export function installTasks({ state, escape, icons, call, callDone, toast, rend
   }
 
   async function loadIntegrations() {
-    state.integrations = (await call("integrations_list")) ?? [];
+    state.integrations = (await call("integrations_list", { projectId: listProject() })) ?? [];
+    // The project page's link picker lists the same connections.
+    if (state.page === "project" && state.projectDraft) state.projectDraft.connections = state.integrations;
   }
 
   async function search() {
@@ -376,7 +382,7 @@ export function installTasks({ state, escape, icons, call, callDone, toast, rend
     return modal(
       t("Integrations"),
       escape(t("Connect a service, then import its tasks from a project's Tasks tab.")),
-      `${catalog(state.integrations)}
+      `${catalog(state.integrations, projectTitle)}
        <p class="catalog__note">${storageNote()}</p>`,
       `<span class="section__spacer"></span>
        <button class="button button--primary" data-dismiss="1">${escape(t("Done"))}</button>`,
@@ -396,7 +402,7 @@ export function installTasks({ state, escape, icons, call, callDone, toast, rend
         : item.kind === "peshbar"
         ? item.auth === "mcp"
           ? t("Add the Peshbar MCP server to your agent, e.g. claude mcp add --transport http peshbar {url} --header \"Authorization: Bearer <token>\", then import by task key.", { url: `${PESHBAR_API}/mcp` })
-          : t("Create a token in Peshbar → Profile → API and MCP tokens. Convoy also connects the peshbar MCP server to every agent it starts, so tasks can be read and updated from the session.")
+          : t("Create a token in Peshbar → Profile → API and MCP tokens. Convoy also connects the peshbar MCP server to the agents it starts in the projects this connection is available in, so tasks can be read and updated from the session.")
         : item.auth === "mcp"
         ? item.kind === "linear"
           ? t("Add Linear’s MCP server to your agent, e.g. claude mcp add --transport http linear https://mcp.linear.app/mcp, then import by issue key or link.")
@@ -411,6 +417,13 @@ export function installTasks({ state, escape, icons, call, callDone, toast, rend
       <label class="field">
         <span class="field__label">${escape(t("Name"))}</span>
         <input id="conn-name" value="${escape(item.name)}" spellcheck="false" />
+      </label>
+      <label class="field">
+        <span class="field__label">${escape(t("Available in"))}</span>
+        <select id="conn-project">${[["", t("All projects")], ...state.projects.map((entry) => [entry.id, entry.title])]
+          .map(([value, name]) => `<option value="${escape(value)}"${value === (item.project_id ?? "") ? " selected" : ""}>${escape(name)}</option>`)
+          .join("")}</select>
+        <span class="field__note">${escape(t("Only that project lists it, imports from it, and gives its agents this connection."))}</span>
       </label>
       <div class="field">
         <span class="field__label">${escape(t("Connect with"))}</span>
@@ -509,6 +522,7 @@ export function installTasks({ state, escape, icons, call, callDone, toast, rend
     draft.connection.name = value("#conn-name", draft.connection.name);
     draft.connection.site = value("#conn-site", draft.connection.site);
     draft.connection.username = value("#conn-user", draft.connection.username);
+    draft.connection.project_id = value("#conn-project", draft.connection.project_id ?? "") || null;
     draft.secret = value("#conn-secret", draft.secret);
   }
 
@@ -533,7 +547,8 @@ export function installTasks({ state, escape, icons, call, callDone, toast, rend
     if (data.connAdd) {
       state.dialog = {
         kind: "connection",
-        connection: { id: "", kind: data.connAdd, auth: "apiKey", name: trackerName(data.connAdd), site: "", username: "" },
+        // Added from a project, it belongs to that project.
+        connection: { id: "", kind: data.connAdd, auth: "apiKey", name: trackerName(data.connAdd), site: "", username: "", project_id: listProject() },
         secret: "",
         hasSecret: false,
       };

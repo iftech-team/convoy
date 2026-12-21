@@ -20,6 +20,7 @@ fn connection(kind: TrackerKind) -> Connection {
         site: (kind == TrackerKind::Jira).then(|| "acme.atlassian.net".into()),
         username: (kind == TrackerKind::Jira).then(|| "me@acme.com".into()),
         secret: "secret".into(),
+        project_id: None,
     }
 }
 

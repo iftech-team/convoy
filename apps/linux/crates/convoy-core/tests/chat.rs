@@ -504,6 +504,7 @@ fn a_peshbar_connection_hands_every_launch_its_mcp_server() {
                 site: None,
                 username: None,
                 secret: "7|token-secret".into(),
+                project_id: None,
             })
             .unwrap();
 

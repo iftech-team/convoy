@@ -741,7 +741,7 @@ function integrations() {
   return `
     <section class="pref-group">
       <h3 class="pref-group__title">${escape(t("Services"))}</h3>
-      ${catalog(state.integrations ?? [])}
+      ${catalog(state.integrations ?? [], (id) => state.projects.find((item) => item.id === id)?.title)}
       <p class="pref-group__footer">${escape(t("Import tasks from a project's Tasks tab; link a project to a workspace in its settings."))}
         ${storageNote()}</p>
     </section>`;

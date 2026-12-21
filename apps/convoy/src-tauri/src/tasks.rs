@@ -77,6 +77,8 @@ pub struct ConnectionView {
     has_secret: bool,
     /// What its workspace and project levels are called (`TrackerKind::levels`).
     levels: (&'static str, Option<&'static str>),
+    /// The one project it serves; `None` serves them all.
+    project_id: Option<String>,
 }
 
 impl From<&Connection> for ConnectionView {
@@ -90,6 +92,7 @@ impl From<&Connection> for ConnectionView {
             username: connection.username.clone(),
             has_secret: !connection.secret.is_empty(),
             levels: connection.kind.levels(),
+            project_id: connection.project_id.clone(),
         }
     }
 }
@@ -108,10 +111,15 @@ pub struct ConnectionInput {
     /// Empty keeps the saved secret.
     #[serde(default)]
     secret: String,
+    /// The one project it serves; empty or `None` serves them all.
+    #[serde(default)]
+    project_id: Option<String>,
 }
 
+/// Every connection, or with `project_id` only those that project may use.
 #[tauri::command]
 pub fn integrations_list(
+    project_id: Option<String>,
     trackers: State<'_, Trackers>,
     workspace: State<'_, Workspace>,
 ) -> Result<Vec<ConnectionView>, String> {
@@ -119,6 +127,11 @@ pub fn integrations_list(
         Ok(integrations
             .connections()
             .iter()
+            .filter(|connection| {
+                project_id
+                    .as_deref()
+                    .is_none_or(|project| connection.serves(project))
+            })
             .map(ConnectionView::from)
             .collect())
     })
@@ -143,6 +156,7 @@ pub fn integration_save(
         site: blank(input.site),
         username: blank(input.username),
         secret: input.secret,
+        project_id: blank(input.project_id),
     };
     trackers.with(&workspace, |integrations| {
         integrations
@@ -226,7 +240,10 @@ pub async fn issues_search(
     trackers: State<'_, Trackers>,
     workspace: State<'_, Workspace>,
 ) -> Result<Vec<Issue>, String> {
-    let connection = connection(&trackers, &workspace, &connection_id)?;
+    let connection = match project_id.as_deref() {
+        Some(project) => project_connection(&trackers, &workspace, project, &connection_id)?,
+        None => connection(&trackers, &workspace, &connection_id)?,
+    };
     let link = match project_id {
         Some(project_id) => trackers.with_links(&workspace, |links| {
             Ok(links
@@ -254,6 +271,21 @@ pub(crate) fn connection(
             .cloned()
             .map_err(|error| error.to_string())
     })
+}
+
+/// A connection, if `project` may use it: one that belongs to another
+/// project is not there for it.
+pub(crate) fn project_connection(
+    trackers: &Trackers,
+    workspace: &Workspace,
+    project: &str,
+    id: &str,
+) -> Result<Connection, String> {
+    let connection = connection(trackers, workspace, id)?;
+    if !connection.serves(project) {
+        return Err(format!("{} belongs to another project.", connection.name));
+    }
+    Ok(connection)
 }
 
 /// A connection's workspaces, or with `parent` the projects inside one.
@@ -296,7 +328,7 @@ pub fn project_link_save(
     workspace: State<'_, Workspace>,
 ) -> Result<(), String> {
     if let Some(link) = &link {
-        connection(&trackers, &workspace, &link.connection_id)?;
+        project_connection(&trackers, &workspace, &project_id, &link.connection_id)?;
     }
     trackers.with_links(&workspace, |links| {
         links
@@ -386,7 +418,7 @@ pub async fn issues_import(
     trackers: State<'_, Trackers>,
     workspace: State<'_, Workspace>,
 ) -> Result<Imported, String> {
-    let connection = connection(&trackers, &workspace, &connection_id)?;
+    let connection = project_connection(&trackers, &workspace, &project_id, &connection_id)?;
     let issues = if connection.kind == TrackerKind::Notion && connection.auth != TrackerAuth::Mcp {
         let reader = connection.clone();
         tauri::async_runtime::spawn_blocking(move || with_page_text(&reader, issues))
@@ -618,7 +650,7 @@ async fn intake_one(
     link: &ProjectLink,
 ) -> Result<Vec<String>, String> {
     let intake = link.intake.clone().unwrap_or_default();
-    let connection = connection(trackers, workspace, &link.connection_id)?;
+    let connection = project_connection(trackers, workspace, project_id, &link.connection_id)?;
     if connection.auth == TrackerAuth::Mcp {
         return Err("An MCP connection is searched by its agent, not by Convoy.".into());
     }

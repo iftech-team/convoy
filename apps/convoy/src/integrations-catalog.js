@@ -15,12 +15,13 @@ export const SERVICES = [
 
 const AUTH = { apiKey: "Token", password: "Login & password", mcp: "Agent MCP server" };
 
-/// What a connection reaches and how: "Login & password · jira.acme.com · me@acme.com".
-const summary = (item) =>
+/// What a connection reaches and how, and where: "Login & password · jira.acme.com · me@acme.com · Only in Eskhata".
+const summary = (item, projectTitle) =>
   [
     item.auth === "apiKey" ? (item.kind === "linear" ? t("API key") : t("Token")) : t(AUTH[item.auth] ?? item.auth),
     item.site?.replace(/^https?:\/\//, "").replace(/\/$/, ""),
     item.username,
+    item.project_id ? t("Only in {project}", { project: projectTitle?.(item.project_id) ?? t("a removed project") }) : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -28,7 +29,7 @@ const summary = (item) =>
 const mark = (service) =>
   `<span class="catalog__mark" style="--mark:${service.tint}" aria-hidden="true">${service.mark}</span>`;
 
-function connectionRow(item) {
+function connectionRow(item, projectTitle) {
   const ready = item.auth === "mcp" || item.has_secret;
   return `
     <div class="catalog__connection">
@@ -36,15 +37,16 @@ function connectionRow(item) {
             title="${escape(ready ? t("Ready to use") : t("No saved credentials"))}"></span>
       <div class="catalog__text">
         <div class="catalog__label">${escape(item.name)}</div>
-        <div class="catalog__detail">${escape(summary(item))}</div>
+        <div class="catalog__detail">${escape(summary(item, projectTitle))}</div>
       </div>
       ${button({ icon: "edit", kind: "quiet", title: t("Edit"), data: { "conn-edit": item.id } })}
       ${button({ icon: "trash", kind: "quiet", title: t("Remove"), data: { "conn-remove": item.id } })}
     </div>`;
 }
 
-/// The whole catalog for `connections`.
-export function catalog(connections = []) {
+/// The whole catalog for `connections`; `projectTitle` names the project a
+/// connection belongs to.
+export function catalog(connections = [], projectTitle) {
   const of = (kind) => connections.filter((item) => item.kind === kind);
   const ordered = [...SERVICES].sort((a, b) => Number(of(b.kind).length > 0) - Number(of(a.kind).length > 0));
   return `
@@ -66,7 +68,7 @@ export function catalog(connections = []) {
                     : button({ label: t("Connect"), data: { "conn-add": service.kind } })
                 }
               </div>
-              ${saved.length ? `<div class="catalog__connections">${saved.map(connectionRow).join("")}</div>` : ""}
+              ${saved.length ? `<div class="catalog__connections">${saved.map((item) => connectionRow(item, projectTitle)).join("")}</div>` : ""}
             </section>`;
         })
         .join("")}

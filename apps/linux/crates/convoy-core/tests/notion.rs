@@ -20,6 +20,7 @@ fn notion() -> Connection {
         site: None,
         username: None,
         secret: "ntn_secret".into(),
+        project_id: None,
     }
 }
 

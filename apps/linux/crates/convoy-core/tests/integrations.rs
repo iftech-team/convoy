@@ -22,6 +22,7 @@ fn connection(kind: TrackerKind, auth: TrackerAuth) -> Connection {
         site: None,
         username: None,
         secret: "secret".into(),
+        project_id: None,
     }
 }
 
@@ -200,6 +201,40 @@ fn manual_keys_for_mcp_connections() {
         issues[1].url.as_deref(),
         Some("https://linear.app/a/issue/ENG-2/slug")
     );
+}
+
+#[test]
+fn a_connection_added_in_one_project_serves_only_that_project() {
+    let fixture = fixture();
+    let file = fixture.path().join("integrations.json");
+    let mut integrations = Integrations::load(&file).unwrap();
+    let mut jira = connection(TrackerKind::Jira, TrackerAuth::ApiKey);
+    jira.id = "jira".into();
+    jira.site = Some("jira.eskhata.com".into());
+    jira.project_id = Some("eskhata".into());
+    let mut shared = connection(TrackerKind::Linear, TrackerAuth::ApiKey);
+    shared.id = "linear".into();
+    integrations.save(jira).unwrap();
+    integrations.save(shared).unwrap();
+
+    let reloaded = Integrations::load(&file).unwrap();
+    let ids = |project: &str| {
+        reloaded
+            .for_project(project)
+            .into_iter()
+            .map(|connection| connection.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids("eskhata"), ["jira", "linear"]);
+    assert_eq!(ids("other"), ["linear"]);
+    assert!(!reloaded.get("jira").unwrap().serves("other"));
+
+    // Files written before connections had an owner serve every project.
+    let old: Connection = serde_json::from_str(
+        r#"{"id":"x","kind":"peshbar","auth":"apiKey","name":"P","secret":"s"}"#,
+    )
+    .unwrap();
+    assert!(old.serves("anything"));
 }
 
 #[test]
@@ -571,6 +606,7 @@ fn peshbar(secret: &str, site: Option<&str>) -> Connection {
         site: site.map(str::to_string),
         username: None,
         secret: secret.into(),
+        project_id: None,
     }
 }
 

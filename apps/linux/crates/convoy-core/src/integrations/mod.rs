@@ -65,9 +65,18 @@ pub struct Connection {
     pub username: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub secret: String,
+    /// The one Convoy project it belongs to; `None` serves every project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
 }
 
 impl Connection {
+    /// Whether `project` may use it: import, link, sync and the agent's
+    /// MCP server.
+    pub fn serves(&self, project: &str) -> bool {
+        self.project_id.as_deref().is_none_or(|owner| owner == project)
+    }
+
     /// The site with a scheme and without a trailing slash.
     pub fn site_url(&self) -> Option<String> {
         let raw = self.site.as_deref()?.trim();
@@ -974,6 +983,15 @@ impl Integrations {
 
     pub fn connections(&self) -> &[Connection] {
         &self.connections
+    }
+
+    /// The connections `project` may use: its own and the shared ones.
+    pub fn for_project(&self, project: &str) -> Vec<Connection> {
+        self.connections
+            .iter()
+            .filter(|connection| connection.serves(project))
+            .cloned()
+            .collect()
     }
 
     pub fn get(&self, id: &str) -> Result<&Connection> {

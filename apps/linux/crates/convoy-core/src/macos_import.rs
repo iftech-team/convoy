@@ -965,6 +965,7 @@ fn connections(defaults: &Map<String, Value>) -> Vec<Connection> {
                 site: text(item, "site"),
                 username: text(item, "username"),
                 secret: String::new(),
+                project_id: None,
             })
         })
         .collect()

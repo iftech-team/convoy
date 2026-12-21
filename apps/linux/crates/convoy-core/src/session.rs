@@ -143,10 +143,11 @@ pub fn plan_launch_with(
     // of developer instructions; a second flag would replace the first.
     let instructions =
         crate::skills::combine(&[managing, crate::skills::for_session(storage, &session)?]);
-    // Tracker connections that come with an MCP server. A broken
+    // Tracker connections that come with an MCP server, only those this
+    // project may use (a connection can belong to one project). A broken
     // integrations file must not stop sessions from starting.
     let connections = crate::integrations::Integrations::load(storage.integrations())
-        .map(|integrations| integrations.connections().to_vec())
+        .map(|integrations| integrations.for_project(&session.project_id))
         .unwrap_or_default();
     // The project's link, so a Peshbar server works in the linked workspace.
     let link = crate::integrations::ProjectLinks::load(storage.integration_links())

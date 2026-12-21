@@ -257,6 +257,7 @@ fn attachments_are_downloaded_only_from_the_tracker_and_reach_the_brief() {
         site: Some("https://jira.eskhata.com".into()),
         username: Some("me".into()),
         secret: "token".into(),
+        project_id: None,
     };
     let own = download_request(
         &jira,

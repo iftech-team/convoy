@@ -3132,7 +3132,7 @@ async function reloadProjectDraft() {
 async function loadProjectLink() {
   const id = state.projectDraft.id;
   const [connections, link] = await Promise.all([
-    call("integrations_list"),
+    call("integrations_list", { projectId: id }),
     call("project_link_get", { projectId: id }),
   ]);
   if (state.projectDraft?.id !== id) return;

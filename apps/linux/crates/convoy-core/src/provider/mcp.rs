@@ -191,6 +191,7 @@ mod tests {
             site: site.map(str::to_string),
             username: None,
             secret: secret.into(),
+            project_id: None,
         }
     }
 
