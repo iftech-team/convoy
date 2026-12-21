@@ -5,7 +5,7 @@ import { agentIcon, icons, projectIcon } from "./icons.js";
 import { button, escape, plural } from "./ui.js";
 import { isRunning, phaseOf, sessionState, state } from "./state.js";
 import { sessionLabel, sessionTone } from "./session-state.js";
-import { limitsBlock } from "./views.js";
+import { limitsBlock, reasonText } from "./views.js";
 import { t } from "./i18n.js";
 import { exact, nextAutomation, relative } from "./views-automations.js";
 import { checklist, PITCH } from "./onboarding.js";
@@ -70,6 +70,7 @@ function sessionCard(item) {
         ${agentIcon(item.agent, 13)}
       </div>
       <div class="home-card__meta">${escape([owner?.title, label, item.branch ? `⎇ ${item.branch}` : ""].filter(Boolean).join(" · "))}</div>
+      ${isRunning(item.id) ? `<div class="home-card__why">${escape(reasonText(item))}</div>` : ""}
       ${
         isRunning(item.id)
           ? ""

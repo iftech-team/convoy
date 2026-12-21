@@ -198,6 +198,8 @@ pub fn run() {
             commands::session::session_pin,
             commands::session::session_recover,
             commands::session::session_fork,
+            commands::planning::task_retry,
+            commands::planning::task_auto_retry,
             commands::session::sessions_search,
             commands::usage::usage_sessions,
             commands::session::session_start,

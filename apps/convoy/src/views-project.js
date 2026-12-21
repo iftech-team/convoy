@@ -5,7 +5,7 @@
 
 import { SYMBOLS, agentIcon, icon, projectIcon } from "./icons.js";
 import { icons } from "./icons.js";
-import { button, escape, shorten } from "./ui.js";
+import { button, escape, plural, shorten } from "./ui.js";
 import { state } from "./state.js";
 import { agentOptions } from "./agents.js";
 import { t } from "./i18n.js";
@@ -172,6 +172,11 @@ function pipeline(project) {
           select("max_parallel", [1, 2, 3, 4, 6, 8].map((count) => [String(count), String(count)]), String(project.max_parallel ?? 1)),
         )}
         ${row(t("Start waiting tasks by themselves"), t("The next waiting task starts when one finishes."), toggle("auto_run_tasks", project.auto_run_tasks, t("Start waiting tasks by themselves")))}
+        ${row(
+          t("Retry a crashed task"),
+          t("When an agent stops unexpectedly, its task continues in the same conversation, told what happened, this many times before the queue pauses. A stop you make is never retried."),
+          select("task_retries", [0, 1, 2, 3].map((count) => [String(count), count === 0 ? t("Never") : plural(count, "time")]), String(project.task_retries ?? 0)),
+        )}
         ${row(
           t("Rounds of automatic fixes"),
           t("A failed review or QA goes back to the builder with the findings this many times; after that the task needs you."),

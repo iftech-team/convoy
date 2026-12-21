@@ -323,3 +323,17 @@
   height: 13px;
   color: var(--accent);
 }
+
+/* Why the last run failed, under its chip. */
+.auto-last {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.auto-last__why {
+  flex-basis: 100%;
+  max-width: 280px;
+  font-size: var(--text-xs);
+  color: var(--state-failed-text);
+  text-align: right;
+}

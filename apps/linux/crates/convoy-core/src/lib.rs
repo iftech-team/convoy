@@ -33,6 +33,7 @@ pub mod publish;
 pub mod qa;
 pub mod queue;
 pub mod repository;
+pub mod retry;
 pub mod review;
 pub mod roles;
 pub mod session;

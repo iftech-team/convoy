@@ -68,6 +68,12 @@ export const PHASE_LABELS = [
   "Task changed · will plan again",
   "Waiting to start",
   "Building",
+  "Retrying by itself · {attempt} of {max}",
+  "Retrying · attempt {attempt}",
+  "Agent exited with code {code} · retry it",
+  "You stopped it · retry it",
+  "Failed: {reason}",
+  "Builder stopped · retry it",
   "Fixing",
   "Fixing · round {round}/{max}",
   "Fixes waiting · run to apply",
@@ -123,6 +129,17 @@ const working = (step, label, sessionId, live, vars = {}) =>
 
 const rounds = (task) => ({ round: task.round ?? 0, max: task.max_rounds ?? 2 });
 
+/// Why a failed task stopped, in words: the core's reasons as it writes
+/// them, any other as it came.
+export function failure(error) {
+  const text = String(error ?? "").trim();
+  const code = text.match(/^Agent exited with code (-?\d+)\.?$/)?.[1];
+  if (code != null) return ["Agent exited with code {code} · retry it", { code: Number(code) }];
+  if (/^Session stopped by user\.?$/.test(text)) return ["You stopped it · retry it", {}];
+  if (text) return ["Failed: {reason}", { reason: text.replace(/\.$/, "") }];
+  return ["Builder stopped · retry it", {}];
+}
+
 /// Why a task needs attention: the run that failed last.
 function attention(task) {
   if (task.plan?.status === "drafting") return result("needs_you", "plan", "Planner stopped without a plan", {}, "failed", { session: task.plan.session_id ?? null, action: "open-session" });
@@ -162,7 +179,7 @@ export function taskPhase(task, live = null) {
       return number ? result("done", null, "Done · PR #{number}", { number }) : result("done", null, "Done");
     }
     case "failed":
-      return result("needs_you", "build", "Builder stopped · run it again", {}, "failed", { action: "run", session: task.session_id ?? null });
+      return result("needs_you", "build", ...failure(task.last_error), "failed", { action: "retry", session: task.session_id ?? null });
     case "attention":
       return attention(task);
     case "plan_review":
@@ -177,9 +194,12 @@ export function taskPhase(task, live = null) {
       return result("todo", step, "Waiting to start", {}, null, { action: "run" });
     }
     case "building":
-      return task.round > 0
-        ? working("build", "Fixing · round {round}/{max}", task.session_id, live, rounds(task))
-        : working("build", "Building", task.session_id, live);
+      if (task.round > 0) return working("build", "Fixing · round {round}/{max}", task.session_id, live, rounds(task));
+      if (task.attempts > 0 && task.started_by === "auto-retry") {
+        return working("build", "Retrying by itself · {attempt} of {max}", task.session_id, live, { attempt: task.attempts, max: task.retries || task.attempts });
+      }
+      if (task.attempts > 0) return working("build", "Retrying · attempt {attempt}", task.session_id, live, { attempt: task.attempts + 1 });
+      return working("build", "Building", task.session_id, live);
     case "changes": {
       if (live?.session?.(task.session_id)?.running) {
         return task.round > 0 ? working("build", "Fixing · round {round}/{max}", task.session_id, live, rounds(task)) : working("build", "Fixing", task.session_id, live);

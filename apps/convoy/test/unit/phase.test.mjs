@@ -14,7 +14,11 @@ const check = (got, want) => {
 test("done, failed and plans", () => {
   check(taskPhase(task("done")), at("done", "Done"));
   check(taskPhase(task("done", { pr_url: "https://github.com/a/b/pull/42" })), at("done", "Done · PR #{number}", { vars: { number: "42" } }));
-  check(taskPhase(task("failed")), at("needs_you", "Builder stopped · run it again", { action: "run" }));
+  check(taskPhase(task("failed")), at("needs_you", "Builder stopped · retry it", { action: "retry" }));
+  // Why it failed is on its line, not only in a tooltip.
+  check(taskPhase(task("failed", { last_error: "Agent exited with code 127." })), at("needs_you", "Agent exited with code {code} · retry it", { vars: { code: 127 } }));
+  check(taskPhase(task("failed", { last_error: "Session stopped by user." })), at("needs_you", "You stopped it · retry it"));
+  check(taskPhase(task("failed", { last_error: "Its worktree could not be prepared." })), at("needs_you", "Failed: {reason}", { vars: { reason: "Its worktree could not be prepared" } }));
   check(taskPhase(task("plan_review", { plan: { status: "waiting", session_id: "p" } })), at("needs_you", "Approve the plan", { action: "approve-plan", step: "plan" }));
   check(taskPhase(task("planning", { plan: { status: "drafting", session_id: "p" } })), at("working", "Planning", { step: "plan" }));
   check(
@@ -37,6 +41,8 @@ test("waiting to start", () => {
 
 test("building and fixing", () => {
   check(taskPhase(task("building")), at("working", "Building"));
+  check(taskPhase(task("building", { attempts: 1 })), at("working", "Retrying · attempt {attempt}", { vars: { attempt: 2 } }));
+  check(taskPhase(task("building", { attempts: 2, retries: 3, started_by: "auto-retry" })), at("working", "Retrying by itself · {attempt} of {max}", { vars: { attempt: 2, max: 3 } }));
   check(taskPhase(task("building", { round: 1 })), at("working", "Fixing · round {round}/{max}", { vars: { round: 1, max: 2 } }));
   check(taskPhase(task("building"), live({ builder: { running: true, started: true, agent: "waiting" } })), at("needs_you", "Builder is asking you"));
   // Sent back and its builder resuming: being fixed. Not running: nothing

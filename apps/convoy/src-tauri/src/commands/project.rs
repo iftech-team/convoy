@@ -48,6 +48,8 @@ pub struct ProjectInput {
     #[serde(default)]
     pub max_fix_rounds: Option<u32>,
     #[serde(default)]
+    pub task_retries: Option<u32>,
+    #[serde(default)]
     pub review_auto: Option<bool>,
     #[serde(default)]
     pub plan_first_default: Option<bool>,
@@ -99,6 +101,7 @@ pub fn project_edit(
                     qa_timeout: input.qa_timeout,
                     role_instructions: input.role_instructions,
                     max_fix_rounds: input.max_fix_rounds,
+                    task_retries: input.task_retries,
                     review_auto: input.review_auto,
                     plan_first_default: input.plan_first_default,
                     plan_auto_approve: input.plan_auto_approve,
@@ -206,6 +209,7 @@ pub struct ProjectDetail {
     /// instructions, or the built-in ones.
     pub role_fallbacks: std::collections::BTreeMap<convoy_core::model::Role, String>,
     pub max_fix_rounds: u32,
+    pub task_retries: u32,
     pub review_auto: bool,
     pub plan_first_default: bool,
     pub plan_auto_approve: bool,
@@ -298,6 +302,7 @@ pub fn project_detail(
                 })
                 .collect(),
             max_fix_rounds: convoy_core::pipeline::max_rounds(project),
+            task_retries: project.task_retries.unwrap_or(0),
             review_auto: project.review_auto == Some(true),
             plan_first_default: project.plan_first_default == Some(true),
             plan_auto_approve: project.plan_auto_approve == Some(true),

@@ -84,7 +84,9 @@ function lastResult(item) {
   const link = known
     ? `<button class="auto-last__open" data-open="${escape(run.session_id)}" title="${escape(t("Open its session"))}">${escape(when)}</button>`
     : `<span class="auto-last__when">${escape(when)}</span>`;
-  return `<span class="auto-last">${chip}${link}</span>`;
+  // Why the last run failed is said, not only hovered.
+  const why = run.status === "failed" && run.note ? `<span class="auto-last__why">${escape(t(run.note))}</span>` : "";
+  return `<span class="auto-last">${chip}${link}${why}</span>`;
 }
 
 function automationRow(item) {
@@ -106,7 +108,12 @@ function automationRow(item) {
       <div class="auto-row__last">${lastResult(item)}</div>
       <div class="row__actions">
         ${toggle(`auto-enabled:${item.id}`, item.enabled, item.enabled ? t("Pause automation") : t("Turn automation on"))}
-        ${button({ label: item.running ? t("Running…") : t("Run now"), icon: "play", data: { auto: "run", "auto-id": item.id }, disabled: item.running })}
+        ${button({
+          label: item.running ? t("Running…") : item.last_run?.status === "failed" ? t("Retry") : t("Run now"),
+          icon: item.last_run?.status === "failed" && !item.running ? "refresh" : "play",
+          data: { auto: "run", "auto-id": item.id },
+          disabled: item.running,
+        })}
         ${button({ icon: "edit", kind: "quiet", title: t("Edit"), data: { auto: "edit", "auto-id": item.id } })}
         ${button({ icon: "trash", kind: "quiet", title: t("Delete"), data: { auto: "delete", "auto-id": item.id } })}
       </div>

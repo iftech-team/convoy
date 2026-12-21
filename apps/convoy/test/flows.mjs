@@ -205,6 +205,8 @@ try {
       if (cmd === "pipeline_tick") return window.pipelineTick?.() ?? [];
       if (cmd === "queue_next") return window.queueNext?.() ?? [];
       if (cmd === "task_prepare") return window.prepared?.(args.id) ?? null;
+      if (cmd === "task_auto_retry") return window.autoRetry?.(args.sessionId) ?? null;
+      if (cmd === "task_retry") { Object.assign(tasks.find((item) => item.id === args.id), { status: "queued", attempts: 1, started_by: "retry" }); return null; }
       if (cmd === "queue_summary") return tasks.filter((item) => item.status === "queued").map((item) => item.title);
       if (cmd === "plan_approve") { const task = tasks.find((item) => item.id === args.taskId); task.plan.status = "approved"; task.status = "queued"; return null; }
       if (cmd === "plan_request_changes") { const task = tasks.find((item) => item.id === args.taskId); task.plan.status = "drafting"; task.status = "planning"; return [{ kind: "send", task: task.id, session: "builder", text: `Revise the plan: ${args.comment}` }]; }
@@ -1550,6 +1552,59 @@ try {
   await page.locator('[data-action="queue-start"]').click();
   await page.locator('.modal [data-action="confirm-queue"]').click();
   await page.waitForFunction(() => ["side-a", "side-b"].every((id) => window.checkCalls.some((c) => c.cmd === "task_prepare" && c.args.id === id)));
+  assert(await page.evaluate(() => window.checkCalls.filter((c) => c.cmd === "task_prepare" && c.args.id.startsWith("side-")).every((c) => c.args.by === "queue")), "the queue says it started them");
+
+  // The Tasks page says what the queue does while it runs.
+  await page.evaluate(() => {
+    for (const id of ["side-a", "side-b"]) Object.assign(window.mockTasks.find((item) => item.id === id), { status: "building", session_id: `q-${id}`, started_by: "queue" });
+    window.emitTauri("tasks:changed", "");
+  });
+  // Starting them opened a session; the Tasks page is a click away.
+  if (!(await page.locator('[data-tab="tasks"]').count())) await page.locator('.sidebar [data-project="project"]').first().click();
+  await page.locator('[data-tab="tasks"]').click();
+  const queueStrip = page.locator(".queue-strip--running");
+  await queueStrip.waitFor();
+  assert.match(await queueStrip.textContent(), /The queue is running[\s\S]*Building “Side side-a”, “Side side-b”/);
+
+  // A crash the project does not retry pauses the queue, and the Tasks page
+  // says which task and why, with Retry.
+  await page.evaluate(() => {
+    Object.assign(window.mockTasks.find((item) => item.id === "side-a"), { status: "failed", last_error: "Agent exited with code 1." });
+    window.emitTauri("terminal:exit", { id: "q-side-a", cause: "exited", code: 1, clean: false });
+  });
+  const paused = page.locator(".queue-strip--paused");
+  await paused.waitFor();
+  assert.match(await paused.textContent(), /The queue paused[\s\S]*“Side side-a” did not finish: the agent exited with code 1\./);
+  assert.match(await page.locator('.task-row[data-task="side-a"] .phase-tag').textContent(), /Agent exited with code 1 · retry it/);
+  await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "task_auto_retry" && c.args.sessionId === "q-side-a" && c.args.stopped === false));
+  if (process.env.CONVOY_TEST_SHOTS) await page.screenshot({ path: `${process.env.CONVOY_TEST_SHOTS}/queue-paused.png` });
+  // Retry continues it and the queue carries on.
+  await paused.locator('[data-queue-retry="side-a"]').click();
+  await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "task_retry" && c.args.id === "side-a" && c.args.fresh === false));
+  await page.waitForFunction(() => window.checkCalls.filter((c) => c.cmd === "task_prepare" && c.args.id === "side-a").length >= 2);
+  await page.locator(".queue-strip--paused").waitFor({ state: "detached" });
+
+  // A project that retries by itself does so, and the queue keeps going.
+  await page.evaluate(() => {
+    Object.assign(window.mockTasks.find((item) => item.id === "side-b"), { status: "failed", last_error: "Agent exited with code 2.", attempts: 1, retries: 2 });
+    window.autoRetry = (id) => (id === "q-side-b" ? "side-b" : null);
+    window.emitTauri("terminal:exit", { id: "q-side-b", cause: "exited", code: 2, clean: false });
+  });
+  await page.locator(".toast", { hasText: "Retrying by itself (1 of 2)" }).waitFor();
+  await page.waitForFunction(() => window.checkCalls.filter((c) => c.cmd === "task_prepare" && c.args.id === "side-b").length >= 2);
+  assert.equal(await page.locator(".queue-strip--paused").count(), 0, "an automatic retry does not pause the queue");
+  await page.evaluate(() => { window.autoRetry = null; });
+
+  // The status bar's running count opens what runs and why.
+  await page.locator('[data-action="running-menu"]').click();
+  const running = page.locator(".menu--running");
+  await running.waitFor();
+  assert((await running.locator(".running-row__why").count()) > 0, "each running agent says why");
+  if (process.env.CONVOY_TEST_SHOTS) await page.screenshot({ path: `${process.env.CONVOY_TEST_SHOTS}/running-menu.png` });
+  assert.match(await running.textContent(), /Example · Queue running/);
+  await page.keyboard.press("Escape");
+  // Retries from the queue start in the background: the page stays.
+  await page.locator('[data-tab="docs"]').waitFor();
 
   // A card with every badge keeps them inside it, each on one line.
   await page.evaluate(() => {

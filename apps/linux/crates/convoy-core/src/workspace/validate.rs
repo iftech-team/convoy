@@ -137,7 +137,11 @@ pub fn validate(state: &Value) -> Result<()> {
         if let Some(provider) = nonempty(field(session, "providerID")) {
             let acp = string(field(session, "agent")) == Some("acp");
             ensure!(
-                if acp { acp_session_id(provider) } else { UUID.is_match(provider) },
+                if acp {
+                    acp_session_id(provider)
+                } else {
+                    UUID.is_match(provider)
+                },
                 "Invalid provider session ID."
             );
         }

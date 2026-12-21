@@ -61,6 +61,11 @@ pub struct TaskView {
     /// The current round of fixes.
     pub round: u32,
     pub max_rounds: u32,
+    /// Retries since it last failed, and how many the project makes itself.
+    pub attempts: u32,
+    pub retries: u32,
+    /// Who started its latest build: you, queue, retry or auto-retry.
+    pub started_by: Option<String>,
     pub review: Option<convoy_core::pipeline::ReviewRun>,
     pub build_summary: Option<String>,
     pub plan_first: bool,
@@ -108,6 +113,14 @@ fn task_view(state: &convoy_core::model::State, task: &convoy_core::model::Task)
             .find(|project| project.id == task.project_id)
             .map(convoy_core::pipeline::max_rounds)
             .unwrap_or(convoy_core::pipeline::DEFAULT_MAX_FIX_ROUNDS),
+        attempts: task.attempts,
+        retries: state
+            .projects
+            .iter()
+            .find(|project| project.id == task.project_id)
+            .and_then(|project| project.task_retries)
+            .unwrap_or(0),
+        started_by: task.started_by.clone(),
         review: task.review.clone(),
         build_summary: task.build_summary.clone(),
         plan_first: task.plan_first,
@@ -377,6 +390,31 @@ pub fn task_status(
     workspace.act(|workspace| workspace.set_task_status(&id, status).map(|_| ()))
 }
 
+/// Readies a failed task to run again: in its own conversation, told what
+/// went wrong, or (`fresh`) in a new session. The window then starts it as
+/// any task.
+#[tauri::command]
+pub fn task_retry(id: String, fresh: bool, workspace: State<'_, Workspace>) -> Result<(), String> {
+    let how = if fresh {
+        convoy_core::retry::Retry::Fresh
+    } else {
+        convoy_core::retry::Retry::Continue
+    };
+    workspace.act(|core| convoy_core::retry::retry_task(core, &id, how, "retry"))
+}
+
+/// After an agent ended badly: the task its project retries by itself, if
+/// it has tries left, readied to continue. `stopped` is a person's stop,
+/// which is never retried.
+#[tauri::command]
+pub fn task_auto_retry(
+    session_id: String,
+    stopped: bool,
+    workspace: State<'_, Workspace>,
+) -> Result<Option<String>, String> {
+    workspace.act(|core| convoy_core::retry::auto_retry(core, &session_id, stopped))
+}
+
 /// Writes the brief from the approved specification and the task, and returns
 /// the session it belongs to. A task planned first gets its planner instead,
 /// until its plan is approved.
@@ -384,6 +422,7 @@ pub fn task_status(
 pub async fn task_prepare(
     id: String,
     profile_id: Option<String>,
+    by: Option<String>,
     workspace: State<'_, Workspace>,
     terminals: State<'_, std::sync::Arc<crate::pty::Terminals>>,
     chats: State<'_, std::sync::Arc<crate::chat::Chats>>,
@@ -397,6 +436,11 @@ pub async fn task_prepare(
         return Err(reason);
     }
     let session = prepare(&workspace, &terminals, &chats, &id, profile_id)?;
+    // Who asked, for the line that says why its agent runs. A retry said so
+    // itself when it readied the task.
+    if let Some(by) = by.filter(|by| by == "you" || by == "queue") {
+        workspace.act(|core| convoy_core::retry::mark_started_by(core, &id, &by))?;
+    }
     // A new builder in a project that gives each task a worktree gets one,
     // set up, before it starts.
     let branch = workspace.act(|core| Ok(convoy_core::queue::wants_worktree(core, &id)))?;

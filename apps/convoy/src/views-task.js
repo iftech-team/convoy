@@ -74,6 +74,10 @@ function stepRow(step, task) {
 
 /// The one thing to do next, from where the task stands.
 function primaryAction(task, phase) {
+  if (phase.action === "retry") {
+    return `${button({ label: t("Retry"), icon: "refresh", kind: "primary", data: { "task-retry": task.id }, title: t("Continues its conversation, told what went wrong") })}
+      ${button({ label: t("Start over"), data: { "task-retry": task.id, fresh: "1" }, title: t("Starts again in a new session") })}`;
+  }
   if (phase.action === "run" && runnable(task)) {
     return button({ label: task.plan_first && task.plan?.status !== "approved" ? t("Make a plan") : t("Run"), icon: "play", kind: "primary", data: { "task-run": task.id } });
   }

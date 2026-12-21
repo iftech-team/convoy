@@ -145,6 +145,9 @@ export const state = {
   /// Projects whose queue is running. In memory only: a restart never resumes
   /// a queue on its own.
   queues: new Queues(),
+  /// Why each project's queue paused: { taskId, title, reason }. Kept until
+  /// the queue runs again or the person dismisses it.
+  queuePaused: new Map(),
   /// What each running agent last reported, from its hooks.
   agentState: new Map(),
   /// Convoy Remote: this app's link to the relay (`remote_status`), the hosts

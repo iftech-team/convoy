@@ -320,10 +320,18 @@ pub struct Project {
     )]
     pub default_agent: Option<Agent>,
     /// The ACP agent, when `default_agent` is [`Agent::Acp`].
-    #[serde(rename = "defaultAcpAgent", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "defaultAcpAgent",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub default_acp_agent: Option<String>,
     /// The account the default agent runs on: a provider's, such as DeepSeek.
-    #[serde(rename = "defaultProfile", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "defaultProfile",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub default_profile: Option<String>,
     /// What new worktrees start from; `None` is the current HEAD.
     #[serde(rename = "baseRef", default, skip_serializing_if = "Option::is_none")]
@@ -368,13 +376,25 @@ pub struct Project {
     #[serde(rename = "qaProfile", default, skip_serializing_if = "Option::is_none")]
     pub qa_profile: Option<String>,
     /// The account the reviewer runs on.
-    #[serde(rename = "reviewProfile", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "reviewProfile",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub review_profile: Option<String>,
     /// The ACP agent, when `qa_agent` is [`Agent::Acp`].
-    #[serde(rename = "qaAcpAgent", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "qaAcpAgent",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub qa_acp_agent: Option<String>,
     /// The ACP agent, when `review_agent` is [`Agent::Acp`].
-    #[serde(rename = "reviewAcpAgent", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "reviewAcpAgent",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub review_acp_agent: Option<String>,
     /// Start QA when a task's builder finishes cleanly.
     #[serde(rename = "qaAuto", default, skip_serializing_if = "Option::is_none")]
@@ -398,6 +418,15 @@ pub struct Project {
         skip_serializing_if = "Option::is_none"
     )]
     pub max_fix_rounds: Option<u32>,
+    /// Times a task whose agent crashed is retried by itself, in the same
+    /// conversation and told what happened, before the queue pauses; none
+    /// when unset.
+    #[serde(
+        rename = "taskRetries",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub task_retries: Option<u32>,
     /// New tasks are reviewed automatically.
     #[serde(
         rename = "reviewAuto",
@@ -739,6 +768,14 @@ pub struct Task {
     /// The current round of fixes; 0 is the first build.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub round: u32,
+    /// Retries since it last failed: by hand or by the project's automatic
+    /// retries. A run that ends well starts the count again.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub attempts: u32,
+    /// Who started its latest build: `you`, `queue`, `retry`, or
+    /// `auto-retry`. Shown as why its agent runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_by: Option<String>,
     /// The run its builder reports on: the completion file it writes is
     /// named after it ([`crate::stage`]). Cleared once that is read.
     #[serde(rename = "stageRun", default, skip_serializing_if = "Option::is_none")]
@@ -876,10 +913,18 @@ pub struct Settings {
     #[serde(rename = "defaultAgent", default = "default_agent")]
     pub default_agent: Agent,
     /// The ACP agent, when `default_agent` is [`Agent::Acp`].
-    #[serde(rename = "defaultAcpAgent", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "defaultAcpAgent",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub default_acp_agent: Option<String>,
     /// The account the default agent runs on: a provider's, such as DeepSeek.
-    #[serde(rename = "defaultProfile", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "defaultProfile",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub default_profile: Option<String>,
     /// ACP agents the user added, or shipped ones they changed.
     #[serde(rename = "acpAgents", default, skip_serializing_if = "Vec::is_empty")]

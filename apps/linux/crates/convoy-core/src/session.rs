@@ -512,6 +512,10 @@ pub fn finish_session(workspace: &mut Workspace, id: &str, cause: ExitCause) -> 
             };
             let task = &mut state.tasks[index];
             task.status = status;
+            // A run that ended well starts the count of retries again.
+            if status != TaskStatus::Failed {
+                task.attempts = 0;
+            }
             if cause != ExitCause::Hibernated && cause.failed() {
                 task.last_error = Some(match cause {
                     ExitCause::Stopped => "Session stopped by user.".to_string(),

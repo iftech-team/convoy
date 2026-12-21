@@ -30,6 +30,7 @@ import { helperActivity, helpersButton, helpersMenu } from "./views-helpers.js";
 import { automationActivity } from "./views-automations.js";
 import { gettingStarted } from "./views-home.js";
 import { isRemote, remoteHost, remoteName } from "./transport.js";
+import { runReason, since, startTimes } from "./running.js";
 
 // Tasks first: they are what Convoy is for. Sessions are the agents'
 // runs underneath, there to open when one needs a closer look.
@@ -267,6 +268,7 @@ export function contextMenu(menu) {
   if (menu.kind === "account") return accountMenu(menu.agent);
   if (menu.kind === "limits") return limitsPanel();
   if (menu.kind === "awake") return awakeMenu();
+  if (menu.kind === "running") return runningMenu();
   if (menu.kind === "tab") return tabMenu(menu);
   if (menu.kind === "tab-group") return tabGroupMenu(menu);
   if (menu.kind === "activity") return activityPanel();
@@ -317,7 +319,12 @@ export function contextMenu(menu) {
     const building = !movable(phase);
     const move = (label, target, icon = "") => (phase.phase === target ? "" : item(t(label), `task-status:${target}`, icon ? { icon } : {}));
     entries = [
-      item(task.plan_first && task.plan?.status !== "approved" ? t("Make a plan") : t("Run"), "task-run", { icon: "play", enabled: runnable(task) }),
+      ...(task.status === "failed"
+        ? [
+            item(t("Retry"), "task-retry", { icon: "refresh", hint: "continues its conversation" }),
+            item(t("Start over"), "task-retry-fresh", { icon: "play", hint: "in a new session" }),
+          ]
+        : [item(task.plan_first && task.plan?.status !== "approved" ? t("Make a plan") : t("Run"), "task-run", { icon: "play", enabled: runnable(task) })]),
       task.status === "plan_review" ? item(t("Review the plan…"), "task-plan", { icon: "check" }) : "",
       task.plan?.session_id ? item(t("Open planner"), "task-planner", { icon: "terminal" }) : "",
       item(t("Open session"), "task-session", { icon: "terminal", enabled: !!task.session_id }),
@@ -920,7 +927,10 @@ export function status() {
       <span class="status__spacer"></span>
       ${updateButton()}
       ${needsYouButton()}
-      <span class="status__item">${icons.terminal} ${escape(t("{count} running", { count: running }))}</span>
+      <button class="status__item status__button" data-action="running-menu" aria-haspopup="menu"
+              aria-pressed="${state.menu?.kind === "running"}" title="${escape(t("What is running, and why"))}">
+        ${icons.terminal} ${escape(t("{count} running", { count: running }))}
+      </button>
       ${isRemote ? "" : `<span class="status__sep"></span>
       <button class="status__item status__button${awakeActive() ? " status__button--on" : ""}" data-action="awake-menu"
               aria-pressed="${state.menu?.kind === "awake"}" title="${escape(t("Keep the computer awake while agents work"))}">
@@ -1562,6 +1572,63 @@ function accountChip(agent) {
             title="${escape(t("Account for new {agent} sessions", { agent: agentName(agent) }))}">
       ${agentIcon(agent, 12)} ${escape(name ?? t("System"))} ${icons.chevronDown}
     </button>`;
+}
+
+/// Why a session's agent runs, in words.
+export function reasonText(item) {
+  const [label, vars] = runReason(item, { tasks: [...knownTasks().values()], automations: state.allAutomations ?? [], sessions: state.allSessions });
+  return t(label, vars);
+}
+
+/// The status bar's "N running": each agent, why it runs, what it does and
+/// for how long, and each project's queue. A row opens its session; Sleep
+/// stops it and keeps the conversation.
+function runningMenu() {
+  const started = startTimes(state.activity);
+  const rows = state.running
+    .map((id) => anySession(id))
+    .filter(Boolean)
+    .map((item) => {
+      const now = sessionState(item, true);
+      const owner = state.projects.find((entry) => entry.id === item.project_id);
+      const [label, vars] = since(started.get(item.id)) || [];
+      const meta = [owner?.title, t(sessionLabel(now)), label ? t("for {time}", { time: t(label, vars) }) : ""].filter(Boolean).join(" · ");
+      return `
+        <div class="running-row" role="none">
+          <button class="running-row__main" role="menuitem" data-open="${escape(item.id)}">
+            <span class="dot dot--${sessionTone(now)}" aria-hidden="true"></span>
+            <span class="running-row__text">
+              <span class="running-row__title">${escape(item.title)}</span>
+              <span class="running-row__why">${escape(reasonText(item))}</span>
+              <span class="running-row__meta">${escape(meta)}</span>
+            </span>
+          </button>
+          ${isRemote ? "" : button({ icon: "moon", kind: "quiet", title: t("Sleep: stop it and keep the conversation"), data: { "running-sleep": item.id } })}
+        </div>`;
+    })
+    .join("");
+  const queues = [...new Set([...state.queues, ...(state.queuePaused?.keys() ?? [])])]
+    .map((id) => {
+      const owner = state.projects.find((entry) => entry.id === id);
+      const paused = !state.queues.has(id) && state.queuePaused?.get(id);
+      const text = paused ? t("Queue paused: {reason}", { reason: paused.reason }) : t("Queue running");
+      return `<button class="menu__item running-queue${paused ? " running-queue--paused" : ""}" role="menuitem" data-queue-open="${escape(id)}">
+          <span class="menu__icon">${paused ? icons.warn : icons.list}</span><span><strong>${escape(owner?.title ?? "")}</strong> · ${escape(text)}</span>
+        </button>`;
+    })
+    .join("");
+  return `
+    <div class="scrim scrim--clear" data-dismiss="1">
+      <div class="menu menu--running" role="menu" aria-label="${escape(t("Running"))}">
+        <div class="menu__heading">${escape(t("Running"))}</div>
+        ${rows || `<div class="menu__empty">${escape(t("Nothing is running."))}</div>`}
+        ${queues ? `<div class="menu__divider"></div>${queues}` : ""}
+        <div class="menu__divider"></div>
+        <button class="menu__item" role="menuitem" data-action="dashboard">
+          <span class="menu__icon">${icons.board}</span><span>${escape(t("Agent Dashboard"))}</span>
+        </button>
+      </div>
+    </div>`;
 }
 
 function awakeMenu() {

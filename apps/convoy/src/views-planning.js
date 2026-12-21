@@ -10,6 +10,7 @@ import { LIST_ORDER, PHASES } from "./phase.js";
 import { agentIcon, icons } from "./icons.js";
 import { t } from "./i18n.js";
 import { when } from "./views-history.js";
+import { queueState } from "./running.js";
 
 // ------------------------------------------------------------ tracker sync --
 
@@ -109,7 +110,50 @@ export function tasksView() {
   if (!tasks.length) {
     return `${head}${empty("board", t("No tasks yet"), t("Add one to queue work for an agent."))}`;
   }
-  return `${head}${state.taskView === "list" ? taskList(tasks) : board(tasks)}`;
+  return `${head}${queueStrip()}${state.taskView === "list" ? taskList(tasks) : board(tasks)}`;
+}
+
+const quoted = (task) => `“${task.title}”`;
+
+/// This project's queue in a sentence or two: what it builds and what comes
+/// next while it runs; why it stopped, and Retry, once it paused. Nothing
+/// when the queue is off and nothing went wrong: the header says that.
+function queueStrip() {
+  const tasks = state.planning?.tasks ?? [];
+  const paused = state.queuePaused.get(state.projectId) ?? null;
+  const queue = queueState(tasks, { on: state.queues.has(state.projectId), paused });
+  const blocked = queue.blocked
+    .slice(0, 2)
+    .map(([task, waits]) => t("{task} waits for {others}", { task: quoted(task), others: waits.map(quoted).join(", ") }));
+  if (queue.state === "running") {
+    const doing = queue.building.length
+      ? t("Building {tasks}", { tasks: queue.building.map(quoted).join(", ") })
+      : t("Starting the next task");
+    const next = queue.next ? t("next {task}", { task: quoted(queue.next) }) : t("nothing else is ready");
+    return `
+      <div class="queue-strip queue-strip--running" role="status">
+        <span class="state__dot state__dot--running" aria-hidden="true"></span>
+        <div class="queue-strip__text">
+          <strong>${escape(t("The queue is running"))}</strong>
+          <span>${escape([doing, next, ...blocked].join(" · "))}</span>
+        </div>
+      </div>`;
+  }
+  if (queue.state === "paused") {
+    const task = paused.taskId ? tasks.find((item) => item.id === paused.taskId) : null;
+    const what = paused.title ? t("{task} did not finish: {reason}.", { task: `“${paused.title}”`, reason: paused.reason }) : `${paused.reason}.`;
+    return `
+      <div class="queue-strip queue-strip--paused" role="status">
+        <span class="queue-strip__mark" aria-hidden="true">${icons.warn}</span>
+        <div class="queue-strip__text">
+          <strong>${escape(t("The queue paused"))}</strong>
+          <span>${escape([what, queue.queued.length ? t("{count} waiting", { count: queue.queued.length }) : ""].filter(Boolean).join(" · "))}</span>
+        </div>
+        ${task?.status === "failed" ? button({ label: t("Retry and resume"), icon: "refresh", kind: "primary", data: { "queue-retry": task.id } }) : ""}
+        ${button({ icon: "close", kind: "quiet", title: t("Dismiss"), data: { "queue-dismiss": state.projectId } })}
+      </div>`;
+  }
+  return "";
 }
 
 /// Tasks that can be started from here: waiting, or back after a failure or
@@ -138,7 +182,13 @@ function taskRow(task, phase) {
       <span class="task-row__actions">
         ${task.pr_url ? button({ icon: "open", kind: "quiet", title: t("Pull request"), data: { "task-pr": task.id } }) : ""}
         ${task.source?.url ? button({ icon: "open", kind: "quiet", title: t("Open {name}", { name: task.source.key }), data: { "issue-source": task.id } }) : ""}
-        ${runnable(task) ? button({ icon: "play", kind: "quiet", title: t("Run"), data: { "task-run": task.id } }) : ""}
+        ${
+          task.status === "failed"
+            ? button({ icon: "refresh", kind: "quiet", title: t("Retry"), data: { "task-retry": task.id } })
+            : runnable(task)
+              ? button({ icon: "play", kind: "quiet", title: t("Run"), data: { "task-run": task.id } })
+              : ""
+        }
         ${button({ icon: "more", kind: "quiet", title: t("Task actions"), data: { "task-more": task.id } })}
       </span>
     </div>`;

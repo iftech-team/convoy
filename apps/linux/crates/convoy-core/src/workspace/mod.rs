@@ -59,6 +59,8 @@ pub struct ProjectPatch {
     pub role_instructions: Option<std::collections::BTreeMap<crate::model::Role, String>>,
     /// 0 sends every failure straight to attention.
     pub max_fix_rounds: Option<u32>,
+    /// 0 turns automatic retries off.
+    pub task_retries: Option<u32>,
     pub review_auto: Option<bool>,
     pub plan_first_default: Option<bool>,
     pub plan_auto_approve: Option<bool>,
@@ -325,6 +327,7 @@ impl Workspace {
                     qa_timeout: None,
                     role_instructions: None,
                     max_fix_rounds: None,
+                    task_retries: None,
                     review_auto: None,
                     plan_first_default: None,
                     plan_auto_approve: None,
@@ -383,6 +386,9 @@ impl Workspace {
         }
         if let Some(rounds) = patch.max_fix_rounds {
             ensure!(rounds <= 10, "Allow 0 to 10 rounds of fixes.");
+        }
+        if let Some(retries) = patch.task_retries {
+            ensure!(retries <= 3, "Allow 0 to 3 automatic retries.");
         }
         if let Some(parallel) = patch.max_parallel {
             ensure!((1..=8).contains(&parallel), "Run 1 to 8 tasks at once.");
@@ -527,6 +533,9 @@ impl Workspace {
             if let Some(value) = patch.max_fix_rounds {
                 project.max_fix_rounds = Some(value);
             }
+            if let Some(value) = patch.task_retries {
+                project.task_retries = Some(value);
+            }
             if let Some(value) = patch.review_auto {
                 project.review_auto = Some(value);
             }
@@ -659,6 +668,7 @@ impl Workspace {
                     qa_timeout: None,
                     role_instructions: None,
                     max_fix_rounds: None,
+                    task_retries: None,
                     review_auto: None,
                     plan_first_default: None,
                     plan_auto_approve: None,
@@ -758,7 +768,10 @@ impl Workspace {
                 created_at: Some(crate::time::now_iso8601()),
                 project_id: input.project_id,
                 agent: input.agent,
-                acp_agent: input.acp_agent.clone().filter(|_| input.agent == Agent::Acp),
+                acp_agent: input
+                    .acp_agent
+                    .clone()
+                    .filter(|_| input.agent == Agent::Acp),
                 model: Some(input.model),
                 effort: Some(input.effort).filter(|effort| !effort.is_empty()),
                 title: input.title.trim().to_string(),
@@ -1044,7 +1057,11 @@ impl Workspace {
             let mut seen = std::collections::HashSet::new();
             for agent in agents {
                 crate::provider::acp_agents::validate(agent)?;
-                ensure!(seen.insert(agent.id.clone()), "Two agents share the id \u{201c}{}\u{201d}.", agent.id);
+                ensure!(
+                    seen.insert(agent.id.clone()),
+                    "Two agents share the id \u{201c}{}\u{201d}.",
+                    agent.id
+                );
             }
         }
         let next = Settings {
@@ -1062,7 +1079,10 @@ impl Workspace {
                 Some(_) => None,
                 None => current.default_profile.clone(),
             },
-            acp_agents: patch.acp_agents.clone().unwrap_or(current.acp_agents.clone()),
+            acp_agents: patch
+                .acp_agents
+                .clone()
+                .unwrap_or(current.acp_agents.clone()),
             notifications: patch.notifications.unwrap_or(current.notifications),
             keep_awake: patch.keep_awake.unwrap_or(current.keep_awake),
             hibernate_minutes: patch.hibernate_minutes.unwrap_or(current.hibernate_minutes),

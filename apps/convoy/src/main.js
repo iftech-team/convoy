@@ -1244,6 +1244,15 @@ const ACTIONS = {
     state.menu = { kind: "account", agent };
     render();
   },
+  "running-menu": async () => {
+    state.menu = state.menu?.kind === "running" ? null : { kind: "running" };
+    render();
+    // Why each agent runs needs every project's tasks.
+    if (state.menu) {
+      await loadAllTasks();
+      render();
+    }
+  },
   "awake-menu": () => {
     state.menu = state.menu?.kind === "awake" ? null : { kind: "awake" };
     render();
@@ -1853,7 +1862,7 @@ app.addEventListener("click", async (event) => {
       "[data-pref-set],[data-pref-toggle],[data-icon-tab],[data-proj-color],[data-proj-icon],[data-sync-toggle],[data-intake-toggle]," +
       "[data-proj-toggle],[data-proj-clear],[data-icon-source],[data-doc],[data-activity-open]," +
       "[data-inbox-answer],[data-inbox-open],[data-inbox-expand],[data-tab-close],[data-tab-open],[data-tab-group-toggle],[data-tab-group-act],[data-related-remove],[data-tab-act],[data-awake],[data-pane-pick],[data-pane-close]," +
-      "[data-layout],[data-needs-you],[data-spec-brief],[data-group-toggle],[data-workspace-option],[data-account-pick],[data-split-into],[data-pane-new],[data-pane-max],[data-pane-quick],[data-command-edit],[data-shortcut-reset],[data-history-copy],[data-history-resume],[data-history-delete],[data-knowledge-remove],[data-pick-row],[data-sweep-group],[data-sweep-all],[data-settings-open],[data-checklist-do],[data-sessions-show],[data-project-tab],[data-preset],[data-home-tasks],[data-task-scope],[data-task-group],[data-task-run],[data-task-pr],[data-task-more],[data-use-account],[data-login-account],[data-issue],[data-conn-add],[data-conn-edit],[data-conn-remove],[data-conn-auth],[data-issue-source],[data-auto],[data-auto-day],[data-skill],[data-skill-pick],[data-skill-toggle],[data-usage-days],[data-usage-agent],[data-usage-table],[data-price-add],[data-price-remove],[data-price-reset],[data-price-save],[data-task-doc-open],[data-task-spec-open],[data-task-doc-reveal],[data-task-doc],[data-repo-remove],[data-task-pr-extra],[data-import-pick],[data-import-all],[data-import-scope],[data-import-project],[data-import-role],[data-import-auto],[data-relay-how],[data-relay-host],[data-relay-open],[data-relay-revoke]",
+      "[data-layout],[data-needs-you],[data-spec-brief],[data-group-toggle],[data-workspace-option],[data-account-pick],[data-split-into],[data-pane-new],[data-pane-max],[data-pane-quick],[data-command-edit],[data-shortcut-reset],[data-history-copy],[data-history-resume],[data-history-delete],[data-knowledge-remove],[data-pick-row],[data-sweep-group],[data-sweep-all],[data-settings-open],[data-checklist-do],[data-sessions-show],[data-project-tab],[data-preset],[data-home-tasks],[data-task-scope],[data-task-group],[data-task-run],[data-task-pr],[data-task-more],[data-use-account],[data-login-account],[data-issue],[data-conn-add],[data-conn-edit],[data-conn-remove],[data-conn-auth],[data-issue-source],[data-auto],[data-auto-day],[data-skill],[data-skill-pick],[data-skill-toggle],[data-usage-days],[data-usage-agent],[data-usage-table],[data-price-add],[data-price-remove],[data-price-reset],[data-price-save],[data-task-doc-open],[data-task-spec-open],[data-task-doc-reveal],[data-task-doc],[data-repo-remove],[data-task-pr-extra],[data-import-pick],[data-import-all],[data-import-scope],[data-import-project],[data-import-role],[data-import-auto],[data-relay-how],[data-relay-host],[data-relay-open],[data-relay-revoke],[data-running-sleep],[data-queue-open],[data-queue-dismiss],[data-queue-retry],[data-task-retry]",
   );
   if (!target) return;
   const data = target.dataset;
@@ -2300,6 +2309,28 @@ app.addEventListener("click", async (event) => {
     return render();
   }
   if (data.taskRun) return runTask(data.taskRun);
+  if (data.taskRetry) return retryTask(data.taskRetry, { fresh: data.fresh === "1" });
+  if (data.runningSleep) {
+    await terminal.hibernate(data.runningSleep);
+    await loadWorkspace();
+    return render();
+  }
+  if (data.queueOpen) {
+    state.menu = null;
+    await selectProject(data.queueOpen);
+    return showTab("tasks");
+  }
+  if (data.queueRetry) {
+    // The task that paused the queue runs again, and the queue carries on.
+    const projectId = findTask(data.queueRetry)?.project_id ?? state.projectId;
+    await retryTask(data.queueRetry, { background: true });
+    state.queues.add(projectId);
+    return render();
+  }
+  if (data.queueDismiss) {
+    state.queuePaused.delete(data.queueDismiss);
+    return render();
+  }
   if (data.taskPr) return done("task_pr_open", { id: data.taskPr });
   if (data.taskPrExtra) {
     const [id, index] = data.taskPrExtra.split(":");
@@ -2556,7 +2587,7 @@ app.addEventListener("change", async (event) => {
   }
   const projectKey = event.target.dataset?.projText ?? event.target.dataset?.projSelect;
   if (projectKey) {
-    const numeric = ["qa_timeout", "max_fix_rounds", "max_parallel"].includes(projectKey);
+    const numeric = ["qa_timeout", "max_fix_rounds", "max_parallel", "task_retries"].includes(projectKey);
     return saveProjectField({ [projectKey]: numeric ? Number(event.target.value) : event.target.value });
   }
   const choiceKey = event.target.dataset?.prefSelect;
@@ -4254,14 +4285,48 @@ async function reloadTasks() {
   render();
 }
 
+/// Why a task's agent stopped, as part of a sentence.
+function failureText(error) {
+  const text = String(error ?? "").trim();
+  const code = text.match(/^Agent exited with code (-?\d+)\.?$/)?.[1];
+  if (code != null) return t("the agent exited with code {code}", { code });
+  if (/^Session stopped by user\.?$/.test(text)) return t("it was stopped");
+  return text.replace(/\.$/, "") || t("its agent stopped");
+}
+
+/// The queue of `projectId` paused because of `taskId`: kept for the Tasks
+/// page and the running menu to say.
+function pauseFor(projectId, taskId, reason, title = "") {
+  const task = taskId ? findTask(taskId) : null;
+  state.queuePaused.set(projectId, { taskId: taskId ?? null, title: task?.title ?? title, reason });
+}
+
+/// A task run again after it failed: in its own conversation, told what went
+/// wrong, or in a new session. Then it starts as any task.
+async function retryTask(id, { fresh = false, background = false } = {}) {
+  const task = findTask(id);
+  if (!(await done("task_retry", { id, fresh }))) return;
+  if (task) state.queuePaused.delete(task.project_id);
+  await runTask(id, { by: null, background });
+}
+
 /// Prepares the task's session and starts it, as Run does on macOS.
-async function runTask(id) {
-  const sessionId = await call("task_prepare", { id, profileId: null });
+/// `background` starts it without taking the window: an automatic retry
+/// must not pull you away from what you are doing.
+async function runTask(id, { by = "you", background = false } = {}) {
+  const sessionId = await call("task_prepare", { id, profileId: null, by });
   if (!sessionId) return;
   await loadWorkspace();
   await reloadTasks();
-  await openAnywhere(sessionId);
-  await startSession(sessionId);
+  if (background) {
+    await loadSessions();
+    await knowSession(sessionId);
+    await startSession(sessionId, { background: true });
+    emitLocal("session:changed", "");
+  } else {
+    await openAnywhere(sessionId);
+    await startSession(sessionId);
+  }
   await reloadTasks();
 }
 
@@ -4477,6 +4542,10 @@ async function runTaskMenu(act, id) {
   switch (act) {
     case "task-run":
       return runTask(id);
+    case "task-retry":
+      return retryTask(id);
+    case "task-retry-fresh":
+      return retryTask(id, { fresh: true });
     case "task-session":
       return openAnywhere(task.session_id);
     case "task-reviewer":
@@ -4547,6 +4616,7 @@ async function startQueue() {
 /// one to start and stop it, and hears back through `queue:changed`.
 async function runQueue(projectId) {
   if (isRemote) return done("remote_queue_start", { projectId });
+  state.queuePaused.delete(projectId);
   state.queues.add(projectId);
   await advanceQueue(projectId);
 }
@@ -4581,8 +4651,11 @@ async function advanceQueue(projectId) {
     return render();
   }
   for (const id of next) {
-    const sessionId = await call("task_prepare", { id, profileId: null });
+    const prepared = await attempt("task_prepare", { id, profileId: null, by: "queue" });
+    const sessionId = prepared.ok ? prepared.value : null;
     if (!sessionId) {
+      if (!prepared.ok) toast(prepared.error, "error");
+      pauseFor(projectId, id, prepared.ok ? t("it could not be prepared") : String(prepared.error ?? ""));
       state.queues.delete(projectId);
       await reloadTasks();
       return render();
@@ -5400,9 +5473,23 @@ terminal.onExit(async (exit) => {
   // asking again — including a restart. Hibernation is neither: the agent was
   // idle, and the queue carries on when its own task next finishes.
   if (!exit.clean) {
-    if (queued && exit.cause !== "hibernated") {
+    if (exit.cause === "hibernated") return;
+    // The project may retry a crashed task by itself, in the same
+    // conversation, before anything pauses. A stop a person made is final.
+    const retried = await attempt("task_auto_retry", { sessionId: exit.id, stopped: exit.cause === "stopped" });
+    if (retried.ok && retried.value) {
+      await reloadTasks();
+      const task = findTask(retried.value);
+      toast(t("“{task}” stopped unexpectedly. Retrying by itself ({attempt} of {max}).", { task: task?.title ?? "", attempt: task?.attempts ?? 1, max: task?.retries ?? 1 }));
+      await runTask(retried.value, { by: null, background: true });
+      return;
+    }
+    if (queued) {
+      const task = (await call("planning_read", { projectId }))?.tasks?.find((item) => item.session_id === exit.id);
       state.queues.delete(projectId);
-      toast(t("The queue is paused: the last task did not finish cleanly."), "bad");
+      pauseFor(projectId, task?.id, failureText(task?.last_error), task?.title);
+      toast(t("The queue paused: “{task}” did not finish. See Tasks.", { task: task?.title ?? anySession(exit.id)?.title ?? "" }), "bad");
+      await reloadTasks();
       render();
     }
     return;

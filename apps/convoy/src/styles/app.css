@@ -5423,6 +5423,16 @@ select:disabled {
   text-overflow: ellipsis;
 }
 
+/* Why a running session runs: two lines at most, the full text on hover. */
+.home-card__why {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+
 .home-card__actions {
   margin-top: var(--space-1);
 }
@@ -8345,4 +8355,117 @@ select:disabled {
 .relay-pair__code {
   font: 600 22px/1 var(--font-mono);
   letter-spacing: 0.12em;
+}
+
+/* ------------------------------------------- the queue, and what runs -- */
+
+/* Under the Tasks header: what the queue builds and what is next, or why it
+   paused and Retry. Said once, here; the header keeps Start and Pause. */
+.queue-strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  margin: var(--space-3) var(--space-7) 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.queue-strip--paused {
+  border-color: color-mix(in srgb, var(--state-failed) 35%, var(--border));
+  background: var(--state-failed-soft);
+}
+
+.queue-strip__mark {
+  display: grid;
+  color: var(--state-failed-text);
+}
+
+.queue-strip__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-2);
+}
+
+.queue-strip__text strong {
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+
+.queue-strip--paused .queue-strip__text span {
+  color: var(--state-failed-text);
+}
+
+/* The status bar's "N running": each agent with why it runs. */
+.menu.menu--running {
+  position: fixed;
+  right: 120px;
+  bottom: calc(var(--status-height) + var(--space-1-5));
+  width: min(420px, calc(100vw - var(--space-6)));
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+}
+
+.running-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  border-radius: var(--radius-sm);
+}
+
+.running-row:hover {
+  background: var(--bg-hover);
+}
+
+.running-row__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-1-5) var(--space-2-5);
+  text-align: left;
+}
+
+.running-row__main .dot {
+  margin-top: var(--space-1-5);
+}
+
+.running-row__text {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-0-5);
+}
+
+.running-row__title {
+  overflow: hidden;
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+  color: var(--text);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.running-row__why {
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+
+.running-row__meta {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.running-row .button {
+  margin: var(--space-1) var(--space-1) 0 0;
+}
+
+.running-queue--paused {
+  color: var(--state-failed-text);
 }
