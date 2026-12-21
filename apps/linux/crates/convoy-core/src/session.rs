@@ -166,6 +166,16 @@ pub fn plan_launch_with(
         // Codex's applies: no hooks, trust files, knowledge or flags.
         let agent = crate::provider::acp_agents::find(settings, session.acp_agent.as_deref())?;
         let prompt = (!session.started).then_some(session.prompt.as_str());
+        // A session that ran before reopens its conversation: by the id
+        // learnt when it last ended, else the one the agent noted for this
+        // folder, else the agent's latest. Never a new one.
+        let known = (!session.provider_id.is_empty())
+            .then(|| session.provider_id.clone())
+            .or_else(|| acp_conversation(&agent, &directory));
+        let reopen = session.started.then(|| match known.as_deref() {
+            Some(id) => crate::provider::acp_agents::Reopen::Conversation(id),
+            None => crate::provider::acp_agents::Reopen::Latest,
+        });
         let mut env = agent.env.clone();
         for key in helpers::ENV_KEYS {
             if let Some(value) = account.env.get(key) {
@@ -173,7 +183,7 @@ pub fn plan_launch_with(
             }
         }
         let spec = crate::provider::acp_agents::shell_spec(
-            &crate::provider::acp_agents::terminal_command(&agent, prompt)?,
+            &crate::provider::acp_agents::terminal_command(&agent, prompt, reopen)?,
             &env,
         );
         return Ok(LaunchPlan {
@@ -545,6 +555,34 @@ pub fn pull_request_url(text: &str) -> Option<String> {
 /// Records the conversation id Codex printed, so the session resumes it
 /// exactly. Only a Codex session with none yet takes it. Returns whether
 /// anything changed.
+/// The conversation an ACP agent's terminal last had in a folder, when the
+/// agent writes that down.
+fn acp_conversation(agent: &crate::provider::acp_agents::AcpAgentDef, directory: &Path) -> Option<String> {
+    let home = crate::storage::home(crate::Platform::current());
+    crate::provider::acp_agents::last_conversation(agent, &home, directory)
+}
+
+/// After an ACP agent's terminal ends: keeps the conversation it had, so a
+/// resume reopens that one. Returns whether anything changed.
+pub fn record_acp_conversation(workspace: &mut Workspace, session_id: &str) -> Result<bool> {
+    let Ok(session) = workspace.session(session_id).cloned() else {
+        return Ok(false);
+    };
+    if session.agent != Agent::Acp {
+        return Ok(false);
+    }
+    let Ok(agent) = crate::provider::acp_agents::find(workspace.settings(), session.acp_agent.as_deref()) else {
+        return Ok(false);
+    };
+    let Ok(directory) = directory_for(workspace, session_id) else {
+        return Ok(false);
+    };
+    match acp_conversation(&agent, &directory) {
+        Some(id) => record_provider_id(workspace, session_id, &id),
+        None => Ok(false),
+    }
+}
+
 pub fn record_provider_id(workspace: &mut Workspace, session_id: &str, id: &str) -> Result<bool> {
     // Codex names its thread once; an ACP agent that could not reopen the
     // conversation starts a new one, whose id replaces the old.

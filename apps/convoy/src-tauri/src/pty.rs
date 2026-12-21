@@ -126,6 +126,16 @@ impl<R: Runtime> Sink for Window<R> {
     }
 
     fn ended(&self, id: &str, how: Ended) {
+        // An ACP agent's terminal never prints its conversation id: it is
+        // read from where the agent noted it, so a resume reopens it.
+        if let Some(workspace) = self.app.try_state::<crate::commands::Workspace>() {
+            if workspace
+                .act(|core| convoy_core::session::record_acp_conversation(core, id))
+                .unwrap_or(false)
+            {
+                let _ = self.app.emit("session:changed", id.to_string());
+            }
+        }
         report_exit(&self.app, id, how);
     }
 }

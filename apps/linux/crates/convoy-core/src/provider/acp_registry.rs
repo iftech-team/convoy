@@ -225,6 +225,8 @@ pub fn definition(agent: &RegistryAgent, root: &Path) -> Option<AcpAgentDef> {
         tui_command: None,
         tui_args: Vec::new(),
         tui_prompt_flag: None,
+        tui_resume_flag: None,
+        tui_continue_flag: None,
         login_command: None,
         install_url: agent.website.clone(),
         registry: Some(agent.id.clone()),

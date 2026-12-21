@@ -36,6 +36,14 @@ pub struct AcpAgentDef {
     /// prompt there.
     #[serde(rename = "tuiPromptFlag", default, skip_serializing_if = "Option::is_none")]
     pub tui_prompt_flag: Option<String>,
+    /// The flag its terminal UI reopens a conversation by id with, such as
+    /// Antigravity's `--conversation`.
+    #[serde(rename = "tuiResumeFlag", default, skip_serializing_if = "Option::is_none")]
+    pub tui_resume_flag: Option<String>,
+    /// The flag it continues its latest conversation with, used when the id
+    /// was never learnt.
+    #[serde(rename = "tuiContinueFlag", default, skip_serializing_if = "Option::is_none")]
+    pub tui_continue_flag: Option<String>,
     /// What to run to sign in, in a terminal.
     #[serde(rename = "loginCommand", default, skip_serializing_if = "Option::is_none")]
     pub login_command: Option<String>,
@@ -92,6 +100,8 @@ fn builtin(
         tui_command: tui.map(|(command, _)| command.to_string()),
         tui_args: Vec::new(),
         tui_prompt_flag: tui.and_then(|(_, flag)| flag.map(str::to_string)),
+        tui_resume_flag: None,
+        tui_continue_flag: None,
         login_command: login.map(str::to_string),
         install_url: Some(install.into()),
         registry: Some(registry.into()),
@@ -101,9 +111,29 @@ fn builtin(
     }
 }
 
+/// How a known agent's terminal UI reopens a conversation: the flag that
+/// takes an id, and the one that continues the latest. By registry id, so an
+/// agent added from the registry gets them too.
+fn known_reopen(registry: &str) -> Option<(&'static str, &'static str)> {
+    match registry {
+        "antigravity-acp" => Some(("--conversation", "--continue")),
+        "opencode" => Some(("--session", "--continue")),
+        _ => None,
+    }
+}
+
+/// Fills in the reopen flags of a known agent that does not set its own.
+fn with_reopen(mut agent: AcpAgentDef) -> AcpAgentDef {
+    if let Some((by_id, latest)) = agent.registry.as_deref().and_then(known_reopen) {
+        agent.tui_resume_flag.get_or_insert_with(|| by_id.to_string());
+        agent.tui_continue_flag.get_or_insert_with(|| latest.to_string());
+    }
+    agent
+}
+
 /// The agents Convoy knows without being told.
 pub fn builtins() -> Vec<AcpAgentDef> {
-    vec![
+    let agents = vec![
         builtin(
             "antigravity-acp",
             "antigravity",
@@ -126,7 +156,8 @@ pub fn builtins() -> Vec<AcpAgentDef> {
             Some("opencode auth login"),
             "https://opencode.ai",
         ),
-    ]
+    ];
+    agents.into_iter().map(with_reopen).collect()
 }
 
 /// Every agent the user can pick: the shipped ones, with the user's own
@@ -149,7 +180,7 @@ pub fn all(settings: &Settings) -> Vec<AcpAgentDef> {
             None => agents.push(custom),
         }
     }
-    agents
+    agents.into_iter().map(with_reopen).collect()
 }
 
 /// The agent with this id, or the reason it cannot be used.
@@ -221,22 +252,77 @@ pub fn validate(agent: &AcpAgentDef) -> Result<()> {
     Ok(())
 }
 
+/// Which conversation a terminal reopens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reopen<'a> {
+    /// This one, by the agent's own id.
+    Conversation(&'a str),
+    /// Whichever the agent last had: the id was never learnt.
+    Latest,
+}
+
 /// The terminal command for a session: the agent's own UI, with the first
-/// prompt when its UI takes one.
-pub fn terminal_command(agent: &AcpAgentDef, prompt: Option<&str>) -> Result<Vec<String>> {
+/// prompt when its UI takes one, or reopening the conversation it had. An
+/// agent with no way to reopen one starts afresh.
+pub fn terminal_command(
+    agent: &AcpAgentDef,
+    prompt: Option<&str>,
+    reopen: Option<Reopen<'_>>,
+) -> Result<Vec<String>> {
     let Some(command) = agent.tui_command.as_deref().filter(|c| !c.trim().is_empty()) else {
         bail!("{} has no terminal of its own. Open it as a chat.", agent.name)
     };
+    let flag = |value: &Option<String>| value.clone().filter(|f| !f.trim().is_empty());
     let mut argv = vec![command.to_string()];
     argv.extend(agent.tui_args.iter().cloned());
-    if let (Some(flag), Some(prompt)) = (
-        agent.tui_prompt_flag.as_deref().filter(|f| !f.is_empty()),
-        prompt.filter(|p| !p.trim().is_empty()),
-    ) {
-        argv.push(flag.to_string());
-        argv.push(prompt.to_string());
+    match reopen {
+        Some(Reopen::Conversation(id)) if !id.is_empty() => {
+            if let Some(by_id) = flag(&agent.tui_resume_flag) {
+                argv.push(by_id);
+                argv.push(id.to_string());
+            } else if let Some(latest) = flag(&agent.tui_continue_flag) {
+                argv.push(latest);
+            }
+        }
+        Some(_) => {
+            if let Some(latest) = flag(&agent.tui_continue_flag) {
+                argv.push(latest);
+            }
+        }
+        None => {
+            if let (Some(flag), Some(prompt)) = (
+                flag(&agent.tui_prompt_flag),
+                prompt.filter(|p| !p.trim().is_empty()),
+            ) {
+                argv.push(flag);
+                argv.push(prompt.to_string());
+            }
+        }
     }
     Ok(argv)
+}
+
+/// The conversation an agent's terminal UI last had in `directory`, for an
+/// agent that writes it down. Antigravity keeps one per folder in
+/// `~/.gemini/antigravity-cli/cache/last_conversations.json`.
+pub fn last_conversation(agent: &AcpAgentDef, home: &std::path::Path, directory: &std::path::Path) -> Option<String> {
+    if agent.registry.as_deref() != Some("antigravity-acp") {
+        return None;
+    }
+    let file = home.join(".gemini/antigravity-cli/cache/last_conversations.json");
+    let index: BTreeMap<String, String> = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
+    let wanted = std::fs::canonicalize(directory).unwrap_or_else(|_| directory.to_path_buf());
+    index.into_iter().find_map(|(folder, id)| {
+        let folder = std::path::PathBuf::from(folder);
+        let same = folder == directory
+            || std::fs::canonicalize(&folder).is_ok_and(|folder| folder == wanted);
+        (same && valid_conversation(&id)).then_some(id)
+    })
+}
+
+/// An id safe to pass on a command line: what Antigravity's look like.
+fn valid_conversation(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 100 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 /// The chat command: the program that speaks ACP.
@@ -306,6 +392,8 @@ mod tests {
             tui_command: None,
             tui_args: Vec::new(),
             tui_prompt_flag: None,
+            tui_resume_flag: None,
+            tui_continue_flag: None,
             login_command: None,
             install_url: None,
             registry: None,
@@ -326,19 +414,63 @@ mod tests {
         let agents = builtins();
         let opencode = agents.iter().find(|a| a.id == "opencode").unwrap();
         assert_eq!(
-            terminal_command(opencode, Some("hi")).unwrap(),
+            terminal_command(opencode, Some("hi"), None).unwrap(),
             vec!["opencode", "--prompt", "hi"]
         );
         let agy = agents.iter().find(|a| a.id == "antigravity").unwrap();
         assert_eq!(
-            terminal_command(agy, Some("hi")).unwrap(),
+            terminal_command(agy, Some("hi"), None).unwrap(),
             vec!["agy", "--prompt-interactive", "hi"]
         );
-        assert_eq!(terminal_command(agy, None).unwrap(), vec!["agy"]);
+        assert_eq!(terminal_command(agy, None, None).unwrap(), vec!["agy"]);
+        // Reopening never replays the first prompt.
+        assert_eq!(
+            terminal_command(agy, Some("hi"), Some(Reopen::Conversation("c-1"))).unwrap(),
+            vec!["agy", "--conversation", "c-1"]
+        );
+        assert_eq!(
+            terminal_command(agy, None, Some(Reopen::Latest)).unwrap(),
+            vec!["agy", "--continue"]
+        );
         assert_eq!(chat_command(agy), vec!["agy", "acp"]);
         let mut chat_only = agy.clone();
         chat_only.tui_command = None;
-        assert!(terminal_command(&chat_only, None).is_err());
+        assert!(terminal_command(&chat_only, None, None).is_err());
+    }
+
+    #[test]
+    fn antigravitys_last_conversation_in_a_folder_is_found() {
+        let root = std::env::temp_dir().join(format!("convoy-agy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let work = root.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let cache = root.join(".gemini/antigravity-cli/cache");
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(
+            cache.join("last_conversations.json"),
+            serde_json::json!({ work.to_string_lossy(): "a7f0-22", "/elsewhere": "b1", root.join("bad").to_string_lossy(): "x; rm" }).to_string(),
+        )
+        .unwrap();
+        let agents = builtins();
+        let agy = agents.iter().find(|a| a.id == "antigravity").unwrap();
+        assert_eq!(last_conversation(agy, &root, &work).as_deref(), Some("a7f0-22"));
+        assert_eq!(last_conversation(agy, &root, &root.join("other")), None);
+        assert_eq!(last_conversation(agy, &root, &root.join("bad")), None, "an unsafe id is not used");
+        let opencode = agents.iter().find(|a| a.id == "opencode").unwrap();
+        assert_eq!(last_conversation(opencode, &root, &work), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_agent_added_from_the_registry_can_reopen_too() {
+        let mut settings: Settings = serde_json::from_str("{}").unwrap();
+        let mut added = builtins().remove(0);
+        added.id = "agy-latest".into();
+        added.tui_resume_flag = None;
+        added.tui_continue_flag = None;
+        settings.acp_agents.push(added);
+        let found = find(&settings, Some("agy-latest")).unwrap();
+        assert_eq!(found.tui_resume_flag.as_deref(), Some("--conversation"));
     }
 
     #[test]
