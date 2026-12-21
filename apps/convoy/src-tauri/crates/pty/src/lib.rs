@@ -151,7 +151,10 @@ impl Terminals {
     /// would otherwise both get as far as running an agent, and a second start
     /// of a running manager would replace its secret.
     pub fn reserve(&self, id: &str) -> Result<Reservation<'_>, String> {
-        let mut launching = self.launching.lock().map_err(|_| "Terminals unavailable.")?;
+        let mut launching = self
+            .launching
+            .lock()
+            .map_err(|_| "Terminals unavailable.")?;
         if !launching.insert(id.to_string()) {
             return Err("This session is already starting.".into());
         }
