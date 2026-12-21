@@ -10,7 +10,7 @@
 
 use convoy_core::automations::{
     plan_tick, session_title, Automation, AutomationInput, Instant, LocalZone, Run, RunStatus,
-    Schedule, Store, Zone,
+    Schedule, Store, Zone, RETRY_AFTER, STOPPED_NOTE,
 };
 use convoy_core::chat::{ChatEvent, Usage};
 use convoy_core::helpers::{Exit, HelperStatus, Settled, Tracker};
@@ -47,6 +47,16 @@ pub struct Automations {
     terminal: Mutex<HashMap<String, f64>>,
     /// Automations being started right now, so one never starts twice.
     starting: Mutex<HashSet<String>>,
+    /// Failed runs waiting to be tried again, by automation.
+    retries: Mutex<HashMap<String, Retry>>,
+}
+
+/// A failed run's next try: when, for which scheduled time, which attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Retry {
+    at: Instant,
+    slot: Option<Instant>,
+    attempt: u32,
 }
 
 impl Automations {
@@ -77,6 +87,27 @@ impl Automations {
                     && self.status(session, true) == HelperStatus::Running
             });
         starting || going
+    }
+
+    /// When a failed run of this automation is tried again, if it is.
+    fn retry_at(&self, id: &str) -> Option<Instant> {
+        self.retries.lock().ok()?.get(id).map(|retry| retry.at)
+    }
+
+    /// The retries due at `now`, taken off the list.
+    fn due_retries(&self, now: Instant) -> Vec<(String, Retry)> {
+        let Ok(mut retries) = self.retries.lock() else {
+            return Vec::new();
+        };
+        let due: Vec<(String, Retry)> = retries
+            .iter()
+            .filter(|(_, retry)| retry.at <= now)
+            .map(|(id, retry)| (id.clone(), *retry))
+            .collect();
+        for (id, _) in &due {
+            retries.remove(id);
+        }
+        due
     }
 }
 
@@ -174,7 +205,7 @@ pub fn process_ended<R: Runtime>(app: &AppHandle<R>, id: &str, how: Ended) {
 fn settle<R: Runtime>(app: &AppHandle<R>, settled: &Settled, error: Option<String>) -> bool {
     let (status, note) = match settled.status {
         HelperStatus::Done => (RunStatus::Done, String::new()),
-        HelperStatus::Stopped => (RunStatus::Failed, "Stopped before it finished.".to_string()),
+        HelperStatus::Stopped => (RunStatus::Failed, STOPPED_NOTE.to_string()),
         _ => (
             RunStatus::Failed,
             error.unwrap_or_else(|| "The agent failed.".to_string()),
@@ -207,6 +238,20 @@ fn finish_run<R: Runtime>(
         core.record(kind, session, &format!("{word}: {}", automation.title))
             .map(|_| ())
     });
+    // A failure the automation retries is tried again in a minute.
+    let retry = automation.retry_after(session).inspect(|&attempt| {
+        let slot = automation
+            .history
+            .iter()
+            .find(|run| run.session_id.as_deref() == Some(session))
+            .and_then(|run| run.slot);
+        let at = now() + RETRY_AFTER as Instant;
+        if let Some(automations) = app.try_state::<Automations>() {
+            if let Ok(mut retries) = automations.retries.lock() {
+                retries.insert(automation.id.clone(), Retry { at, slot, attempt });
+            }
+        }
+    });
     let _ = app.emit(
         "automation:finished",
         json!({
@@ -216,6 +261,8 @@ fn finish_run<R: Runtime>(
             "session_id": session,
             "status": status,
             "note": note,
+            "retry": retry,
+            "retries": automation.retries,
         }),
     );
     let _ = app.emit("automation:changed", automation.id.clone());
@@ -280,6 +327,24 @@ pub fn start_run<R: Runtime>(
     now: Instant,
     zone: &dyn Zone,
 ) -> Result<String, String> {
+    // A new run makes a waiting retry moot.
+    if let Some(automations) = app.try_state::<Automations>() {
+        if let Ok(mut retries) = automations.retries.lock() {
+            retries.remove(id);
+        }
+    }
+    start_attempt(app, id, slot, 0, now, zone)
+}
+
+/// Starts one run as the given retry of a failed one; 0 is a first try.
+fn start_attempt<R: Runtime>(
+    app: &AppHandle<R>,
+    id: &str,
+    slot: Option<Instant>,
+    attempt: u32,
+    now: Instant,
+    zone: &dyn Zone,
+) -> Result<String, String> {
     let (Some(workspace), Some(automations), Some(terminals), Some(chats)) = (
         app.try_state::<Workspace>(),
         app.try_state::<Automations>(),
@@ -309,6 +374,7 @@ pub fn start_run<R: Runtime>(
         &chats,
         &automation,
         slot,
+        attempt,
         now,
         zone,
     );
@@ -328,6 +394,7 @@ fn launch<R: Runtime>(
     chats: &Arc<Chats>,
     automation: &Automation,
     slot: Option<Instant>,
+    attempt: u32,
     now: Instant,
     zone: &dyn Zone,
 ) -> Result<String, String> {
@@ -407,7 +474,7 @@ fn launch<R: Runtime>(
         }
     }
     with_store(&storage, |store| {
-        store.record_start(&automation.id, &session, slot, now)
+        store.record_attempt(&automation.id, &session, slot, attempt, now)
     })?;
     let _ = workspace.act(|core| {
         core.record(
@@ -521,6 +588,12 @@ pub fn tick<R: Runtime>(app: &AppHandle<R>, now: Instant, zone: &dyn Zone) {
     for (id, slot, _missed) in &plan.start {
         let _ = start_run(app, id, Some(*slot), now, zone);
     }
+    // A retry that cannot start (its automation is gone, or running again)
+    // is let go.
+    for (id, retry) in automations.due_retries(now) {
+        let _ = start_attempt(app, &id, retry.slot, retry.attempt, now, zone);
+        changed = true;
+    }
     if changed {
         let _ = app.emit("automation:changed", "");
     }
@@ -540,6 +613,8 @@ pub struct AutomationView {
     pub last_run: Option<Run>,
     /// Its last run is still going.
     pub running: bool,
+    /// When its failed last run is tried again, if it is.
+    pub retry_at: Option<Instant>,
 }
 
 /// A project's automations, or every project's.
@@ -570,6 +645,7 @@ pub fn automations_list(
             next_run: automation.next_run(now, &LocalZone),
             last_run: automation.last_run().cloned(),
             running: automations.busy(&automation, &terminals, &chats),
+            retry_at: automations.retry_at(&automation.id),
             automation,
         })
         .collect())
@@ -738,6 +814,7 @@ mod tests {
                 with_store(&world.storage, |store| {
                     store.save(
                         AutomationInput {
+                            retries: 0,
                             skills: None,
                             id: None,
                             project_id: world.project.clone(),
@@ -848,6 +925,56 @@ mod tests {
         // The same nine o'clock again: nothing.
         tick(handle, NINE + 40, &zone());
         assert_eq!(get(&world, &id).history.len(), 1);
+    }
+
+    /// A run that fails is tried again a minute later, as its next attempt,
+    /// as often as the automation asks; then it stays failed.
+    #[test]
+    fn a_failed_run_is_retried_a_minute_later_as_often_as_asked() {
+        let world = world();
+        *world.app.state::<FakeAgent>().0.lock().unwrap() = (
+            "/bin/sh".into(),
+            vec!["-c".into(), "read -r first; read -r turn; exit 3".into()],
+        );
+        let id = create(&world, "Flaky job", NINE - HOUR);
+        // Off, so the schedule starts nothing of its own here.
+        with_store(&world.storage, |store| {
+            store.update(|file| {
+                let item = file
+                    .automations
+                    .iter_mut()
+                    .find(|item| item.id == id)
+                    .unwrap();
+                item.retries = 1;
+                item.enabled = false;
+                Ok(())
+            })
+        })
+        .unwrap();
+        let handle = world.app.handle();
+        let automations = world.app.state::<Automations>();
+        start_run(handle, &id, None, now(), &zone()).unwrap();
+        until("the run to fail", || {
+            get(&world, &id).last_run().unwrap().status == RunStatus::Failed
+        });
+        until("a retry to wait", || automations.retry_at(&id).is_some());
+        let at = automations.retry_at(&id).unwrap();
+        assert!(at >= now() + RETRY_AFTER as Instant - 2);
+
+        tick(handle, at - 1, &zone());
+        assert_eq!(get(&world, &id).history.len(), 1, "not before its time");
+        tick(handle, at, &zone());
+        let item = get(&world, &id);
+        assert_eq!(item.history.len(), 2);
+        assert_eq!(item.history[0].attempt, 1);
+        assert!(!item.history[0].manual, "a retry is not Run now");
+        until("the retry to fail", || {
+            get(&world, &id).last_run().unwrap().status == RunStatus::Failed
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(automations.retry_at(&id), None, "out of retries");
+        tick(handle, at + 2 * RETRY_AFTER as Instant, &zone());
+        assert_eq!(get(&world, &id).history.len(), 2);
     }
 
     /// A run still going when its next time comes is skipped, not doubled;
@@ -1004,6 +1131,7 @@ mod tests {
                 with_store(&storage, |store| {
                     store.save(
                         AutomationInput {
+                            retries: 0,
                             skills: None,
                             id: None,
                             project_id: project.clone(),

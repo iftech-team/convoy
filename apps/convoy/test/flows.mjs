@@ -2457,6 +2457,8 @@ try {
   await editor.locator(".auto-preview li").nth(2).waitFor();
   await editor.locator('[data-toggle="auto-worktree"]').click();
   assert.equal(await editor.locator('[data-toggle="auto-catchup"]').getAttribute("aria-pressed"), "true", "catch-up is on by default");
+  assert.equal(await editor.locator("#auto-retries").inputValue(), "0", "no retries unless asked");
+  await editor.locator("#auto-retries").selectOption("2");
   if (shots) {
     // Tall enough to show the whole sheet.
     await page.setViewportSize({ width: 1280, height: 1080 });
@@ -2477,7 +2479,7 @@ try {
       id: null, project_id: "project", title: "Morning triage", prompt: "Triage the new issues and summarise them.",
       agent: "claude", model: undefined, effort: undefined, profile_id: null, view: "terminal", worktree: true,
       schedule: { kind: "weekdays", at: "07:30", days: ["mon", "tue", "wed", "thu", "fri", "sat"] },
-      enabled: true, catch_up: true, skills: [],
+      enabled: true, catch_up: true, retries: 2, skills: [],
     },
   );
   const autoRow = page.locator('.auto-row[data-automation="auto1"]');
@@ -2541,6 +2543,16 @@ try {
   await editEditor.waitFor({ state: "detached" });
   const edited = await page.evaluate(() => window.checkCalls.filter((c) => c.cmd === "automation_save").at(-1).args.input);
   assert.deepEqual([edited.id, edited.agent, edited.schedule], ["auto1", "codex", { kind: "every", hours: 6, from: "09:00" }]);
+  // A failed run waiting for its retry says when; the toast says so too.
+  await page.evaluate(() => {
+    Object.assign(window.automations.find((item) => item.id === "auto1"), {
+      retries: 2, retry_at: Math.floor(Date.now() / 1000) + 60,
+      last_run: { at: Math.floor(Date.now() / 1000), status: "failed", note: "The agent exited with code 3.", session_id: null },
+    });
+    window.emitTauri("automation:finished", { id: "auto1", title: "Morning triage", project_id: "project", session_id: "x", status: "failed", note: "The agent exited with code 3.", retry: 1, retries: 2 });
+  });
+  await page.locator(".toast", { hasText: "Trying again in a minute (1 of 2)" }).waitFor();
+  await page.locator('.auto-row[data-automation="auto1"] .auto-last__chip', { hasText: "Failed · retrying in 1 min" }).waitFor();
   // The palette has both.
   await page.keyboard.press(`${primary}+k`);
   await page.locator("#palette-input").fill("New automation");

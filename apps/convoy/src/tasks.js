@@ -479,7 +479,7 @@ export function installTasks({ state, escape, icons, call, callDone, toast, rend
           <div class="modal__title">${escape(title)}</div>
           ${hint ? `<div class="modal__hint">${hint}</div>` : ""}
         </div>
-        <div class="modal__body">${body}</div>
+        <div class="modal__body" data-scroll="modal">${body}</div>
         <div class="modal__foot">${foot}</div>
       </div>
     </div>`;

@@ -267,6 +267,7 @@ mod tests {
                 crate::automations::with_store(&storage, |store| {
                     store.save(
                         AutomationInput {
+                            retries: 0,
                             skills: Some(vec![own.clone()]),
                             id: None,
                             project_id: project.clone(),

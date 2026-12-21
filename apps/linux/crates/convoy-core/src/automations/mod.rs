@@ -73,7 +73,23 @@ pub struct Run {
     /// Started with Run now.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub manual: bool,
+    /// Which retry of a failed run this is: none for a first try.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub attempt: u32,
 }
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
+}
+
+/// Times a failed run may be retried by itself, at most.
+pub const MAX_RETRIES: u32 = 3;
+/// How long a failed run waits before its retry, in seconds: long enough
+/// for a passing problem (the network, a rate limit) to pass.
+pub const RETRY_AFTER: u64 = 60;
+/// What a run stopped by a person, or by Convoy putting it to sleep, says.
+/// Such a run is never retried.
+pub const STOPPED_NOTE: &str = "Stopped before it finished.";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Automation {
@@ -118,11 +134,25 @@ pub struct Automation {
     /// Skills each run's session starts with, by id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skills: Option<Vec<String>>,
+    /// A run that fails is tried again this many times, at most.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub retries: u32,
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
 }
 
 impl Automation {
+    /// The attempt to start after the run in `session_id` failed, when it is
+    /// retried: never after a stop, nor past [`Automation::retries`].
+    pub fn retry_after(&self, session_id: &str) -> Option<u32> {
+        let run = self
+            .history
+            .iter()
+            .find(|run| run.session_id.as_deref() == Some(session_id))?;
+        let failed = run.status == RunStatus::Failed && run.note != STOPPED_NOTE;
+        (failed && run.attempt < self.retries).then_some(run.attempt + 1)
+    }
+
     pub fn last_run(&self) -> Option<&Run> {
         self.history.first()
     }
@@ -188,6 +218,9 @@ pub struct AutomationInput {
     /// they are; a new one then has none.
     #[serde(default)]
     pub skills: Option<Vec<String>>,
+    /// Times a failed run is tried again by itself, 0 to [`MAX_RETRIES`].
+    #[serde(default)]
+    pub retries: u32,
 }
 
 /// Checks what the editor sent against the workspace it will run in.
@@ -206,8 +239,9 @@ pub fn validate(input: &AutomationInput, workspace: &Workspace) -> Result<(Agent
         "The prompt is too long (32,000 characters at most)."
     );
     workspace.project(&input.project_id)?;
-    let (agent, acp_agent, _) = crate::provider::api::resolve_key(&workspace.state().profiles, &input.agent)
-        .map_err(|_| ConvoyError::message("Unknown agent. Use claude, codex or acp:<id>."))?;
+    let (agent, acp_agent, _) =
+        crate::provider::api::resolve_key(&workspace.state().profiles, &input.agent)
+            .map_err(|_| ConvoyError::message("Unknown agent. Use claude, codex or acp:<id>."))?;
     if agent == Agent::Acp {
         crate::provider::acp_agents::find(workspace.settings(), acp_agent.as_deref())?;
         ensure!(
@@ -234,6 +268,10 @@ pub fn validate(input: &AutomationInput, workspace: &Workspace) -> Result<(Agent
     ensure!(
         VIEWS.contains(&input.view.as_str()),
         "Pick Chat or Terminal."
+    );
+    ensure!(
+        input.retries <= MAX_RETRIES,
+        "A failed run is retried three times at most."
     );
     if let Some(problem) = input.schedule.problem() {
         bail!("{problem}");
@@ -479,13 +517,21 @@ impl Store {
         let (agent, acp_agent) = validate(&input, workspace)?;
         // A terminal run ends on its agent's hook, which only Claude and
         // Codex have: an ACP agent always runs as a chat.
-        let view = if agent == Agent::Acp { "chat".to_string() } else { input.view.clone() };
+        let view = if agent == Agent::Acp {
+            "chat".to_string()
+        } else {
+            input.view.clone()
+        };
         // A provider named as the agent (DeepSeek) brings its account.
-        let profile_id = input.profile_id.clone().filter(|id| !id.is_empty()).or_else(|| {
-            crate::provider::api::resolve_key(&workspace.state().profiles, &input.agent)
-                .ok()
-                .and_then(|(_, _, profile)| profile)
-        });
+        let profile_id = input
+            .profile_id
+            .clone()
+            .filter(|id| !id.is_empty())
+            .or_else(|| {
+                crate::provider::api::resolve_key(&workspace.state().profiles, &input.agent)
+                    .ok()
+                    .and_then(|(_, _, profile)| profile)
+            });
         match input.id.clone() {
             Some(id) => self.with(&id, |automation| {
                 ensure!(
@@ -506,6 +552,7 @@ impl Store {
                 automation.schedule = input.schedule.clone();
                 automation.enabled = input.enabled;
                 automation.catch_up = input.catch_up;
+                automation.retries = input.retries;
                 if let Some(skills) = input.skills.clone() {
                     automation.skills = crate::planning::attached(skills);
                 }
@@ -537,6 +584,7 @@ impl Store {
                     last_slot: None,
                     history: Vec::new(),
                     skills: crate::planning::attached(input.skills.clone().unwrap_or_default()),
+                    retries: input.retries,
                     unknown: Map::new(),
                 };
                 self.update(move |file| {
@@ -650,6 +698,20 @@ impl Store {
         slot: Option<Instant>,
         now: Instant,
     ) -> Result<()> {
+        self.record_attempt(id, session_id, slot, 0, now)
+    }
+
+    /// A run started, as the given retry of one that failed (0 for a first
+    /// try). A retry is for the time its first try was for, and is not Run
+    /// now even when that was.
+    pub fn record_attempt(
+        &mut self,
+        id: &str,
+        session_id: &str,
+        slot: Option<Instant>,
+        attempt: u32,
+        now: Instant,
+    ) -> Result<()> {
         let session_id = session_id.to_string();
         self.with(id, move |automation| {
             if let Some(slot) = slot {
@@ -661,7 +723,8 @@ impl Store {
                 session_id: Some(session_id),
                 status: RunStatus::Started,
                 note: String::new(),
-                manual: slot.is_none(),
+                manual: slot.is_none() && attempt == 0,
+                attempt,
             });
             Ok(())
         })
@@ -691,6 +754,7 @@ impl Store {
                 status,
                 note,
                 manual: slot.is_none(),
+                attempt: 0,
             });
             Ok(())
         })

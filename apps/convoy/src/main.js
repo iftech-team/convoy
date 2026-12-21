@@ -5300,7 +5300,9 @@ async function notifyAutomation(run) {
   const finished = run?.status === "done";
   const title = finished
     ? t("Automation finished: {title}", { title: run.title })
-    : t("Automation failed: {title}", { title: run.title });
+    : run?.retry
+      ? t("Automation failed: {title}. Trying again in a minute ({attempt} of {max}).", { title: run.title, attempt: run.retry, max: run.retries })
+      : t("Automation failed: {title}", { title: run.title });
   const prefs = state.settings;
   const project = state.projects.find((item) => item.id === run.project_id)?.title ?? "";
   const body = [project, run.note ? t(run.note) : ""].filter(Boolean).join(" · ");

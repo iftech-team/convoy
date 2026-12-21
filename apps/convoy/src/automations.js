@@ -73,6 +73,7 @@ export function installAutomations({ render, openModal, closeDialog, selectProje
       view: item?.view ?? "terminal",
       worktree: item?.worktree ?? false,
       catch_up: item?.catch_up ?? true,
+      retries: item?.retries ?? 0,
       enabled: item?.enabled ?? true,
       schedule_kind: schedule.kind,
       at: schedule.at ?? "09:00",
@@ -107,6 +108,7 @@ export function installAutomations({ render, openModal, closeDialog, selectProje
       schedule: draftSchedule(dialog),
       enabled: dialog.enabled !== false,
       catch_up: !!dialog.catch_up,
+      retries: Number(dialog.retries) || 0,
       skills: dialog.skills ?? [],
     };
     dialog.busy = true;
@@ -266,6 +268,10 @@ export function installAutomations({ render, openModal, closeDialog, selectProje
     }
     if (field.id === "auto-effort") {
       dialog.effort = field.value;
+      return true;
+    }
+    if (field.id === "auto-retries") {
+      dialog.retries = Number(field.value);
       return true;
     }
     if (field.id in FIELDS) {

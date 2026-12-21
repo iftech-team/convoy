@@ -381,6 +381,7 @@ fn removing_skills_detaches_them_everywhere() {
     let automation = automations
         .save(
             AutomationInput {
+                retries: 0,
                 skills: Some(vec![drop.clone()]),
                 id: None,
                 project_id: project.clone(),

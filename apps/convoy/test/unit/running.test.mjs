@@ -36,6 +36,8 @@ test("otherwise an automation, a manager, or you", () => {
   assert.deepEqual(runReason({ id: "s-now" }, { automations }), ["Automation “{name}”, run by you", { name: "Triage" }]);
   assert.deepEqual(runReason({ id: "h", parent_id: "m" }, { sessions }), ["Helper of “{name}”", { name: "Manager" }]);
   assert.deepEqual(runReason({ id: "x" }), ["Started by you", {}]);
+  const retrying = [{ title: "Nightly", retries: 2, last_run: { session_id: "s-retry", attempt: 1 } }];
+  assert.deepEqual(runReason({ id: "s-retry" }, { automations: retrying }), ["Automation “{name}”, retrying by itself, {attempt} of {max}", { name: "Nightly", attempt: 1, max: 2 }]);
 });
 
 test("how long it has run, from its newest start", () => {

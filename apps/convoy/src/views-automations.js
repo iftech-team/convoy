@@ -3,7 +3,7 @@
 // does and how a run went are the backend's rules (convoy-core); this draws
 // them.
 
-import { button, choice, escape, field, modal, setting, textArea, textInput, toggle } from "./ui.js";
+import { button, choice, escape, field, modal, plural, setting, textArea, textInput, toggle } from "./ui.js";
 import { agentIcon, icons } from "./icons.js";
 import { language, t } from "./i18n.js";
 import { state } from "./state.js";
@@ -76,10 +76,17 @@ export const exact = (seconds) =>
 function lastResult(item) {
   const run = item.last_run;
   if (!run) return `<span class="auto-last auto-last--none">${escape(t("Never run"))}</span>`;
-  const [label, tone] = STATUS[run.status] ?? [run.status, "idle"];
+  let [label, tone] = STATUS[run.status] ?? [run.status, "idle"];
+  // A retry says which one it is; a failure waiting for one says when.
+  let vars = {};
+  if (run.status === "started" && run.attempt) [label, vars] = ["Retrying · {attempt} of {max}", { attempt: run.attempt, max: item.retries || run.attempt }];
+  if (run.status === "failed" && item.retry_at) {
+    label = "Failed · retrying {when}";
+    vars = { when: relative(item.retry_at) };
+  }
   const when = new Date(run.at * 1000).toLocaleString(language(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const tip = [when, run.note ? t(run.note) : "", run.manual ? t("Run now") : ""].filter(Boolean).join(" · ");
-  const chip = `<span class="state state--${tone} auto-last__chip" title="${escape(tip)}"><span class="state__dot"></span>${escape(t(label))}</span>`;
+  const chip = `<span class="state state--${tone} auto-last__chip" title="${escape(tip)}"><span class="state__dot"></span>${escape(t(label, vars))}</span>`;
   const known = run.session_id && state.allSessions.some((session) => session.id === run.session_id);
   const link = known
     ? `<button class="auto-last__open" data-open="${escape(run.session_id)}" title="${escape(t("Open its session"))}">${escape(when)}</button>`
@@ -229,6 +236,11 @@ export function automationEditor(dialog) {
       <div class="sheet-box">
         ${setting(t("Run in a fresh worktree"), t("Each run gets its own checkout and branch (automation/…), so it never touches your working copy. Shared files are copied; the setup command is not run."), toggle("auto-worktree", dialog.worktree, t("Run in a fresh worktree")))}
         ${setting(t("Run missed times when Convoy opens"), t("If Convoy was quit or the computer asleep at the time, run once when it is back — never more than once."), toggle("auto-catchup", dialog.catch_up, t("Run missed times when Convoy opens")))}
+        ${setting(
+          t("Retry a failed run"),
+          t("A run that fails is tried again a minute later, this many times. A run you stop is never retried."),
+          `<select id="auto-retries" class="field__select" aria-label="${escape(t("Retry a failed run"))}">${[0, 1, 2, 3].map((count) => `<option value="${count}"${Number(dialog.retries ?? 0) === count ? " selected" : ""}>${escape(count === 0 ? t("Never") : plural(count, "time"))}</option>`).join("")}</select>`,
+        )}
       </div>`,
     note: escape(t("Runs use the agent's approval settings: without Yolo in Settings → Agents, a run waits for you when it asks.")),
     foot: `

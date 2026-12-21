@@ -240,6 +240,7 @@ fn automation(schedule: Schedule, created: Instant) -> Automation {
         last_slot: None,
         history: Vec::new(),
         skills: None,
+        retries: 0,
         unknown: Default::default(),
     }
 }
@@ -409,6 +410,7 @@ fn input(project: &str) -> AutomationInput {
         },
         enabled: true,
         catch_up: true,
+        retries: 0,
     }
 }
 
@@ -678,7 +680,10 @@ fn an_acp_automation_names_its_agent_and_always_runs_as_a_chat() {
     let item = store.get(&id).unwrap().clone();
     assert_eq!(item.agent, Agent::Acp);
     assert_eq!(item.acp_agent.as_deref(), Some("opencode"));
-    assert_eq!(item.view, "chat", "a terminal run ends on a hook ACP agents lack");
+    assert_eq!(
+        item.view, "chat",
+        "a terminal run ends on a hook ACP agents lack"
+    );
 
     let mut unknown = acp.clone();
     unknown.agent = "acp:nobody".into();
@@ -689,4 +694,69 @@ fn an_acp_automation_names_its_agent_and_always_runs_as_a_chat() {
     let mut account = acp;
     account.profile_id = Some("p1".into());
     assert!(store.save(account, &world.workspace, 1_000).is_err());
+}
+
+#[test]
+fn a_failed_run_is_retried_as_often_as_asked_and_a_stop_never() {
+    let world = world();
+    let mut store = Store::load(&world.store_file).unwrap();
+    let mut asked = input(&world.project);
+    asked.retries = 4;
+    assert!(
+        store.save(asked.clone(), &world.workspace, 1).is_err(),
+        "three at most"
+    );
+    asked.retries = 2;
+    let id = store.save(asked, &world.workspace, 1).unwrap();
+
+    store.record_start(&id, "s1", Some(900), 1_000).unwrap();
+    store
+        .finish("s1", RunStatus::Failed, "Agent exited with code 1.")
+        .unwrap();
+    assert_eq!(store.get(&id).unwrap().retry_after("s1"), Some(1));
+
+    store
+        .record_attempt(&id, "s2", Some(900), 1, 1_060)
+        .unwrap();
+    let retry = store.get(&id).unwrap().last_run().unwrap().clone();
+    assert_eq!(
+        (retry.attempt, retry.slot, retry.manual),
+        (1, Some(900), false)
+    );
+    store
+        .finish("s2", RunStatus::Failed, "Agent exited with code 1.")
+        .unwrap();
+    assert_eq!(store.get(&id).unwrap().retry_after("s2"), Some(2));
+
+    store
+        .record_attempt(&id, "s3", Some(900), 2, 1_120)
+        .unwrap();
+    store
+        .finish("s3", RunStatus::Failed, "Agent exited with code 1.")
+        .unwrap();
+    assert_eq!(
+        store.get(&id).unwrap().retry_after("s3"),
+        None,
+        "out of retries"
+    );
+
+    store.record_start(&id, "s4", None, 2_000).unwrap();
+    store.finish("s4", RunStatus::Failed, STOPPED_NOTE).unwrap();
+    assert_eq!(
+        store.get(&id).unwrap().retry_after("s4"),
+        None,
+        "a stop is not retried"
+    );
+
+    store.record_start(&id, "s5", None, 3_000).unwrap();
+    store.finish("s5", RunStatus::Done, "").unwrap();
+    assert_eq!(
+        store.get(&id).unwrap().retry_after("s5"),
+        None,
+        "a run that went well"
+    );
+    assert!(
+        store.get(&id).unwrap().last_run().unwrap().manual,
+        "Run now stays Run now"
+    );
 }

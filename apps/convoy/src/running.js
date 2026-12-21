@@ -45,6 +45,9 @@ export function runReason(session, { tasks = [], automations = [], sessions = []
   }
   const automation = automations.find((item) => item.last_run?.session_id === session.id);
   if (automation) {
+    if (automation.last_run.attempt) {
+      return ["Automation “{name}”, retrying by itself, {attempt} of {max}", { name: quote(automation.title), attempt: automation.last_run.attempt, max: automation.retries || automation.last_run.attempt }];
+    }
     return automation.last_run.manual
       ? ["Automation “{name}”, run by you", { name: quote(automation.title) }]
       : ["Automation “{name}”, on its schedule", { name: quote(automation.title) }];
