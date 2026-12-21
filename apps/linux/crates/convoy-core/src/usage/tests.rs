@@ -755,14 +755,105 @@ fn an_acp_agents_ledger_is_read_and_reported_under_its_name() {
     // A rescan with nothing new adds nothing.
     scan::scan(&mut cache, &sources, &mut |_| {});
     let mut q = query(7, "2026-03-12T12:00:00Z");
-    let all = report(&cache, &[], Path::new("/home/u"), &prices::defaults(), &RuleZone::default(), &q);
+    let all = report(
+        &cache,
+        &[],
+        Path::new("/home/u"),
+        &prices::defaults(),
+        &RuleZone::default(),
+        &q,
+    );
     assert_eq!(all.total, (100 + 200) + 2 * 10 + 2 * 50);
     assert_eq!(all.days.iter().map(|d| d.acp).sum::<u64>(), all.total);
     assert_eq!(all.models[0].acp_agent.as_deref(), Some("antigravity"));
     assert_eq!(all.models[0].tokens.requests, 2);
     q.agent = Some(Agent::Acp);
     q.acp_agent = Some("opencode".into());
-    let other = report(&cache, &[], Path::new("/home/u"), &prices::defaults(), &RuleZone::default(), &q);
+    let other = report(
+        &cache,
+        &[],
+        Path::new("/home/u"),
+        &prices::defaults(),
+        &RuleZone::default(),
+        &q,
+    );
     assert_eq!(other.total, 0);
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn each_conversation_counts_its_own_files_and_subagents() {
+    let id = "3926fda8-e9ef-4264-b8fd-3410fdf52352";
+    let codex = "01a1c9be-0d97-7683-826f-7e0a0022b4a1";
+    assert_eq!(
+        conversation_of(&format!("/h/projects/-w/{id}.jsonl")).as_deref(),
+        Some(id)
+    );
+    assert_eq!(
+        conversation_of(&format!("/h/projects/-w/{id}/subagents/agent-a1b2.jsonl")).as_deref(),
+        Some(id)
+    );
+    assert_eq!(
+        conversation_of(&format!(
+            "/c/sessions/2026/11/11/rollout-2026-11-11T13-33-58-{codex}.jsonl"
+        ))
+        .as_deref(),
+        Some(codex)
+    );
+    assert_eq!(conversation_of("/h/acp-usage/antigravity.jsonl"), None);
+
+    let tokens = |input| {
+        Tokens {
+            input,
+            output: 0,
+            cache_read: 0,
+            cache_write: 0,
+            cache_write_1h: 0,
+            reasoning: 0,
+            requests: 1,
+        }
+        .to_array()
+    };
+    let mut cache = Cache::default();
+    for (path, model, input) in [
+        (
+            format!("/h/projects/-w/{id}.jsonl"),
+            "claude-sonnet-5-5",
+            1_000_000,
+        ),
+        (
+            format!("/h/projects/-w/{id}/subagents/agent-1.jsonl"),
+            "claude-sonnet-5-5",
+            500_000,
+        ),
+        (format!("/c/rollout-x-{codex}.jsonl"), "gpt-unknown", 10),
+    ] {
+        cache.files.insert(
+            path,
+            scan::FileState {
+                agent: Some(if model.starts_with("gpt") {
+                    Agent::Codex
+                } else {
+                    Agent::Claude
+                }),
+                models: vec![model.into()],
+                cwds: vec!["/w".into()],
+                buckets: vec![(0, 0, 0, tokens(input))],
+                ..Default::default()
+            },
+        );
+    }
+    let prices = vec![Price {
+        model: "claude-sonnet-5-5".into(),
+        input: Some(2.0),
+        output: Some(10.0),
+        cache_read: None,
+        cache_write: None,
+        cache_write_1h: None,
+    }];
+    let spent = by_conversation(&cache, &prices);
+    assert_eq!(spent[id].total, 1_500_000);
+    assert!((spent[id].cost - 3.0).abs() < 1e-9);
+    assert!(!spent[id].partial);
+    assert!(spent[codex].partial, "a model with no price is marked");
 }

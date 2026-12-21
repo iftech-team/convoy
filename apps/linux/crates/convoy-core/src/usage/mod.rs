@@ -195,7 +195,10 @@ pub fn report(
     let mut by_day: BTreeMap<i64, (u64, u64, u64, f64)> = BTreeMap::new();
     let mut heat: BTreeMap<i64, u64> = BTreeMap::new();
     let mut by_model: BTreeMap<(&'static str, Option<String>, String), Tokens> = BTreeMap::new();
-    let mut by_project: BTreeMap<Option<String>, (Tokens, f64, bool, u64, u64, u64)> = BTreeMap::new();
+    // Tokens, cost, whether a price was missing, and the Claude, Codex and
+    // ACP shares of the total.
+    type ProjectSum = (Tokens, f64, bool, u64, u64, u64);
+    let mut by_project: BTreeMap<Option<String>, ProjectSum> = BTreeMap::new();
     let mut price_of: HashMap<String, Option<&Price>> = HashMap::new();
 
     for (path, state) in &cache.files {
@@ -339,7 +342,10 @@ pub fn report(
         .map(|row| row.model.clone())
         .collect();
     Report {
-        active_days: days.iter().filter(|day| day.claude + day.codex + day.acp > 0).count(),
+        active_days: days
+            .iter()
+            .filter(|day| day.claude + day.codex + day.acp > 0)
+            .count(),
         cost: models.iter().filter_map(|row| row.cost).sum(),
         top_model: models.first().map(|row| row.model.clone()),
         total: tokens.total(),
@@ -351,4 +357,57 @@ pub fn report(
         projects,
         heatmap,
     }
+}
+
+/// What one conversation spent, whenever it happened.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Spent {
+    pub tokens: Tokens,
+    pub total: u64,
+    /// Estimated dollars for its priced models.
+    pub cost: f64,
+    /// Some of its tokens are of a model with no price.
+    pub partial: bool,
+}
+
+/// The conversation a transcript belongs to: the last UUID in its path,
+/// which is Claude's `<id>.jsonl` or the `<id>/` folder of its subagents,
+/// or the end of Codex's `rollout-<time>-<id>.jsonl`.
+pub fn conversation_of(path: &str) -> Option<String> {
+    (0..path.len().saturating_sub(35))
+        .rev()
+        // A folder name may hold any character; a UUID is ASCII.
+        .filter_map(|at| path.get(at..at + 36))
+        .find(|candidate| crate::patterns::is_uuid(candidate))
+        .map(str::to_lowercase)
+}
+
+/// What each conversation spent, by its id in lowercase: every transcript of
+/// Claude and Codex in the cache, subagents counted with their parent.
+pub fn by_conversation(cache: &Cache, prices: &[Price]) -> HashMap<String, Spent> {
+    let mut spent: HashMap<String, Spent> = HashMap::new();
+    for (path, state) in &cache.files {
+        if !matches!(state.agent, Some(Agent::Claude | Agent::Codex)) {
+            continue;
+        }
+        let Some(id) = conversation_of(path) else {
+            continue;
+        };
+        let entry = spent.entry(id).or_default();
+        for (_, model, _, counts) in &state.buckets {
+            let model = state
+                .models
+                .get(*model as usize)
+                .map(String::as_str)
+                .unwrap_or("");
+            let tokens = Tokens::from_array(*counts);
+            match prices::cost(prices::find(prices, model), &tokens) {
+                Some(cost) => entry.cost += cost,
+                None => entry.partial |= tokens.total() > 0,
+            }
+            entry.tokens.add(&tokens);
+        }
+        entry.total = entry.tokens.total();
+    }
+    spent
 }

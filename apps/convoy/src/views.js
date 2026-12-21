@@ -1,6 +1,7 @@
 // Every screen. Markup built from state; nothing here calls the backend.
 
 import { conversationKey, historySection, lastActive, newestFirst, pickBox, shownConversations, when } from "./views-history.js";
+import { compact, money, whole } from "./views-usage.js";
 import { agentIcon, appMark, icons, projectIcon, projectTint } from "./icons.js";
 import {
   button,
@@ -454,6 +455,26 @@ export const pickableKeys = () => [
   ...shownConversations().map(conversationKey),
 ];
 
+/// What a session's conversation has spent, short: its estimated cost, or
+/// its tokens when no model of it has a price. Nothing before it has any.
+export function spendLabel(id) {
+  const spent = state.sessionSpend?.[id];
+  if (!spent?.total) return "";
+  return spent.cost > 0 ? `${spent.partial ? "≥ " : ""}${money(spent.cost)}` : t("{tokens} tokens", { tokens: compact(spent.total) });
+}
+
+/// The same, in full, for a tooltip.
+export function spendDetail(id) {
+  const spent = state.sessionSpend?.[id];
+  if (!spent?.total) return "";
+  const { tokens } = spent;
+  return [
+    t("{tokens} tokens in this conversation", { tokens: whole(spent.total) }),
+    t("{input} in · {output} out · {cache} cache", { input: compact(tokens.input), output: compact(tokens.output), cache: compact(tokens.cache_read + tokens.cache_write) }),
+    spent.cost > 0 ? t("About {cost} at API list prices", { cost: money(spent.cost) }) : t("No price for its model"),
+  ].join("\n");
+}
+
 function sessionRow(item, { picking = false } = {}) {
   // What a person needs at a glance: is it running, which agent, where, and
   // when it was last used. The provider ID is in the tooltip.
@@ -468,6 +489,7 @@ function sessionRow(item, { picking = false } = {}) {
     item.archived ? escape(t("archived")) : null,
     item.branch ? escape(t("on {branch}", { branch: item.branch })) : null,
     at ? escape(when(at)) : null,
+    spendLabel(item.id) ? `<span title="${escape(spendDetail(item.id))}">${escape(spendLabel(item.id))}</span>` : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -648,6 +670,7 @@ export function workbench() {
         ${view === "terminal" ? helpersButton(current.id) : ""}
         ${view === "terminal" ? skillsChip(current.id) : ""}
         ${viewToggle(view)}
+        ${spendLabel(current.id) ? `<button type="button" class="bar-spend" data-action="usage-page" title="${escape(spendDetail(current.id))}">${escape(spendLabel(current.id))}</button>` : ""}
         <span class="bar-agent">${agentName(current.agent)}</span>
         <span class="state ${tone}"><span class="state__dot"></span>${escape(label.replace(/^./, (c) => c.toUpperCase()))}</span>
         ${
@@ -794,6 +817,18 @@ function panesView() {
 }
 
 /// The thirteen entries, each offered only when it applies.
+/// Whether a session's conversation can be copied into a new one: Claude's
+/// and Codex's, once the agent has saved it.
+const forkable = (item) =>
+  (item.agent === "claude" || item.agent === "codex") && item.started && !!item.provider_id && !item.worktree_removed;
+
+const forkHint = (item) =>
+  forkable(item)
+    ? "continues in a new session"
+    : item.agent !== "claude" && item.agent !== "codex"
+      ? "Claude Code and Codex only"
+      : "start it first";
+
 export function sessionMenu() {
   const current = session();
   if (!current) return "";
@@ -814,6 +849,7 @@ export function sessionMenu() {
         ${item("Edit session…", "edit-session")}
         ${item(current.pinned ? "Unpin" : "Pin", "pin-session")}
         ${item(current.archived ? "Restore" : "Archive", "archive-session", !busy, busy ? "stop it first" : "")}
+        ${item("Fork conversation", "fork-session", forkable(current), forkHint(current))}
         ${item("Start a new session from this one", "recover-session", !busy && !current.worktree_removed)}
         <div class="menu__divider"></div>
         ${item("Start review…", "start-review")}

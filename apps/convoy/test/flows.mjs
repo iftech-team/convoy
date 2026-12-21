@@ -226,6 +226,20 @@ try {
       if (cmd === "update_install") return null;
       if (cmd === "session_output") return { review: "Found: a token refresh race", notes: "No conversation found with session ID 0199", busy: "● Pushed to main as 0fc2782.\n\nWhat changed\n- Sign-up with an emailed code\n- Password reset\n\n❯ " }[args.id] ?? "";
       if (cmd === "session_snapshot") { (window.snapshots ??= {})[args.id] = args.text; return null; }
+      // What each session spent, what was said, and a fork of a conversation.
+      if (cmd === "usage_sessions") {
+        return { builder: { tokens: { input: 40000, output: 60000, cache_read: 2200000, cache_write: 100000, cache_write_1h: 0, reasoning: 0, requests: 30 }, total: 2400000, cost: 3.4, partial: false } };
+      }
+      if (cmd === "sessions_search") {
+        return /token race/i.test(args.query)
+          ? [{ session_id: "builder", said_by: "agent", snippet: "…I found a token race in the refresh path, and…", start: 11, end: 21, messages: 2 }]
+          : [];
+      }
+      if (cmd === "session_fork") {
+        const from = sessions.find((entry) => entry.id === args.id);
+        sessions.push({ ...from, id: `${from.id}-fork`, title: `${from.title} · fork`, provider_id: "forked", running: false, started: true });
+        return `${from.id}-fork`;
+      }
       if (cmd === "session_recover") {
         sessions.push({ id: "notes-fresh", project_id: "other", title: "Release notes · recovery", agent: "codex", provider_id: "", started: false, running: false, pinned: false, review_of: null });
         return "notes-fresh";
@@ -516,6 +530,18 @@ try {
   await page.locator(".palette__row", { hasText: "Git: Push" }).waitFor();
   await page.locator("#palette-input").fill("switch");
   assert.equal(await page.locator(".palette__row").first().locator(".palette__kind").textContent(), primary === "Meta" ? "⌘E" : "Ctrl+E");
+  await page.keyboard.press("Escape");
+  // Search finds sessions by what was said in them too, below the title
+  // matches, the words marked in their context.
+  await page.keyboard.press(`${primary}+Shift+p`);
+  await page.locator("#palette-input").fill("token race");
+  const said = page.locator(".palette__row", { has: page.locator("mark") });
+  await said.waitFor();
+  assert.equal(await said.locator(".palette__title").textContent(), "Fix login");
+  assert.equal(await said.locator("mark").textContent(), "token race");
+  assert.match(await said.textContent(), /the agent said · 2 messages/);
+  await page.locator("#palette-input").fill("nothing said like this");
+  await page.locator(".palette__list .menu__empty", { hasText: "Nothing matches." }).waitFor();
   await page.keyboard.press("Escape");
   // The Search button in the tab bar opens the same palette.
   await page.locator('.tabbar__search').click();
@@ -2798,6 +2824,20 @@ try {
   assert(usageKeys.length > 50, "the usage strings were found");
   assert.deepEqual(usageKeys.filter((key) => !(key in ru)), [], "untranslated usage strings");
   for (const word of ["model", "request"]) assert(word in (await import("../src/locales/ru.js")).default.plurals, `${word} has its Russian plural`);
+
+  // A session shows what its conversation spent; a fork continues a copy of
+  // it in a new session, resumed at once.
+  await page.keyboard.press(`${primary}+k`);
+  await page.locator("#palette-input").fill("Fix login");
+  await page.locator(".palette__row", { hasText: "Fix login" }).first().click();
+  await page.locator('.workbench__bar .crumb--session', { hasText: "Fix login" }).waitFor();
+  assert.equal((await page.locator(".workbench__bar .bar-spend").textContent()).trim(), "$3.40");
+  assert.match(await page.locator(".workbench__bar .bar-spend").getAttribute("title"), /2,400,000 tokens in this conversation/);
+  await page.locator('.workbench__bar [data-action="session-menu"]').first().click();
+  await page.locator('[data-action="fork-session"]:not([disabled])').click();
+  await page.locator('.workbench__bar .crumb--session', { hasText: "Fix login · fork" }).waitFor();
+  await page.locator(".toast", { hasText: "The original is unchanged." }).waitFor();
+  await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "session_start" && c.args.id === "builder-fork"));
 
   assert.equal(await page.locator(".toast--error").count(), 0);
   assert.deepEqual(await page.evaluate(() => [...window.unkeptScrollers]), [], "scrollers that lose their place on a re-render");

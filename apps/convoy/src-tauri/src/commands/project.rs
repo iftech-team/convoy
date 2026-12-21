@@ -242,7 +242,14 @@ pub fn project_detail(
             color: project.color.clone().unwrap_or_default(),
             default_agent: project
                 .default_agent
-                .map(|agent| convoy_core::provider::api::role_key(profiles, agent, project.default_acp_agent.as_deref(), project.default_profile.as_deref()))
+                .map(|agent| {
+                    convoy_core::provider::api::role_key(
+                        profiles,
+                        agent,
+                        project.default_acp_agent.as_deref(),
+                        project.default_profile.as_deref(),
+                    )
+                })
                 .unwrap_or_default(),
             base_ref: project.base_ref.clone().unwrap_or_default(),
             branch_prefix: project.branch_prefix.clone().unwrap_or_default(),
@@ -251,11 +258,25 @@ pub fn project_detail(
             test_commands: project.test_commands.clone().unwrap_or_default(),
             qa_agent: project
                 .qa_agent
-                .map(|agent| convoy_core::provider::api::role_key(profiles, agent, project.qa_acp_agent.as_deref(), project.qa_profile.as_deref()))
+                .map(|agent| {
+                    convoy_core::provider::api::role_key(
+                        profiles,
+                        agent,
+                        project.qa_acp_agent.as_deref(),
+                        project.qa_profile.as_deref(),
+                    )
+                })
                 .unwrap_or_default(),
             review_agent: project
                 .review_agent
-                .map(|agent| convoy_core::provider::api::role_key(profiles, agent, project.review_acp_agent.as_deref(), project.review_profile.as_deref()))
+                .map(|agent| {
+                    convoy_core::provider::api::role_key(
+                        profiles,
+                        agent,
+                        project.review_acp_agent.as_deref(),
+                        project.review_profile.as_deref(),
+                    )
+                })
                 .unwrap_or_default(),
             qa_auto: project.qa_auto == Some(true),
             qa_timeout: project

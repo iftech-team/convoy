@@ -967,6 +967,37 @@ impl Workspace {
         })
     }
 
+    /// Adds a session that resumes a copy of `id`'s conversation, saved as
+    /// `provider_id`: the same folder, agent and settings, its own name.
+    /// The copy is the caller's to make first ([`crate::provider::fork`]).
+    pub fn add_fork(&mut self, id: &str, provider_id: &str) -> Result<String> {
+        let old = self.session(id)?.clone();
+        ensure!(
+            !old.worktree_removed(),
+            "Restore the worktree before forking this session."
+        );
+        let fresh_id = new_id();
+        let (made, provider_id) = (fresh_id.clone(), provider_id.to_string());
+        self.update(move |state| {
+            let mut fork = old.clone();
+            fork.id = made;
+            fork.title = format!("{} · fork", head(&old.title, 180));
+            fork.started = true;
+            fork.provider_id = provider_id;
+            fork.archived = Some(false);
+            fork.pinned = Some(false);
+            fork.owns_worktree = Some(false);
+            fork.prompt = String::new();
+            fork.resume_prompt = None;
+            fork.task_id = None;
+            fork.parent_id = None;
+            fork.review_of = None;
+            state.sessions.push(fork);
+            Ok(())
+        })?;
+        Ok(fresh_id)
+    }
+
     /// Forgets sessions. A task they were building goes back to having no
     /// session, and their activity goes with them. Their saved conversations
     /// are the caller's to remove.

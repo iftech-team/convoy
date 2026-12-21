@@ -227,3 +227,42 @@ pub fn usage_prices_reset(
     let _ = app.emit("usage:updated", ());
     Ok(saved)
 }
+
+/// What each session's conversation spent, by session id, from the cache as
+/// it stands; a scan starts when the numbers may be old, and
+/// `usage:updated` says when to ask again. ACP sessions are not in it: their
+/// tokens are counted per agent, not per conversation.
+#[tauri::command]
+pub async fn usage_sessions(
+    app: tauri::AppHandle,
+    workspace: State<'_, Workspace>,
+    usage: State<'_, Arc<Usage>>,
+) -> Result<std::collections::HashMap<String, usage::Spent>, String> {
+    let storage = workspace.storage.clone();
+    let (sessions, homes): (Vec<(String, String)>, Vec<PathBuf>) = workspace.act(|core| {
+        Ok((
+            core.state()
+                .sessions
+                .iter()
+                .filter(|session| session.agent != Agent::Acp && !session.provider_id.is_empty())
+                .map(|session| (session.id.clone(), session.provider_id.to_lowercase()))
+                .collect(),
+            homes(core, &storage),
+        ))
+    })?;
+    let usage = usage.inner().clone();
+    refresh(app, usage.clone(), storage.clone(), homes);
+    let cache = cached(&usage, &storage);
+    tauri::async_runtime::spawn_blocking(move || {
+        let table = prices::load(&storage.usage_prices()).unwrap_or_else(|_| prices::defaults());
+        let mut spent = usage::by_conversation(&cache, &table);
+        sessions
+            .into_iter()
+            .filter_map(|(session, conversation)| {
+                spent.remove(&conversation).map(|value| (session, value))
+            })
+            .collect()
+    })
+    .await
+    .map_err(|error| error.to_string())
+}

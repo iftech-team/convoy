@@ -71,6 +71,7 @@ const CHANGES_RUNNING: &[&str] = &[
     "session_stop",
     "session_hibernate",
     "session_recover",
+    "session_fork",
     "chat_start",
     "task_prepare",
 ];

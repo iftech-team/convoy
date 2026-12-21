@@ -1305,6 +1305,18 @@ const ACTIONS = {
       await loadSessions();
     }
   },
+  // A copy of the conversation in a new session, resumed at once; the
+  // original carries on as it was.
+  "fork-session": async () => {
+    const from = session();
+    state.menu = null;
+    const id = await call("session_fork", { id: from.id });
+    if (!id) return render();
+    await loadSessions();
+    openSession(id);
+    toast(t("Forked “{title}”. The original is unchanged.", { title: from.title }));
+    await startSession(id);
+  },
   "recover-session": async () => {
     const id = await call("session_recover", { id: session().id });
     state.menu = null;
@@ -1333,6 +1345,7 @@ const ACTIONS = {
   "insert-feedback": insertFeedback,
   "saved-output": openSavedOutput,
   usage: openUsage,
+  "usage-page": () => openHome("usage"),
   "git-status": async () => {
     state.menu = null;
     render();
@@ -2382,6 +2395,7 @@ app.addEventListener("input", (event) => {
     state.dialog.query = field.value;
     state.dialog.results = paletteResults(field.value, state.dialog.mode);
     state.dialog.index = 0;
+    if (state.dialog.mode === "search") searchConversations(field.value);
     return render();
   }
 });
@@ -4742,6 +4756,7 @@ function paletteEntries() {
     ["Home", "Every project at once", "home"],
     ["Agent Dashboard", "Every session by what its agent is doing", "dashboard"],
     ["Usage", "Tokens and estimated cost by day, model and project", "usage"],
+    ["Search conversations", "What you and the agents said, in every session", "searchAll"],
     ["New session", "Starts an agent session", "newSession"],
     ["Open folder…", "Add a repository or a folder of projects", "openFolder"],
     ["Resume current session", "Reconnect to the selected agent", "resume"],
@@ -4906,6 +4921,50 @@ function paletteResults(query, mode = "all") {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 40)
     .map(([item]) => item);
+}
+
+/// What each session's conversation spent, for its row and its bar.
+async function loadSpend() {
+  const spent = await attempt("usage_sessions");
+  if (!spent.ok) return;
+  state.sessionSpend = spent.value ?? {};
+  render();
+}
+
+/// Search also looks inside conversations: what you and the agents said, in
+/// every session. It waits for typing to pause, since it reads transcripts,
+/// and its matches join the list below the title matches.
+let conversationSearch = { timer: 0, seq: 0 };
+function searchConversations(query) {
+  clearTimeout(conversationSearch.timer);
+  const seq = ++conversationSearch.seq;
+  const words = query.trim();
+  state.dialog.searching = words.length >= 2;
+  if (!state.dialog.searching) return;
+  conversationSearch.timer = setTimeout(async () => {
+    const hits = (await call("sessions_search", { query: words, projectId: null })) ?? [];
+    const dialog = state.dialog;
+    if (seq !== conversationSearch.seq || dialog?.kind !== "palette" || dialog.mode !== "search") return;
+    dialog.searching = false;
+    dialog.results = [
+      ...dialog.results.filter((entry) => entry.kind !== "In conversation"),
+      ...hits.map((hit) => {
+        const item = anySession(hit.session_id);
+        const owner = state.projects.find((entry) => entry.id === item?.project_id);
+        return {
+          kind: "In conversation",
+          title: item?.title ?? t("Session"),
+          subtitle: hit.snippet,
+          mark: [hit.start, hit.end],
+          detail: [owner?.title, hit.said_by === "you" ? t("you said") : t("the agent said"), hit.messages > 1 ? t("{count} messages", { count: hit.messages }) : ""]
+            .filter(Boolean)
+            .join(" · "),
+          run: () => openAnywhere(hit.session_id),
+        };
+      }),
+    ];
+    render();
+  }, 300);
 }
 
 /// "all" is the command palette; "terminals" is the ⌘E switcher: open tabs,
@@ -5454,8 +5513,16 @@ try {
   await listen("automation:changed", () => automations.reload());
   await skills.load();
   await listen("skills:changed", () => skills.reload());
-  // Fresher usage numbers, after a scan or a change of prices.
-  await listen("usage:updated", () => state.page === "usage" && usage.load());
+  // Fresher usage numbers, after a scan or a change of prices: the Usage
+  // page, and what each session has spent.
+  await listen("usage:updated", () => {
+    loadSpend();
+    if (state.page === "usage") usage.load();
+  });
+  await loadSpend();
+  // A session at work spends as it goes; its figure is read again now and
+  // then (the backend rescans at most once a minute).
+  setInterval(() => state.running.length && loadSpend(), 120000);
   await listen("automation:finished", async ({ payload }) => {
     notifyAutomation(payload);
     await loadWorkspace();

@@ -647,8 +647,16 @@ async fn intake_one(
         // The project's default agent, or the global one, with its ACP id
         // and account.
         let (agent, acp_agent, profile_id) = match project.default_agent {
-            Some(agent) => (agent, project.default_acp_agent.clone(), project.default_profile.clone()),
-            None => (settings.default_agent, settings.default_acp_agent.clone(), settings.default_profile.clone()),
+            Some(agent) => (
+                agent,
+                project.default_acp_agent.clone(),
+                project.default_profile.clone(),
+            ),
+            None => (
+                settings.default_agent,
+                settings.default_acp_agent.clone(),
+                settings.default_profile.clone(),
+            ),
         };
         Ok((
             agent,

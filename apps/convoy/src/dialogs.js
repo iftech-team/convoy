@@ -1114,6 +1114,14 @@ const confirmAction = (dialog) =>
     foot: foot(dialog.confirmLabel, "confirm-generic", dialog.danger ? "danger-solid" : "primary"),
   });
 
+/// Text with the part from `mark[0]` to `mark[1]` (in characters) marked.
+const marked = (text, mark) => {
+  if (!mark) return escape(text);
+  const chars = [...text];
+  const [start, end] = mark;
+  return `${escape(chars.slice(0, start).join(""))}<mark>${escape(chars.slice(start, end).join(""))}</mark>${escape(chars.slice(end).join(""))}`;
+};
+
 const palette = (dialog) => `
   <div class="scrim" data-dismiss="1">
     <div class="modal modal--palette" role="dialog" aria-modal="true" aria-label="${escape(t("Commands"))}">
@@ -1125,7 +1133,7 @@ const palette = (dialog) => `
                    : dialog.mode === "quick"
                      ? t("Send a quick command to this terminal…")
                      : dialog.mode === "search"
-                       ? t("Search sessions and projects…")
+                       ? t("Search sessions, projects and what was said…")
                        : t("Jump to a session or project, or run a command…"),
                )}"
                value="${escape(dialog.query)}" spellcheck="false" />
@@ -1140,13 +1148,16 @@ const palette = (dialog) => `
                   data-palette="${index}">
             <span class="palette__text">
               <span class="palette__title">${entry.needsYou ? '<span class="dot dot--waiting"></span>' : entry.running ? '<span class="dot dot--running"></span>' : ""}${escape(entry.title)}</span>
-              ${entry.subtitle ? `<span class="palette__subtitle">${escape(entry.subtitle)}</span>` : ""}
+              ${entry.subtitle ? `<span class="palette__subtitle">${marked(entry.subtitle, entry.mark)}</span>` : ""}
+              ${entry.detail ? `<span class="palette__subtitle palette__detail">${escape(entry.detail)}</span>` : ""}
             </span>
             <span class="palette__kind">${escape(entry.shortcut || t(entry.kind))}</span>
           </button>`,
                 )
-                .join("")
-            : `<div class="menu__empty">${escape(
+                .join("") + (dialog.searching ? `<div class="menu__empty palette__searching" role="status">${escape(t("Searching conversations…"))}</div>` : "")
+            : dialog.searching
+              ? `<div class="menu__empty palette__searching" role="status">${escape(t("Searching conversations…"))}</div>`
+              : `<div class="menu__empty">${escape(
                 dialog.mode === "terminals" && !dialog.query
                   ? t("No open terminals. Pick a session in the sidebar, or start a new one.")
                   : dialog.mode === "quick" && !dialog.query

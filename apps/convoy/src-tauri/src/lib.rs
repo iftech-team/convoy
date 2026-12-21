@@ -138,7 +138,8 @@ pub fn run() {
             if !remote::headless() {
                 update::start_worker(app.handle().clone());
             }
-            app.state::<commands::Workspace>().announce_tasks(app.handle().clone());
+            app.state::<commands::Workspace>()
+                .announce_tasks(app.handle().clone());
             remote::start(app.handle().clone());
             Ok(())
         })
@@ -196,6 +197,9 @@ pub fn run() {
             commands::session::sessions_remove,
             commands::session::session_pin,
             commands::session::session_recover,
+            commands::session::session_fork,
+            commands::session::sessions_search,
+            commands::usage::usage_sessions,
             commands::session::session_start,
             commands::session::session_stop,
             commands::session::session_hibernate,

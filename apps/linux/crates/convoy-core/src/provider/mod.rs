@@ -5,6 +5,7 @@ pub mod acp_agents;
 pub mod acp_registry;
 pub mod api;
 pub mod codex;
+pub mod fork;
 pub mod knowledge;
 pub mod launch;
 pub mod mcp;

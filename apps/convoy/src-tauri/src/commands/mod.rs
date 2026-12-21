@@ -427,18 +427,28 @@ pub fn workspace_read(
                     is_group: project.is_group == Some(true),
                     icon: project.icon.clone(),
                     color: project.color.clone(),
-                    default_agent: project
-                        .default_agent
-                        .map(|agent| convoy_core::provider::api::role_key(&state.profiles, agent, project.default_acp_agent.as_deref(), project.default_profile.as_deref())),
+                    default_agent: project.default_agent.map(|agent| {
+                        convoy_core::provider::api::role_key(
+                            &state.profiles,
+                            agent,
+                            project.default_acp_agent.as_deref(),
+                            project.default_profile.as_deref(),
+                        )
+                    }),
                     branch_prefix: project.branch_prefix.clone(),
                     task_mode: project.task_mode.clone(),
                     auto_run_tasks: project.auto_run_tasks == Some(true),
                     qa: convoy_core::qa::configured(project),
                     qa_auto: project.qa_auto == Some(true) && convoy_core::qa::configured(project),
                     review_auto: project.review_auto == Some(true),
-                    review_agent: project
-                        .review_agent
-                        .map(|agent| convoy_core::provider::api::role_key(&state.profiles, agent, project.review_acp_agent.as_deref(), project.review_profile.as_deref())),
+                    review_agent: project.review_agent.map(|agent| {
+                        convoy_core::provider::api::role_key(
+                            &state.profiles,
+                            agent,
+                            project.review_acp_agent.as_deref(),
+                            project.review_profile.as_deref(),
+                        )
+                    }),
                     plan_first_default: project.plan_first_default == Some(true),
                     docs_auto: project.docs_auto == Some(true),
                     sessions: own.iter().filter(|session| !session.is_archived()).count(),
@@ -653,7 +663,10 @@ pub fn settings_save(input: SettingsInput, workspace: State<'_, Workspace>) -> R
     workspace.act(|workspace| {
         // `claude`, `codex`, `acp:<id>` or a provider such as `deepseek`.
         let (default_agent, default_acp_agent, default_profile) =
-            convoy_core::provider::api::resolve_key(&workspace.state().profiles, &input.default_agent)?;
+            convoy_core::provider::api::resolve_key(
+                &workspace.state().profiles,
+                &input.default_agent,
+            )?;
         workspace
             .save_settings(convoy_core::workspace::SettingsPatch {
                 theme: Some(theme),

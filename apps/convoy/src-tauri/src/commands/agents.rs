@@ -44,8 +44,10 @@ const MARK: &str = "__CONVOY_ACP__";
 /// A full path, as a downloaded agent has, is simply looked at.
 fn installed(commands: &[String]) -> HashMap<String, bool> {
     let mut found: HashMap<String, bool> = commands.iter().map(|c| (c.clone(), false)).collect();
-    let (paths, commands): (Vec<String>, Vec<String>) =
-        commands.iter().cloned().partition(|command| Path::new(command).is_absolute());
+    let (paths, commands): (Vec<String>, Vec<String>) = commands
+        .iter()
+        .cloned()
+        .partition(|command| Path::new(command).is_absolute());
     for path in paths {
         found.insert(path.clone(), Path::new(&path).is_file());
     }
@@ -95,7 +97,10 @@ fn installed(commands: &[String]) -> HashMap<String, bool> {
 pub async fn acp_agents_list(workspace: State<'_, Workspace>) -> Result<Vec<AcpAgentView>, String> {
     let agents = workspace.act(|core| Ok(acp_agents::all(core.settings())))?;
     let root = workspace.storage.acp_agents();
-    let commands: Vec<String> = agents.iter().map(|agent| agent.executable().to_string()).collect();
+    let commands: Vec<String> = agents
+        .iter()
+        .map(|agent| agent.executable().to_string())
+        .collect();
     let found = tauri::async_runtime::spawn_blocking(move || installed(&commands))
         .await
         .map_err(|error| error.to_string())?;
@@ -105,7 +110,10 @@ pub async fn acp_agents_list(workspace: State<'_, Workspace>) -> Result<Vec<AcpA
             key: agent.key(),
             installed: found.get(agent.executable()).copied().unwrap_or(false),
             terminal: agent.has_terminal(),
-            icon: agent.registry.as_deref().and_then(|id| icon_data(&root, id)),
+            icon: agent
+                .registry
+                .as_deref()
+                .and_then(|id| icon_data(&root, id)),
             builtin: agent.builtin,
             definition: agent,
         })
@@ -127,9 +135,18 @@ pub fn acp_agents_save(
             agent.id = agent.id.trim().to_string();
             agent.name = agent.name.trim().to_string();
             agent.command = agent.command.trim().to_string();
-            agent.tui_command = agent.tui_command.map(|c| c.trim().to_string()).filter(|c| !c.is_empty());
-            agent.tui_prompt_flag = agent.tui_prompt_flag.map(|c| c.trim().to_string()).filter(|c| !c.is_empty());
-            agent.login_command = agent.login_command.map(|c| c.trim().to_string()).filter(|c| !c.is_empty());
+            agent.tui_command = agent
+                .tui_command
+                .map(|c| c.trim().to_string())
+                .filter(|c| !c.is_empty());
+            agent.tui_prompt_flag = agent
+                .tui_prompt_flag
+                .map(|c| c.trim().to_string())
+                .filter(|c| !c.is_empty());
+            agent.login_command = agent
+                .login_command
+                .map(|c| c.trim().to_string())
+                .filter(|c| !c.is_empty());
             agent
         })
         .filter(|agent| {
@@ -238,15 +255,21 @@ fn icon_data(root: &Path, id: &str) -> Option<String> {
         return None;
     }
     let bytes = std::fs::read(icon_file(root, id)).ok()?;
-    acp_registry::plausible_svg(&bytes)
-        .then(|| format!("data:image/svg+xml;base64,{}", convoy_core::integrations::base64(&bytes)))
+    acp_registry::plausible_svg(&bytes).then(|| {
+        format!(
+            "data:image/svg+xml;base64,{}",
+            convoy_core::integrations::base64(&bytes)
+        )
+    })
 }
 
 /// Downloads the icons not yet saved. A failed one is tried next time.
 fn fetch_icons(root: &Path, agents: &[RegistryAgent]) {
     let _ = std::fs::create_dir_all(root.join("icons"));
     for agent in agents {
-        let Some(url) = agent.icon.as_deref() else { continue };
+        let Some(url) = agent.icon.as_deref() else {
+            continue;
+        };
         let file = icon_file(root, &agent.id);
         if file.exists() {
             continue;
@@ -286,12 +309,18 @@ pub async fn acp_registry_list(
             .settings()
             .acp_agents
             .iter()
-            .filter_map(|agent| Some((agent.registry.clone()?, agent.version.clone().unwrap_or_default())))
+            .filter_map(|agent| {
+                Some((
+                    agent.registry.clone()?,
+                    agent.version.clone().unwrap_or_default(),
+                ))
+            })
             .collect())
     })?;
     tauri::async_runtime::spawn_blocking(move || {
         let text = registry_document(&root, force.unwrap_or(false))?;
-        let agents = acp_registry::parse(&text, acp_registry::platform()).map_err(|error| error.to_string())?;
+        let agents = acp_registry::parse(&text, acp_registry::platform())
+            .map_err(|error| error.to_string())?;
         fetch_icons(&root, &agents);
         Ok(agents
             .into_iter()
@@ -324,7 +353,9 @@ fn download_checked(url: &str, sha256: &str, into: &Path) -> Result<(), String> 
     let mut total: u64 = 0;
     let mut buffer = vec![0u8; 64 * 1024];
     loop {
-        let read = reader.read(&mut buffer).map_err(|error| format!("The download stopped: {error}"))?;
+        let read = reader
+            .read(&mut buffer)
+            .map_err(|error| format!("The download stopped: {error}"))?;
         if read == 0 {
             break;
         }
@@ -333,11 +364,18 @@ fn download_checked(url: &str, sha256: &str, into: &Path) -> Result<(), String> 
             return Err("The agent's download is larger than expected.".into());
         }
         hash.update(&buffer[..read]);
-        file.write_all(&buffer[..read]).map_err(|error| error.to_string())?;
+        file.write_all(&buffer[..read])
+            .map_err(|error| error.to_string())?;
     }
-    let got: String = hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+    let got: String = hash
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     if got != sha256 {
-        return Err("The download does not match the registry's checksum, so it was not installed.".into());
+        return Err(
+            "The download does not match the registry's checksum, so it was not installed.".into(),
+        );
     }
     Ok(())
 }
@@ -383,7 +421,9 @@ fn unpack(archive: &Path, url: &str, into: &Path) -> Result<(), String> {
 /// Puts a binary agent in place: downloaded, checked, unpacked into a
 /// folder of its own, made runnable.
 fn install_binary(root: &Path, agent: &AcpAgentDef) -> Result<(), String> {
-    let Some(install) = &agent.binary else { return Ok(()) };
+    let Some(install) = &agent.binary else {
+        return Ok(());
+    };
     let program = PathBuf::from(&agent.command);
     if program.is_file() {
         return Ok(());
@@ -436,18 +476,26 @@ fn install_binary(root: &Path, agent: &AcpAgentDef) -> Result<(), String> {
 /// as soon as it has loaded; one that does not is stopped after a while.
 fn warm(agent: &AcpAgentDef) -> Result<(), String> {
     let tool = agent.command.as_str();
-    let found = installed(&[tool.to_string()]).get(tool).copied().unwrap_or(false);
+    let found = installed(&[tool.to_string()])
+        .get(tool)
+        .copied()
+        .unwrap_or(false);
     if !found {
         return Err(match tool {
-            "uvx" => "This agent needs uv. Install it from docs.astral.sh/uv, then add the agent again.".into(),
-            _ => "This agent needs Node.js. Install it from nodejs.org, then add the agent again.".into(),
+            "uvx" => {
+                "This agent needs uv. Install it from docs.astral.sh/uv, then add the agent again."
+                    .into()
+            }
+            _ => "This agent needs Node.js. Install it from nodejs.org, then add the agent again."
+                .into(),
         });
     }
     let line: Vec<String> = std::iter::once(agent.command.clone())
         .chain(agent.args.iter().cloned())
         .map(|arg| convoy_core::provider::launch::quote(&arg))
         .collect();
-    let (shell, args) = convoy_core::provider::launch::shell_command(format!("exec {}", line.join(" ")));
+    let (shell, args) =
+        convoy_core::provider::launch::shell_command(format!("exec {}", line.join(" ")));
     let mut child = std::process::Command::new(shell)
         .args(args)
         .envs(agent.env.clone())
@@ -478,7 +526,8 @@ pub async fn acp_registry_add(id: String, workspace: State<'_, Workspace>) -> Re
         let root = root.clone();
         move || -> Result<AcpAgentDef, String> {
             let text = registry_document(&root, false)?;
-            let agents = acp_registry::parse(&text, acp_registry::platform()).map_err(|error| error.to_string())?;
+            let agents = acp_registry::parse(&text, acp_registry::platform())
+                .map_err(|error| error.to_string())?;
             let agent = agents
                 .iter()
                 .find(|agent| agent.id == id)
@@ -486,11 +535,18 @@ pub async fn acp_registry_add(id: String, workspace: State<'_, Workspace>) -> Re
             let mut definition = acp_registry::definition(agent, &root)
                 .ok_or_else(|| format!("{} has no build for this computer.", agent.name))?;
             // A shipped agent's own terminal UI and sign-in carry over.
-            if let Some(known) = shipped.iter().find(|known| known.registry.as_deref() == Some(id.as_str())) {
+            if let Some(known) = shipped
+                .iter()
+                .find(|known| known.registry.as_deref() == Some(id.as_str()))
+            {
                 definition.login_command = known.login_command.clone();
                 if known.has_terminal() {
                     let launch_args = match &agent.launch {
-                        Some(Launch::Npx { args, .. } | Launch::Uvx { args, .. } | Launch::Binary { args, .. }) => args.len(),
+                        Some(
+                            Launch::Npx { args, .. }
+                            | Launch::Uvx { args, .. }
+                            | Launch::Binary { args, .. },
+                        ) => args.len(),
                         None => 0,
                     };
                     let keep = definition.args.len().saturating_sub(launch_args);
@@ -534,12 +590,19 @@ mod tests {
         let agents = acp_registry::parse(&text, acp_registry::platform()).unwrap();
         println!("{} agents", agents.len());
         fetch_icons(root.path(), &agents);
-        assert!(icon_data(root.path(), "gemini").is_some(), "icons are fetched");
+        assert!(
+            icon_data(root.path(), "gemini").is_some(),
+            "icons are fetched"
+        );
         for id in ["opencode", "antigravity-acp"] {
             let agent = agents.iter().find(|agent| agent.id == id).unwrap();
             let definition = acp_registry::definition(agent, root.path()).unwrap();
             install_binary(root.path(), &definition).unwrap();
-            assert!(Path::new(&definition.command).is_file(), "{}", definition.command);
+            assert!(
+                Path::new(&definition.command).is_file(),
+                "{}",
+                definition.command
+            );
             println!("{id}: {}", definition.command);
         }
     }

@@ -292,6 +292,53 @@ pub fn session_recover(id: String, workspace: State<'_, Workspace>) -> Result<St
     })
 }
 
+/// The sessions whose conversation mentions `query`, in one project or all,
+/// each with the words in context. Read off the main thread: it may read
+/// gigabytes of transcripts.
+#[tauri::command]
+pub async fn sessions_search(
+    query: String,
+    project_id: Option<String>,
+    workspace: State<'_, Workspace>,
+) -> Result<Vec<convoy_core::chat::search::Hit>, String> {
+    let storage = workspace.storage.clone();
+    let sources = workspace.act(|core| {
+        let ids: Vec<String> = core
+            .state()
+            .sessions
+            .iter()
+            .filter(|session| {
+                project_id
+                    .as_deref()
+                    .is_none_or(|wanted| session.project_id == wanted)
+            })
+            .map(|session| session.id.clone())
+            .collect();
+        Ok(ids
+            .into_iter()
+            .filter_map(|id| {
+                convoy_core::chat::history::source(core, &storage, &id)
+                    .ok()
+                    .flatten()
+                    .map(|source| (id, source))
+            })
+            .collect::<Vec<_>>())
+    })?;
+    tauri::async_runtime::spawn_blocking(move || {
+        convoy_core::chat::search::search(&sources, &query, 60)
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+/// A new session that continues a copy of this one's conversation; the
+/// original keeps its own. Returns the new session's id.
+#[tauri::command]
+pub fn session_fork(id: String, workspace: State<'_, Workspace>) -> Result<String, String> {
+    let storage = workspace.storage.clone();
+    workspace.act(|core| convoy_core::session::fork_session(core, &storage, &id))
+}
+
 /// Starts or resumes a session. The folder, the account, the hook settings and
 /// the argument vector all come from `convoy-core`.
 #[tauri::command]
@@ -935,10 +982,12 @@ pub fn account_login(
         .as_deref()
         .and_then(|key| key.strip_prefix(convoy_core::provider::acp_agents::KEY_PREFIX))
     {
-        let definition = workspace.act(|core| {
-            convoy_core::provider::acp_agents::find(core.settings(), Some(id))
-        })?;
-        let Some(command) = definition.login_command.clone().filter(|c| !c.trim().is_empty())
+        let definition = workspace
+            .act(|core| convoy_core::provider::acp_agents::find(core.settings(), Some(id)))?;
+        let Some(command) = definition
+            .login_command
+            .clone()
+            .filter(|c| !c.trim().is_empty())
         else {
             return Err(format!(
                 "{} has no sign-in command. Sign in the way its own documentation says.",

@@ -128,7 +128,8 @@ mod tests {
 
     #[test]
     fn a_turn_without_counts_and_a_bad_id_write_nothing() {
-        let folder = std::env::temp_dir().join(format!("convoy-ledger-empty-{}", std::process::id()));
+        let folder =
+            std::env::temp_dir().join(format!("convoy-ledger-empty-{}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
         let mut nothing = entry(0);
         nothing.output = 0;

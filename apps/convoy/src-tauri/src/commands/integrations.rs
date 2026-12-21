@@ -97,7 +97,10 @@ pub fn api_provider_set(
 /// Disconnects a model provider: its key is deleted, and its account too
 /// when no saved session uses it.
 #[tauri::command]
-pub fn api_provider_remove(provider: String, workspace: State<'_, Workspace>) -> Result<(), String> {
+pub fn api_provider_remove(
+    provider: String,
+    workspace: State<'_, Workspace>,
+) -> Result<(), String> {
     let accounts = workspace.storage.accounts();
     workspace.act(|core| {
         let Some(id) = core
@@ -549,7 +552,8 @@ pub async fn models_list(
     profile_id: Option<String>,
     workspace: State<'_, Workspace>,
 ) -> Result<Vec<convoy_core::provider::models::Model>, String> {
-    let (agent, _) = convoy_core::provider::acp_agents::parse_key(&agent).ok_or("Unknown agent.")?;
+    let (agent, _) =
+        convoy_core::provider::acp_agents::parse_key(&agent).ok_or("Unknown agent.")?;
     if agent == Agent::Acp {
         // An ACP agent lists its models when its chat opens.
         return Ok(Vec::new());

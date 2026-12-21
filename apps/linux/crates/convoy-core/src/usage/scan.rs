@@ -375,8 +375,18 @@ fn ledger_line(line: &[u8], state: &mut FileState, lookup: &mut HashMap<(i64, u3
     let Ok(entry) = serde_json::from_slice::<super::ledger::Entry>(line) else {
         return;
     };
-    let model = if entry.model.is_empty() { "unknown" } else { entry.model.as_str() };
-    state.add(lookup, entry.at.div_euclid(SLOT), model, &entry.cwd, entry.tokens().to_array());
+    let model = if entry.model.is_empty() {
+        "unknown"
+    } else {
+        entry.model.as_str()
+    };
+    state.add(
+        lookup,
+        entry.at.div_euclid(SLOT),
+        model,
+        &entry.cwd,
+        entry.tokens().to_array(),
+    );
 }
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {

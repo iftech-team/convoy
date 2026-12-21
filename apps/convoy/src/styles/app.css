@@ -4541,6 +4541,20 @@ select:disabled {
   background: var(--accent-soft);
 }
 
+.bar-spend {
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.bar-spend:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
 .bar-agent {
   font-size: var(--text-sm);
   color: var(--text-muted);
@@ -5020,9 +5034,33 @@ select:disabled {
 .palette__subtitle {
   overflow: hidden;
   font-size: var(--text-sm);
-  color: var(--text-faint);
+  color: var(--text-muted);
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* What was said, around the words searched for: two lines, so the match,
+ * which sits in the middle, is never the part cut off. */
+.palette__subtitle:has(mark) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+
+.palette__subtitle mark {
+  border-radius: 3px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.palette__detail {
+  font-size: var(--text-xs);
+}
+
+.palette__searching {
+  font-size: var(--text-sm);
 }
 
 /* Above a stopped session's terminal: saved output, or a lost conversation. */

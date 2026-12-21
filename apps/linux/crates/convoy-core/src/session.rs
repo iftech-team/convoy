@@ -172,7 +172,7 @@ pub fn plan_launch_with(
         let known = (!session.provider_id.is_empty())
             .then(|| session.provider_id.clone())
             .or_else(|| acp_conversation(&agent, &directory));
-        let reopen = session.started.then(|| match known.as_deref() {
+        let reopen = session.started.then_some(match known.as_deref() {
             Some(id) => crate::provider::acp_agents::Reopen::Conversation(id),
             None => crate::provider::acp_agents::Reopen::Latest,
         });
@@ -364,17 +364,19 @@ pub fn plan_chat_launch_with(
                 &crate::provider::acp_agents::chat_command(&agent),
                 &env,
             );
-            let driver = Driver::Acp(crate::chat::acp::AcpClient::new(crate::chat::acp::Options {
-                name: agent.name.clone(),
-                cwd: launch.directory.to_string_lossy().into_owned(),
-                model: model.map(str::to_string),
-                // A session whose agent never gave an id starts a new one.
-                resume: (launch.resume && !session.provider_id.is_empty())
-                    .then(|| session.provider_id.clone()),
-                login_command: agent.login_command.clone(),
-                mcp_servers: crate::provider::acp_agents::mcp_servers(&launch.mcp_servers),
-                instructions: launch.instructions.clone(),
-            }));
+            let driver = Driver::Acp(crate::chat::acp::AcpClient::new(
+                crate::chat::acp::Options {
+                    name: agent.name.clone(),
+                    cwd: launch.directory.to_string_lossy().into_owned(),
+                    model: model.map(str::to_string),
+                    // A session whose agent never gave an id starts a new one.
+                    resume: (launch.resume && !session.provider_id.is_empty())
+                        .then(|| session.provider_id.clone()),
+                    login_command: agent.login_command.clone(),
+                    mcp_servers: crate::provider::acp_agents::mcp_servers(&launch.mcp_servers),
+                    instructions: launch.instructions.clone(),
+                },
+            ));
             (Vec::new(), driver)
         }
     };
@@ -555,9 +557,55 @@ pub fn pull_request_url(text: &str) -> Option<String> {
 /// Records the conversation id Codex printed, so the session resumes it
 /// exactly. Only a Codex session with none yet takes it. Returns whether
 /// anything changed.
+/// Forks a session: copies its conversation under a new id, in the home it
+/// was saved in, and adds a session that resumes the copy. Returns the new
+/// session's id. The original is left as it is and may keep running.
+pub fn fork_session(workspace: &mut Workspace, storage: &Storage, id: &str) -> Result<String> {
+    let session = workspace.session(id)?.clone();
+    ensure!(
+        session.agent != Agent::Acp,
+        "Only Claude Code and Codex conversations can be forked: other agents keep theirs to themselves."
+    );
+    ensure!(
+        session.started && !session.provider_id.is_empty(),
+        "Start this session first: there is no conversation to fork yet."
+    );
+    let home = match &session.agent_home {
+        Some(home) => home.clone(),
+        None => {
+            account_environment(
+                &session,
+                &workspace.state().profiles,
+                &storage.accounts(),
+                &crate::provider::launch::current_environment(),
+            )?
+            .home
+        }
+    };
+    let copy = crate::workspace::new_id();
+    crate::provider::fork::fork_conversation(session.agent, &home, &session.provider_id, &copy)?;
+    match workspace.add_fork(id, &copy) {
+        Ok(forked) => Ok(forked),
+        Err(error) => {
+            // No session for the copy: take it back.
+            for file in crate::provider::sweep::conversation_files(session.agent, &home, &copy) {
+                let _ = if file.is_dir() {
+                    std::fs::remove_dir_all(&file)
+                } else {
+                    std::fs::remove_file(&file)
+                };
+            }
+            Err(error)
+        }
+    }
+}
+
 /// The conversation an ACP agent's terminal last had in a folder, when the
 /// agent writes that down.
-fn acp_conversation(agent: &crate::provider::acp_agents::AcpAgentDef, directory: &Path) -> Option<String> {
+fn acp_conversation(
+    agent: &crate::provider::acp_agents::AcpAgentDef,
+    directory: &Path,
+) -> Option<String> {
     let home = crate::storage::home(crate::Platform::current());
     crate::provider::acp_agents::last_conversation(agent, &home, directory)
 }
@@ -571,7 +619,9 @@ pub fn record_acp_conversation(workspace: &mut Workspace, session_id: &str) -> R
     if session.agent != Agent::Acp {
         return Ok(false);
     }
-    let Ok(agent) = crate::provider::acp_agents::find(workspace.settings(), session.acp_agent.as_deref()) else {
+    let Ok(agent) =
+        crate::provider::acp_agents::find(workspace.settings(), session.acp_agent.as_deref())
+    else {
         return Ok(false);
     };
     let Ok(directory) = directory_for(workspace, session_id) else {

@@ -592,10 +592,16 @@ mod tests {
         let noisy = "Welcome!\n\u{1b}]1337;SetMark\u{7}\n__CONVOY_PATH__/usr/bin/git\n__CONVOY_VERSION__git version 2.54.0\nbye\n";
         assert_eq!(
             parse_located(noisy),
-            (Some("/usr/bin/git".into()), Some("git version 2.54.0".into()))
+            (
+                Some("/usr/bin/git".into()),
+                Some("git version 2.54.0".into())
+            )
         );
         let glued = "\u{1b}]133;A\u{7}__CONVOY_PATH__/opt/homebrew/bin/gh\n__CONVOY_VERSION__\n";
-        assert_eq!(parse_located(glued), (Some("/opt/homebrew/bin/gh".into()), None));
+        assert_eq!(
+            parse_located(glued),
+            (Some("/opt/homebrew/bin/gh".into()), None)
+        );
         assert_eq!(parse_located("__CONVOY_PATH__alias gh=hub\n"), (None, None));
         assert_eq!(parse_located("nothing here\n"), (None, None));
     }

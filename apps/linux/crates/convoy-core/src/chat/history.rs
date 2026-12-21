@@ -113,12 +113,20 @@ pub fn record(folder: &Path, session_id: &str, events: &[ChatEvent]) -> Result<(
     let mut joined: Vec<ChatEvent> = Vec::new();
     for event in events.iter().filter(|event| worth_keeping(event)) {
         match (joined.last_mut(), event) {
-            (Some(ChatEvent::Text { id, delta }), ChatEvent::Text { id: next, delta: more })
-            | (Some(ChatEvent::Thinking { id, delta }), ChatEvent::Thinking { id: next, delta: more })
-                if id == next =>
-            {
-                delta.push_str(more)
-            }
+            (
+                Some(ChatEvent::Text { id, delta }),
+                ChatEvent::Text {
+                    id: next,
+                    delta: more,
+                },
+            )
+            | (
+                Some(ChatEvent::Thinking { id, delta }),
+                ChatEvent::Thinking {
+                    id: next,
+                    delta: more,
+                },
+            ) if id == next => delta.push_str(more),
             _ => joined.push(event.clone()),
         }
     }
@@ -234,9 +242,15 @@ fn string<'a>(value: &'a Value, key: &str) -> &'a str {
 }
 
 pub fn claude_events(file: &Path) -> Vec<ChatEvent> {
+    claude_records(records(file))
+}
+
+/// Claude's records as chat events; each is read on its own, so any of
+/// them will do, not only a whole transcript.
+pub fn claude_records(records: Vec<Value>) -> Vec<ChatEvent> {
     let mut events = Vec::new();
     let mut blocks: std::collections::HashMap<String, usize> = Default::default();
-    for record in records(file) {
+    for record in records {
         // A subagent's own exchange, and context Claude adds itself.
         let flag = |key: &str| record.get(key).and_then(Value::as_bool).unwrap_or(false);
         if flag("isSidechain") || flag("isMeta") {

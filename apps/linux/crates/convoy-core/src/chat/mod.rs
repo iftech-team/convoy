@@ -12,6 +12,7 @@ pub mod codex;
 pub mod event;
 pub mod history;
 pub mod pending;
+pub mod search;
 
 pub use event::{ApprovalKind, ChatEvent, ChatModel, Decision, Image, ToolKind, Usage};
 pub use pending::{PendingApproval, PendingApprovals};
