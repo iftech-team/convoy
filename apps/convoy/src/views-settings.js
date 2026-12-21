@@ -573,7 +573,7 @@ function agents(settings) {
         t("Minutes after it reports a finished turn and sits idle. 0 keeps it running."),
         number("hibernate_minutes", settings.hibernate_minutes, 0, 1440, 5),
       ),
-      t("Frees memory; opening a sleeping session resumes the same conversation."),
+      t("Frees memory; opening a sleeping session resumes the same conversation. Closing a session's tab puts its agent to sleep once it finishes."),
       "sleep",
     )}
     ${groupBox(

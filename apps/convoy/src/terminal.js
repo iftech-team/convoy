@@ -306,8 +306,13 @@ export const onExit = (handler) => {
   exitHandler = handler;
 };
 
+/// When each terminal last printed something: how long an agent that reports
+/// no state of its own has been quiet.
+export const lastOutput = new Map();
+
 export async function wire() {
   await listen("terminal:data", ({ payload }) => {
+    lastOutput.set(payload.id, Date.now());
     const entry = terminalFor(payload.id);
     entry.restored = true;
     entry.live = true;

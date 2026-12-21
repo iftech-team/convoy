@@ -235,9 +235,10 @@ try {
           ? [{ session_id: "builder", said_by: "agent", snippet: "…I found a token race in the refresh path, and…", start: 11, end: 21, messages: 2 }]
           : [];
       }
+      if (cmd === "session_hibernate") { const item = sessions.find((entry) => entry.id === args.id); if (item) item.running = false; return null; }
       if (cmd === "session_fork") {
         const from = sessions.find((entry) => entry.id === args.id);
-        sessions.push({ ...from, id: `${from.id}-fork`, title: `${from.title} · fork`, provider_id: "forked", running: false, started: true });
+        sessions.push({ ...from, id: `${from.id}-fork`, title: `${from.title} · fork`, provider_id: "forked", running: false, started: true, view: "terminal" });
         return `${from.id}-fork`;
       }
       if (cmd === "session_recover") {
@@ -2838,6 +2839,11 @@ try {
   await page.locator('.workbench__bar .crumb--session', { hasText: "Fix login · fork" }).waitFor();
   await page.locator(".toast", { hasText: "The original is unchanged." }).waitFor();
   await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "session_start" && c.args.id === "builder-fork"));
+  // Closing a running session's tab puts its agent to sleep once it is not
+  // working, so a forgotten session does not hold memory.
+  await page.locator('.tab-item[data-tab-open="builder-fork"] [data-tab-close]').click();
+  await page.locator('.tab-item[data-tab-open="builder-fork"]').waitFor({ state: "detached" });
+  await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "session_hibernate" && c.args.id === "builder-fork"));
 
   assert.equal(await page.locator(".toast--error").count(), 0);
   assert.deepEqual(await page.evaluate(() => [...window.unkeptScrollers]), [], "scrollers that lose their place on a re-render");

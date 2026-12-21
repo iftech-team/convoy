@@ -389,10 +389,62 @@ async function openTab(id) {
   openSession(id);
 }
 
-/// Closes a tab. A running agent keeps running: the tab is only hidden, and
-/// the session stays in the sidebar to bring it back.
+/// Closes a tab. An agent still at work finishes first; then it is put to
+/// sleep, so a closed session does not hold memory. Opening it again resumes
+/// the same conversation.
 function closeTab(id) {
   dropTab(id);
+}
+
+// ------------------------------------------------- closed tabs go to sleep --
+
+/// Sessions whose tab was closed while their agent ran, kept across reloads.
+const CLOSED_KEY = "convoy.sleepWhenClosed";
+/// How long an agent that reports no state (Codex in a terminal) must be
+/// quiet, or one waiting for an answer nobody will see, before it sleeps.
+const QUIET_MS = 10 * 60000;
+const closedRunning = new Set(JSON.parse(localStorage.getItem(CLOSED_KEY) || "[]"));
+const saveClosedRunning = () => localStorage.setItem(CLOSED_KEY, JSON.stringify([...closedRunning]));
+// The shown session has a tab; a split may show one whose tab was closed.
+// Panes beyond the layout only remember theirs, and one pane is the tab.
+const onScreen = (id) => state.tabs.includes(id) || (state.layout > 1 && state.panes.slice(0, state.layout).includes(id));
+
+function sleepWhenClosed(id) {
+  // A window on another host leaves the host's agents to the host.
+  if (isRemote || isProjectTab(id) || !isRunning(id)) return;
+  closedRunning.add(id);
+  saveClosedRunning();
+  if (state.agentState.get(id) === "working") {
+    toast(t("“{title}” keeps working and sleeps when it finishes.", { title: anySession(id)?.title ?? t("Session") }));
+  }
+  sleepClosed();
+}
+
+/// Puts each closed session's agent to sleep once it is done: at once when
+/// it finished or sits idle, never while it works, and after a quiet spell
+/// when it waits for an answer or does not say.
+let sleeping = false;
+async function sleepClosed() {
+  if (sleeping || !closedRunning.size) return;
+  sleeping = true;
+  try {
+    for (const id of [...closedRunning]) {
+      if (!isRunning(id) || onScreen(id)) {
+        closedRunning.delete(id);
+        continue;
+      }
+      const now = state.agentState.get(id);
+      if (now === "working") continue;
+      const quiet = Date.now() - (terminal.lastOutput.get(id) ?? 0) > QUIET_MS;
+      if (now === "done" || now === "idle" || quiet) {
+        closedRunning.delete(id);
+        await terminal.hibernate(id);
+      }
+    }
+  } finally {
+    saveClosedRunning();
+    sleeping = false;
+  }
 }
 
 /// Stops a running agent, after asking, then closes its tab.
@@ -406,14 +458,15 @@ function stopAndCloseTab(id) {
       danger: true,
       run: async () => {
         await terminal.stop(id);
-        dropTab(id);
+        dropTab(id, { stopped: true });
       },
     });
   }
   dropTab(id);
 }
 
-function dropTab(id) {
+function dropTab(id, { stopped = false } = {}) {
+  if (!stopped && state.tabs.includes(id)) setTimeout(() => sleepWhenClosed(id));
   const at = state.tabs.indexOf(id);
   if (at >= 0) {
     const earlier = closedTabs.indexOf(id);
@@ -5072,6 +5125,7 @@ function onChatEvent(payload) {
     return;
   }
   setAgentState(id, next);
+  if (next === "done") sleepClosed();
   if (next === "waiting" || next === "done") notify({ id, state: next, title: anySession(id)?.title ?? "" });
   render();
   updateBadge();
@@ -5120,6 +5174,7 @@ async function monitorTick() {
   for (const id of report.hibernate) {
     await terminal.hibernate(id);
   }
+  await sleepClosed();
   if (report.changed) await loadSessions();
   else if (touched) render();
   updateBadge();
