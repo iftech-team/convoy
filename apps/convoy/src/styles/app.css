@@ -724,7 +724,6 @@ select:disabled {
 }
 
 @container (max-width: 780px) {
-  .workbench__bar .bar-agent,
   .workbench__bar .bar-git__text,
   .workbench__bar .skills-chip > span,
   .workbench__bar .bar-helpers > span:not(.dot) {
@@ -4553,16 +4552,6 @@ select:disabled {
 .bar-spend:hover {
   background: var(--bg-hover);
   color: var(--text);
-}
-
-.bar-agent {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
-.workbench__bar .state {
-  font-size: var(--text-sm);
 }
 
 /* -------------------------------------------------- tab bar additions -- */

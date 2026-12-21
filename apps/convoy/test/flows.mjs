@@ -2047,7 +2047,7 @@ try {
     { type: "approval", request: "r1", kind: "command", title: "Run `git commit -m \"Test the code step\"`", detail: "git commit -m \"Test the code step\"", always: true },
   ]);
   await chat.locator(".msg--assistant", { hasText: "I'll add a test and run the suite." }).waitFor();
-  await page.locator(".workbench__bar .state--waiting").waitFor();
+  await page.locator(".tab-item--selected .tab-glyph--waiting").waitFor();
   await chat.locator(".chat-working--waiting").waitFor();
   const tool = chat.locator(".tool--command");
   assert.equal(await tool.getAttribute("open"), null, "tool cards start folded");
@@ -2095,12 +2095,12 @@ try {
   assert.deepEqual(await page.evaluate(() => window.checkCalls.find((c) => c.cmd === "chat_answer").args), { id: "chatty", request: "r1", decision: "always" });
   await emitChat([{ type: "approval_resolved", request: "r1" }]);
   await approval.locator(".approval__answer", { hasText: "Allowed for this session" }).waitFor();
-  await page.locator(".workbench__bar .state--running").waitFor();
+  await page.locator(".tab-item--selected .dot--running").waitFor();
   await emitChat([
     { type: "text", id: "a2", delta: "Committed. The suite passes." },
     { type: "turn_ended", usage: { input: 1200, output: 340, cache_read: 0, cache_write: 0 }, error: null },
   ]);
-  await page.locator(".workbench__bar .state--done").waitFor();
+  await page.locator(".tab-item--selected .tab-glyph--done, .tab-item--selected .dot--idle, .tab-item--selected .dot--done").first().waitFor();
   await chat.locator(".chat-working").waitFor({ state: "detached" });
   await chat.locator(".composer__send").waitFor();
   // The composer keeps what is typed through a redraw, and Enter sends.

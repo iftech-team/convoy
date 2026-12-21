@@ -645,10 +645,6 @@ export function reviewsView() {
 export function workbench() {
   const current = session();
   if (!current) return "";
-  const now = sessionState(current, !!current.running);
-  const label = t(sessionLabel(now));
-  const tone = { needs_you: "state--waiting", finished: "state--done", idle: "state--done", working: "state--running" }[now] ?? "";
-
   const git = state.settings.git_status === false ? null : state.git;
   const view = viewOf(current);
   return `
@@ -671,8 +667,6 @@ export function workbench() {
         ${view === "terminal" ? skillsChip(current.id) : ""}
         ${viewToggle(view)}
         ${spendLabel(current.id) ? `<button type="button" class="bar-spend" data-action="usage-page" title="${escape(spendDetail(current.id))}">${escape(spendLabel(current.id))}</button>` : ""}
-        <span class="bar-agent">${agentName(current.agent)}</span>
-        <span class="state ${tone}"><span class="state__dot"></span>${escape(label.replace(/^./, (c) => c.toUpperCase()))}</span>
         ${
           current.running
             ? ""
@@ -684,7 +678,6 @@ export function workbench() {
               })
         }
         ${button({ icon: "bolt", action: "quick-menu", kind: "quiet", title: t("Quick commands") })}
-        ${button({ icon: "plus", action: "new-session", kind: "quiet", title: t("New session") })}
         ${button({ icon: "more", action: "session-menu", kind: "quiet", title: t("Session actions") })}
       </div>
       ${
