@@ -8469,3 +8469,84 @@ select:disabled {
 .running-queue--paused {
   color: var(--state-failed-text);
 }
+
+/* ------------------------------------------------------- checkpoints -- */
+
+.turns {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.turns__row {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.turns__row--open {
+  border-color: var(--border-strong);
+}
+
+.turns__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1-5) var(--space-2-5);
+  font-size: var(--text-sm);
+}
+
+.turns__number {
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+}
+
+.turns__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.turns__when,
+.turns__count {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.turns__changes {
+  border-top: 1px solid var(--border);
+  padding: var(--space-2) var(--space-2-5);
+}
+
+.turns__files {
+  list-style: none;
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.turns__file {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.turns__status {
+  width: var(--space-3);
+  color: var(--text-muted);
+}
+
+.turns__file--added .turns__status {
+  color: var(--state-done);
+}
+
+.turns__file--removed .turns__status {
+  color: var(--state-failed-text);
+}
+
+.turns__patch {
+  max-height: 50vh;
+  overflow: auto;
+}

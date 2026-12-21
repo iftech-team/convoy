@@ -99,6 +99,7 @@ import { fitSkills, installSkills } from "./skills.js";
 import { installUsage } from "./usage.js";
 import { usageView } from "./views-usage.js";
 import { hosting, installRemote, otherHosts, tellDevices } from "./remote.js";
+import { installTurns } from "./turns.js";
 
 const app = document.querySelector("#app");
 const imports = installTasks({ state, escape, icons, call, callDone: done, toast, render,
@@ -111,6 +112,10 @@ const automations = installAutomations({
   closeDialog: () => closeDialog(),
   selectProject: (id) => selectProject(id),
   loadWorkspace: () => loadWorkspace(),
+});
+const turns = installTurns({
+  render: () => render(),
+  openModal: (dialog) => openModal(dialog),
 });
 const skills = installSkills({
   render: () => render(),
@@ -1406,6 +1411,11 @@ const ACTIONS = {
   },
   "insert-feedback": insertFeedback,
   "saved-output": openSavedOutput,
+  checkpoints: () => {
+    const current = session();
+    state.menu = null;
+    if (current) turns.open(current);
+  },
   usage: openUsage,
   "usage-page": () => openHome("usage"),
   "git-status": async () => {
@@ -1868,6 +1878,7 @@ app.addEventListener("click", async (event) => {
   const data = target.dataset;
   if (await automations.onClick(target)) return;
   if (await skills.onClick(target)) return;
+  if (await turns.onClick(target)) return;
   if (usage.onClick(target)) return;
   // A double click on a session's name renames it, in the Sessions list and
   // a pinned row (the header's menu has Rename). Counted from the click

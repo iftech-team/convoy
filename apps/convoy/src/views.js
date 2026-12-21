@@ -855,6 +855,7 @@ export function sessionMenu() {
         ${item("Start review…", "start-review")}
         ${item("Send feedback to builder…", "send-feedback", !!current.review_of)}
         <div class="menu__divider"></div>
+        ${item("Checkpoints…", "checkpoints", !current.worktree_removed, "undo a turn")}
         ${item("Saved output…", "saved-output")}
         ${item("Usage limits…", "usage")}
         ${item("Refresh Git status", "git-status")}

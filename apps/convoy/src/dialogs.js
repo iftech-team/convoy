@@ -26,6 +26,7 @@ import { installedAgents } from "./onboarding.js";
 import { agentOptions, hasTerminal, isAcp, isProviderAccount, pickedAgent } from "./agents.js";
 import { SPECS } from "./views-docs.js";
 import { autoSkills, skillEditor, skillImport, skillPicker } from "./views-skills.js";
+import { turnBackDialog, turnsDialog } from "./turns.js";
 
 /// The agents a sheet offers: the installed ones, and the one already
 /// chosen so a choice never disappears from under it. `acp: false` keeps to
@@ -1476,6 +1477,8 @@ const VIEWS = {
   automation: automationEditor,
   skill: skillEditor,
   "skill-import": skillImport,
+  turns: turnsDialog,
+  "turn-back": turnBackDialog,
 };
 
 export { session, project };

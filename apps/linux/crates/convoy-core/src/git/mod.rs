@@ -7,6 +7,7 @@
 pub mod diff;
 pub mod mutate;
 pub mod status;
+pub mod turns;
 
 use crate::process::{ProcessRunner, ProcessSpec, StdRunner};
 use crate::{ensure, Result};
@@ -55,16 +56,34 @@ impl Git {
     /// `--literal-pathspecs` is always present so a file called `[ab].txt` is
     /// staged as itself rather than as a glob.
     pub fn run(&self, directory: &Path, args: &[&str]) -> Result<String> {
+        self.run_with(directory, args, &[], None)
+    }
+
+    /// As [`Git::run`], with variables added after the sanitised
+    /// environment (so `GIT_INDEX_FILE` can point at a private index) and
+    /// optional standard input.
+    pub fn run_with(
+        &self,
+        directory: &Path,
+        args: &[&str],
+        extra: &[(&str, &str)],
+        stdin: Option<String>,
+    ) -> Result<String> {
         let mut argv: Vec<String> = vec![
             "--literal-pathspecs".into(),
             "-C".into(),
             directory.to_string_lossy().into_owned(),
         ];
         argv.extend(args.iter().map(|arg| arg.to_string()));
-        let spec = ProcessSpec::new("git", argv)
-            .env(Self::environment())
+        let mut env = Self::environment();
+        for (key, value) in extra {
+            env.insert((*key).to_string(), (*value).to_string());
+        }
+        let mut spec = ProcessSpec::new("git", argv)
+            .env(env)
             .timeout(Duration::from_secs(60))
-            .max_output(2 * 1024 * 1024);
+            .max_output(8 * 1024 * 1024);
+        spec.stdin = stdin;
         let output = self.runner.run(&spec)?;
         if output.ok() {
             Ok(output.stdout)

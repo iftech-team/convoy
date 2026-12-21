@@ -21,6 +21,17 @@ pub struct Reports {
     seen: Mutex<HashMap<String, (f64, AgentState)>>,
 }
 
+impl Reports {
+    /// Whether a session last said it is working on a turn.
+    pub fn is_working(&self, id: &str) -> bool {
+        self.seen
+            .lock()
+            .ok()
+            .and_then(|seen| seen.get(id).map(|(_, state)| *state == AgentState::Working))
+            .unwrap_or(false)
+    }
+}
+
 #[derive(Serialize)]
 pub struct StateReport {
     pub id: String,
@@ -91,6 +102,27 @@ pub fn monitor_tick(
                     .unwrap_or_default())
             })
             .unwrap_or_default();
+
+        // A checkpoint of the folder at each edge of a turn: when it starts
+        // (the first report of a session counts) and when it ends. One that
+        // holds the same files as the last is not kept.
+        if moved {
+            match status.state {
+                AgentState::Working => crate::commands::turns::record_in_background(
+                    &workspace,
+                    id,
+                    if previous.is_none() {
+                        "Session start"
+                    } else {
+                        "Turn started"
+                    },
+                ),
+                AgentState::Done => {
+                    crate::commands::turns::record_in_background(&workspace, id, "Turn finished")
+                }
+                _ => {}
+            }
+        }
 
         if moved && status.state.notable() {
             let kind = match status.state {

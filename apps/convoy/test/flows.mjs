@@ -238,6 +238,18 @@ try {
           : [];
       }
       if (cmd === "session_hibernate") { const item = sessions.find((entry) => entry.id === args.id); if (item) item.running = false; return null; }
+      if (cmd === "turns_list") {
+        window.turnsRestored ??= false;
+        return { available: true, turns: [
+          { number: 3, commit: "c3", at: 1766300000, label: "Turn finished", files: 2 },
+          { number: 2, commit: "c2", at: 1766299000, label: "Before: fix the token race", files: 1 },
+          { number: 1, commit: "c1", at: 1766298000, label: "Session start", files: 0 },
+        ] };
+      }
+      if (cmd === "turn_diff") return args.to === null
+        ? { files: [{ status: "M", path: "src/auth.rs" }, { status: "A", path: "src/race.rs" }], patch: "diff --git a/src/auth.rs b/src/auth.rs\n-old\n+new\n" }
+        : { files: [{ status: "M", path: "src/auth.rs" }], patch: "diff --git a/src/auth.rs b/src/auth.rs\n@@ -1 +1 @@\n-old\n+new\n" };
+      if (cmd === "turn_restore") return { number: 4, commit: "c4", at: 1766301000, label: "Before going back to checkpoint 2" };
       if (cmd === "session_fork") {
         const from = sessions.find((entry) => entry.id === args.id);
         sessions.push({ ...from, id: `${from.id}-fork`, title: `${from.title} · fork`, provider_id: "forked", running: false, started: true, view: "terminal" });
@@ -2906,6 +2918,22 @@ try {
   await page.locator('.workbench__bar .crumb--session', { hasText: "Fix login · fork" }).waitFor();
   await page.locator(".toast", { hasText: "The original is unchanged." }).waitFor();
   await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "session_start" && c.args.id === "builder-fork"));
+  // Checkpoints: what a turn changed, and going back to one.
+  await page.locator('.workbench__bar [data-action="session-menu"]').first().click();
+  await page.locator('[data-action="checkpoints"]:not([disabled])').click();
+  await page.locator(".turns__row").nth(2).waitFor();
+  assert.match(await page.locator(".turns__row").nth(1).textContent(), /Before: fix the token race/);
+  await page.locator('.turns__row').first().locator('[data-action="turn-open"]').click();
+  await page.locator(".turns__file", { hasText: "src/auth.rs" }).waitFor();
+  await page.locator(".turns__patch .diff-line--add").first().waitFor();
+  await page.locator('.turns__row').nth(1).locator('[data-action="turn-back"]').click();
+  await page.locator(".turns__file", { hasText: "src/race.rs" }).waitFor();
+  await page.locator('[data-action="turn-back-confirm"]').click();
+  await page.locator(".toast", { hasText: "back at checkpoint 2" }).waitFor();
+  assert(await page.evaluate(() => window.checkCalls.some((c) => c.cmd === "turn_restore" && c.args.number === 2 && c.args.id.startsWith("builder"))));
+  await page.locator(".turns__row").first().waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator(".turns").waitFor({ state: "detached" });
   // Closing a running session's tab puts its agent to sleep once it is not
   // working, so a forgotten session does not hold memory.
   await page.locator('.tab-item[data-tab-open="builder-fork"] [data-tab-close]').click();
@@ -2917,7 +2945,7 @@ try {
   assert.deepEqual(errors, []);
   assert.equal(await page.locator(".toast--error").count(), 0);
   if (process.env.CONVOY_TEST_SCREENSHOT) await page.screenshot({ path: process.env.CONVOY_TEST_SCREENSHOT });
-  console.log("PASS: folder → builder → review → feedback; Linear MCP import → per-task model; sidebar menus; settled dialogs; settings page saves; chat session events, approval, composer and view switch; approvals inbox across sessions; manager sessions with nested helpers, live helper cards and the helpers menu; automations: editor, list, switch, run now, edit, delete; skills: templates, editor and preview, picker in New session, chat chip menu, delete; usage page: tiles, charts, tables, filters, tooltips, prices editor; no browser errors. IPC mocked.");
+  console.log("PASS: folder → builder → review → feedback; Linear MCP import → per-task model; sidebar menus; settled dialogs; settings page saves; chat session events, approval, composer and view switch; approvals inbox across sessions; manager sessions with nested helpers, live helper cards and the helpers menu; automations: editor, list, switch, run now, edit, delete; skills: templates, editor and preview, picker in New session, chat chip menu, delete; usage page: tiles, charts, tables, filters, tooltips, prices editor; checkpoints: turn changes and going back; no browser errors. IPC mocked.");
 } finally {
   await browser?.close();
   await server.close();

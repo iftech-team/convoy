@@ -915,6 +915,20 @@ pub fn chat_send(
         return Err("The message is too long.".into());
     }
     start_chat(&app, &id, &workspace, &terminals, &chats)?;
+    // The folder as it was before this message, recorded before the agent
+    // can touch it.
+    // It is waited for briefly: a very large folder finishes in the
+    // background rather than holding the message up.
+    if let Ok(folder) = crate::commands::turns::folder_of(&workspace, &id) {
+        let label = format!("Before: {}", text.trim());
+        let session = id.clone();
+        let (done, waited) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = convoy_core::Git::default().record_turn(&folder, &session, &label);
+            let _ = done.send(());
+        });
+        let _ = waited.recv_timeout(std::time::Duration::from_millis(1500));
+    }
     chats.send(&id, &text, &images)
 }
 
