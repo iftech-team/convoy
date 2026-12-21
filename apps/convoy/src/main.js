@@ -1122,6 +1122,14 @@ const ACTIONS = {
   "project-settings": () => openProjectSettings(),
   "project-tracker": () => openProjectSettings("tracker"),
   "project-pipeline": () => openProjectSettings("pipeline"),
+  "project-file-write": async () => {
+    const path = await call("project_file_write", { id: state.projectDraft.id });
+    if (!path) return;
+    toast(t("Wrote {path}. Commit it so your team gets the same settings.", { path }));
+    const found = await attempt("project_file_status", { id: state.projectDraft.id });
+    state.projectFile = found.ok ? found.value : null;
+    render();
+  },
   // Home's "How it works": the three steps, shown or put away.
   "home-flow": () => {
     state.homeFlow = !(state.homeFlow ?? !(state.allTasks ?? []).length);
@@ -3188,6 +3196,8 @@ async function openProjectSettings(tab) {
   if (typeof tab === "string") state.projectSettingsTab = tab;
   if (!(await reloadProjectDraft())) return;
   await loadProjectLink();
+  const found = await attempt("project_file_status", { id: state.projectDraft.id });
+  state.projectFile = found.ok ? found.value : null;
   const icon = state.projectDraft.icon ?? "";
   state.iconTab = icon.startsWith("sf:") ? "symbol" : /^(gh|img):/.test(icon) ? "image" : "emoji";
   state.page = "project";

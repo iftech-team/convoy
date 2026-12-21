@@ -62,7 +62,8 @@ pub fn global_instructions(settings: &Settings, role: Role) -> Option<&str> {
 /// A role's instructions in a project: the project's, the global ones, or
 /// the built-in text, in that order. Empty for a builder nobody instructed.
 pub fn brief(settings: &Settings, project: &Project, role: Role) -> String {
-    project_instructions(project, role)
+    let project = crate::project_file::effective(project);
+    project_instructions(&project, role)
         .or_else(|| global_instructions(settings, role))
         .unwrap_or_else(|| builtin(role))
         .to_string()

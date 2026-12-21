@@ -451,3 +451,24 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 }
+
+/// What the repository's `convoy.json` holds for a project: nothing, its
+/// values, or why it cannot be used.
+#[tauri::command]
+pub fn project_file_status(
+    id: String,
+    workspace: State<'_, Workspace>,
+) -> Result<convoy_core::project_file::Found, String> {
+    let path = workspace.act(|core| Ok(core.project(&id)?.path.clone()))?;
+    Ok(convoy_core::project_file::read(&path))
+}
+
+/// Writes a `convoy.json` from the project's settings, for the team to
+/// commit. Never replaces one.
+#[tauri::command]
+pub fn project_file_write(id: String, workspace: State<'_, Workspace>) -> Result<String, String> {
+    let project = workspace.act(|core| Ok(core.project(&id)?.clone()))?;
+    convoy_core::project_file::write_starter(&project)
+        .map(|path| path.to_string_lossy().into_owned())
+        .map_err(|error| error.to_string())
+}

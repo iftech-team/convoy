@@ -217,7 +217,7 @@ pub fn plan_create(
             && !session.is_archived(),
         "Create a worktree on a new, stopped coding session."
     );
-    let project = workspace.project(&session.project_id)?.clone();
+    let project = crate::project_file::effective(workspace.project(&session.project_id)?);
     let (shared_paths, setup_command) = setup_parts(workspace, &project);
     Ok(CreatePlan {
         session_id: id.to_string(),
@@ -237,6 +237,7 @@ pub fn setup_parts(
     project: &crate::model::Project,
 ) -> (Vec<String>, Option<String>) {
     let settings = workspace.settings();
+    let project = &crate::project_file::effective(project);
     let mut shared: Vec<String> = Vec::new();
     for line in settings
         .worktree_shared
@@ -351,6 +352,15 @@ pub fn remove(workspace: &mut Workspace, git: &Git, plan: &RemovePlan) -> Result
 
 /// The blocking half: Git removes the checkout, or refuses because it is dirty.
 pub fn remove_checkout(git: &Git, plan: &RemovePlan) -> Result<()> {
+    // The repository's cleanup first (stopping containers, say), in the
+    // folder about to go. Its failure does not keep the folder.
+    if let Some(command) = crate::project_file::cleanup_command(&plan.directory) {
+        let (program, arguments) = crate::provider::launch::shell_command(command);
+        let spec = ProcessSpec::new(program, arguments)
+            .cwd(&plan.directory)
+            .timeout(Duration::from_secs(120));
+        let _ = crate::process::StdRunner.run(&spec);
+    }
     git.run(
         &plan.project_path,
         &["worktree", "remove", &plan.directory.to_string_lossy()],

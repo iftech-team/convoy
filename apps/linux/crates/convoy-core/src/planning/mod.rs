@@ -766,10 +766,13 @@ impl Workspace {
                 // The builder opens the request itself: the way the project
                 // writes one — its template, its skill — comes with it.
                 PublishMode::Pr => {
-                    let own = state
+                    let effective = state
                         .projects
                         .iter()
                         .find(|project| project.id == task.project_id)
+                        .map(crate::project_file::effective);
+                    let own = effective
+                        .as_ref()
                         .and_then(|project| {
                             crate::roles::project_instructions(project, crate::model::Role::Pr)
                         })

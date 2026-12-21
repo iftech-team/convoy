@@ -142,7 +142,9 @@ impl Context<'_> {
 }
 
 pub fn max_rounds(project: &Project) -> u32 {
-    project.max_fix_rounds.unwrap_or(DEFAULT_MAX_FIX_ROUNDS)
+    crate::project_file::effective(project)
+        .max_fix_rounds
+        .unwrap_or(DEFAULT_MAX_FIX_ROUNDS)
 }
 
 /// Whether the task still needs a review in its current round.

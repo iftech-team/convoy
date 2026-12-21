@@ -126,7 +126,7 @@ pub fn task_branch(workspace: &Workspace, task: &Task) -> String {
     let prefix = workspace
         .project(&task.project_id)
         .ok()
-        .and_then(|project| project.branch_prefix.clone())
+        .and_then(|project| crate::project_file::effective(project).branch_prefix)
         .or_else(|| Some(workspace.settings().branch_prefix.clone()))
         .map(|prefix| prefix.trim().trim_matches('/').to_string())
         .filter(|prefix| !prefix.is_empty())

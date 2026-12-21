@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/iftech-team/convoy/main/docs/convoy.schema.json",
+  "title": "convoy.json",
+  "description": "Project settings for Convoy, checked into the repository. They fill what a person has not set for the project in Convoy; what they set wins.",
+  "type": "object",
+  "additionalProperties": false,
+  "$defs": {
+    "commands": {
+      "description": "One command, or several run in order.",
+      "oneOf": [
+        { "type": "string" },
+        { "type": "array", "items": { "type": "string" } }
+      ]
+    }
+  },
+  "properties": {
+    "$schema": { "type": "string" },
+    "setup": { "$ref": "#/$defs/commands", "description": "Run once in each new worktree, after shared files are copied." },
+    "run": { "type": "string", "description": "Starts the app for preview. $CONVOY_PORT holds a port of its own for each worktree." },
+    "test": { "$ref": "#/$defs/commands", "description": "The checks QA runs before a review or a QA agent." },
+    "cleanup": { "$ref": "#/$defs/commands", "description": "Run in a worktree before Convoy removes it." },
+    "shared": { "type": "array", "items": { "type": "string" }, "description": "Gitignored files copied into each new worktree, such as .env. Existing files are never replaced." },
+    "base": { "type": "string", "description": "The ref new worktrees start from and requests target, such as origin/develop." },
+    "branchPrefix": { "type": "string", "description": "The prefix of task branches." },
+    "maxFixRounds": { "type": "integer", "minimum": 0, "description": "How many times a task goes back to its builder before it needs attention." },
+    "roles": {
+      "type": "object",
+      "description": "Instructions for each role.",
+      "additionalProperties": false,
+      "properties": {
+        "plan": { "type": "string" },
+        "build": { "type": "string" },
+        "review": { "type": "string" },
+        "qa": { "type": "string" },
+        "docs": { "type": "string" },
+        "pr": { "type": "string" }
+      }
+    }
+  }
+}

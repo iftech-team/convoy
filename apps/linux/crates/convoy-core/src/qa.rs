@@ -108,6 +108,7 @@ pub fn commands(text: &str) -> Vec<String> {
 
 /// Whether a project has anything to test with.
 pub fn configured(project: &crate::model::Project) -> bool {
+    let project = crate::project_file::effective(project);
     project.qa_agent.is_some()
         || !commands(project.test_commands.as_deref().unwrap_or("")).is_empty()
 }
@@ -120,7 +121,7 @@ pub fn begin(workspace: &mut Workspace, task_id: &str) -> Result<Plan> {
         task.status != TaskStatus::Building,
         "Stop the task's session before testing it."
     );
-    let project = workspace.project(&task.project_id)?.clone();
+    let project = crate::project_file::effective(workspace.project(&task.project_id)?);
     ensure!(
         configured(&project),
         "Set up test commands or a QA agent in the project's settings first."
@@ -181,7 +182,12 @@ fn extra_checks(workspace: &Workspace, task: &Task) -> Vec<ExtraChecks> {
                 .find(|checkout| checkout.project_id == project.id)
                 .map(|checkout| checkout.directory.clone())
                 .unwrap_or_else(|| project.path.clone()),
-            commands: commands(project.test_commands.as_deref().unwrap_or("")),
+            commands: commands(
+                crate::project_file::effective(project)
+                    .test_commands
+                    .as_deref()
+                    .unwrap_or(""),
+            ),
         })
         .filter(|repository| !repository.commands.is_empty())
         .collect()

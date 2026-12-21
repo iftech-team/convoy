@@ -4,6 +4,20 @@
 
 export default {
   strings: {
+    "Tests": "Тесты",
+    "Cleanup": "Очистка",
+    "Shared paths": "Общие файлы",
+    "Base ref": "Базовая ветка",
+    "Fix rounds": "Круги исправлений",
+    "Role instructions": "Инструкции ролей",
+    "The file is empty.": "Файл пуст.",
+    "convoy.json cannot be used: {error}": "convoy.json не используется: {error}",
+    "No convoy.json in this repository": "В репозитории нет convoy.json",
+    "Writes these settings into a file at the top of the repository, for your team to commit.": "Записывает эти настройки в файл в корне репозитория — закоммитьте его, и команда получит то же самое.",
+    "Create convoy.json": "Создать convoy.json",
+    "Shared with the team: convoy.json": "Общее с командой: convoy.json",
+    "Settings checked into the repository. They fill what is not set here; what you set here wins.": "Настройки, закоммиченные в репозиторий. Они заполняют то, что не задано здесь; заданное здесь важнее.",
+    "Wrote {path}. Commit it so your team gets the same settings.": "Записан {path}. Закоммитьте его, чтобы у команды были те же настройки.",
     "Shift-click another line to cover more.": "Shift-клик по другой строке расширит выбор.",
     "What should change here?": "Что здесь нужно изменить?",
     "Add comment": "Добавить комментарий",

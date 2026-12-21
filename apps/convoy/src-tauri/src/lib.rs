@@ -204,6 +204,8 @@ pub fn run() {
             commands::turns::turn_record,
             commands::turns::turn_diff,
             commands::turns::turn_restore,
+            commands::project::project_file_status,
+            commands::project::project_file_write,
             pull_requests::pr_show,
             pull_requests::pr_find,
             pull_requests::pr_watch,

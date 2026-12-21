@@ -490,6 +490,46 @@ const PAGE_TABS = [
   ["advanced", "Advanced"],
 ];
 
+/// The repository's convoy.json: what it gives this project, or how to
+/// start one from these settings.
+function projectFile() {
+  const found = state.projectFile;
+  if (!found) return "";
+  const ROLE_NAMES = { plan: "Planner", build: "Builder", review: "Reviewer", qa: "QA", docs: "Documentation", pr: "Pull request" };
+  let body;
+  if (found.state === "read") {
+    const file = found.file;
+    const list = (value) => (Array.isArray(value) ? value.join(" · ") : value ?? "");
+    const rows = [
+      ["Setup", list(file.setup)],
+      ["Run", file.run],
+      ["Tests", list(file.test)],
+      ["Cleanup", list(file.cleanup)],
+      ["Shared paths", (file.shared ?? []).join(" · ")],
+      ["Base ref", file.base],
+      ["Branch prefix", file.branchPrefix],
+      ["Fix rounds", file.maxFixRounds ? String(file.maxFixRounds) : ""],
+      ["Role instructions", Object.keys(file.roles ?? {}).map((role) => t(ROLE_NAMES[role] ?? role)).join(" · ")],
+    ].filter(([, value]) => value);
+    body = rows.length
+      ? rows.map(([name, value]) => row(t(name), "", `<code class="project-file__value">${escape(shorten(value, 80))}</code>`)).join("")
+      : `<div class="pref-empty">${escape(t("The file is empty."))}</div>`;
+  } else if (found.state === "broken") {
+    body = `<div class="qa-panel__findings">${escape(t("convoy.json cannot be used: {error}", { error: found.error }))}</div>`;
+  } else {
+    body = row(
+      t("No convoy.json in this repository"),
+      t("Writes these settings into a file at the top of the repository, for your team to commit."),
+      button({ label: t("Create convoy.json"), icon: "plus", action: "project-file-write" }),
+    );
+  }
+  return groupBox(
+    t("Shared with the team: convoy.json"),
+    body,
+    t("Settings checked into the repository. They fill what is not set here; what you set here wins."),
+  );
+}
+
 export function projectSettingsPage() {
   const project = state.projectDraft;
   if (!project) return "";
@@ -544,7 +584,8 @@ export function projectSettingsPage() {
         }
         ${
           tab === "advanced"
-            ? `${groupBox(
+            ? `${projectFile()}
+        ${groupBox(
           t("Git & worktrees"),
           `${row(t("Base ref for worktrees"), t("Empty starts from the current HEAD."), text("base_ref", project.base_ref, "main"))}
            ${row(t("Branch prefix"), t("Global: {prefix}", { prefix: state.settings.branch_prefix || "convoy" }), text("branch_prefix", project.branch_prefix, "feature"))}

@@ -264,7 +264,7 @@ pub struct Published {
 }
 
 fn base_of(project: &crate::model::Project) -> Option<String> {
-    project
+    crate::project_file::effective(project)
         .base_ref
         .as_deref()
         .map(|base| base.strip_prefix("origin/").unwrap_or(base).to_string())

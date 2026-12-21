@@ -26,6 +26,7 @@ pub mod patterns;
 pub mod pipeline;
 pub mod plan;
 pub mod pr;
+pub mod project_file;
 pub mod planning;
 pub mod platform;
 pub mod process;

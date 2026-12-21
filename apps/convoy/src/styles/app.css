@@ -8889,3 +8889,8 @@ select:disabled {
   gap: var(--space-1);
   min-width: 0;
 }
+
+.project-file__value {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
