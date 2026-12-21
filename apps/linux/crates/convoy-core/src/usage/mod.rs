@@ -1,11 +1,13 @@
 //! Token usage and its estimated cost, read from the transcripts Claude Code
 //! and Codex keep on disk — every conversation on the computer, not only the
-//! ones Convoy started.
+//! ones Convoy started — and from the turns of ACP agents such as Antigravity
+//! that Convoy wrote down itself ([`ledger`]).
 //!
 //! [`scan`] keeps a per-file cache up to date; [`report`] turns it into what
 //! the Usage page shows for a range of local days, a project and an agent.
 //! [`prices`] holds the editable table the cost is estimated from.
 
+pub mod ledger;
 pub mod prices;
 pub mod scan;
 #[cfg(test)]
@@ -88,6 +90,8 @@ pub struct Query {
     pub days: u32,
     pub project_id: Option<String>,
     pub agent: Option<Agent>,
+    /// With `agent` ACP: only this ACP agent.
+    pub acp_agent: Option<String>,
     /// Seconds since the epoch.
     pub now: i64,
 }
@@ -99,6 +103,8 @@ pub struct Day {
     pub day: String,
     pub claude: u64,
     pub codex: u64,
+    /// ACP agents, such as Antigravity, together.
+    pub acp: u64,
     /// Estimated dollars for the priced part.
     pub cost: f64,
 }
@@ -106,6 +112,8 @@ pub struct Day {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ModelRow {
     pub agent: Agent,
+    /// Which ACP agent, for an ACP row.
+    pub acp_agent: Option<String>,
     pub model: String,
     pub tokens: Tokens,
     pub total: u64,
@@ -125,6 +133,7 @@ pub struct ProjectRow {
     pub partial: bool,
     pub claude: u64,
     pub codex: u64,
+    pub acp: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -183,18 +192,28 @@ pub fn report(
     let earliest = first.min(heat_first);
 
     let mut projects_by_cwd: HashMap<&str, Option<String>> = HashMap::new();
-    let mut by_day: BTreeMap<i64, (u64, u64, f64)> = BTreeMap::new();
+    let mut by_day: BTreeMap<i64, (u64, u64, u64, f64)> = BTreeMap::new();
     let mut heat: BTreeMap<i64, u64> = BTreeMap::new();
-    let mut by_model: BTreeMap<(&'static str, String), Tokens> = BTreeMap::new();
-    let mut by_project: BTreeMap<Option<String>, (Tokens, f64, bool, u64, u64)> = BTreeMap::new();
+    let mut by_model: BTreeMap<(&'static str, Option<String>, String), Tokens> = BTreeMap::new();
+    let mut by_project: BTreeMap<Option<String>, (Tokens, f64, bool, u64, u64, u64)> = BTreeMap::new();
     let mut price_of: HashMap<String, Option<&Price>> = HashMap::new();
 
-    for state in cache.files.values() {
+    for (path, state) in &cache.files {
         let Some(agent) = state.agent else {
             continue;
         };
         if query.agent.is_some_and(|wanted| wanted != agent) {
             continue;
+        }
+        let acp_agent = (agent == Agent::Acp)
+            .then(|| ledger::agent_of(Path::new(path)))
+            .flatten();
+        if agent == Agent::Acp {
+            if let Some(wanted) = &query.acp_agent {
+                if acp_agent.as_deref() != Some(wanted.as_str()) {
+                    continue;
+                }
+            }
         }
         for (slot, model, cwd, counts) in &state.buckets {
             let day = local_day(zone, slot * SLOT);
@@ -236,11 +255,11 @@ pub fn report(
             match agent {
                 Agent::Claude => entry.0 += total,
                 Agent::Codex => entry.1 += total,
-                Agent::Acp => {}
+                Agent::Acp => entry.2 += total,
             }
-            entry.2 += cost.unwrap_or(0.0);
+            entry.3 += cost.unwrap_or(0.0);
             by_model
-                .entry((agent.as_str(), model))
+                .entry((agent.as_str(), acp_agent.clone(), model))
                 .or_default()
                 .add(&tokens);
             let row = by_project.entry(project).or_default();
@@ -250,18 +269,19 @@ pub fn report(
             match agent {
                 Agent::Claude => row.3 += total,
                 Agent::Codex => row.4 += total,
-                Agent::Acp => {}
+                Agent::Acp => row.5 += total,
             }
         }
     }
 
     let days: Vec<Day> = (first..=today)
         .map(|day| {
-            let (claude, codex, cost) = by_day.get(&day).copied().unwrap_or_default();
+            let (claude, codex, acp, cost) = by_day.get(&day).copied().unwrap_or_default();
             Day {
                 day: date(day),
                 claude,
                 codex,
+                acp,
                 cost,
             }
         })
@@ -276,8 +296,13 @@ pub fn report(
     let mut models: Vec<ModelRow> = by_model
         .into_iter()
         .filter(|(_, tokens)| tokens.total() > 0)
-        .map(|((agent, model), tokens)| ModelRow {
-            agent: Agent::parse(agent).unwrap_or(Agent::Claude),
+        .map(|((agent, acp_agent, model), tokens)| ModelRow {
+            agent: if agent == Agent::Acp.as_str() {
+                Agent::Acp
+            } else {
+                Agent::parse(agent).unwrap_or(Agent::Claude)
+            },
+            acp_agent,
             cost: prices::cost(prices::find(prices, &model), &tokens),
             model,
             total: tokens.total(),
@@ -290,7 +315,7 @@ pub fn report(
         .into_iter()
         .filter(|(_, row)| row.0.total() > 0)
         .map(
-            |(project_id, (tokens, cost, partial, claude, codex))| ProjectRow {
+            |(project_id, (tokens, cost, partial, claude, codex, acp))| ProjectRow {
                 project_id,
                 total: tokens.total(),
                 tokens,
@@ -298,6 +323,7 @@ pub fn report(
                 partial,
                 claude,
                 codex,
+                acp,
             },
         )
         .collect();
@@ -313,7 +339,7 @@ pub fn report(
         .map(|row| row.model.clone())
         .collect();
     Report {
-        active_days: days.iter().filter(|day| day.claude + day.codex > 0).count(),
+        active_days: days.iter().filter(|day| day.claude + day.codex + day.acp > 0).count(),
         cost: models.iter().filter_map(|row| row.cost).sum(),
         top_model: models.first().map(|row| row.model.clone()),
         total: tokens.total(),

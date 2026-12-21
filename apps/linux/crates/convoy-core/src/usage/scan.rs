@@ -203,6 +203,17 @@ pub fn sources(homes: &[PathBuf]) -> Vec<Source> {
     result
 }
 
+/// The ACP agents' ledgers Convoy keeps in `folder` (see [`super::ledger`]).
+pub fn ledger_sources(folder: &Path) -> Vec<Source> {
+    super::ledger::files(folder)
+        .into_iter()
+        .map(|path| Source {
+            agent: Agent::Acp,
+            path,
+        })
+        .collect()
+}
+
 /// FNV-1a: a stable fingerprint with no dependency.
 pub fn fingerprint(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -355,9 +366,17 @@ fn read_file(
         match agent {
             Agent::Claude => claude_line(&line, key, state, owners, &mut lookup),
             Agent::Codex => codex_line(&line, state, &mut lookup),
-            Agent::Acp => {}
+            Agent::Acp => ledger_line(&line, state, &mut lookup),
         }
     }
+}
+
+fn ledger_line(line: &[u8], state: &mut FileState, lookup: &mut HashMap<(i64, u32, u32), u32>) {
+    let Ok(entry) = serde_json::from_slice::<super::ledger::Entry>(line) else {
+        return;
+    };
+    let model = if entry.model.is_empty() { "unknown" } else { entry.model.as_str() };
+    state.add(lookup, entry.at.div_euclid(SLOT), model, &entry.cwd, entry.tokens().to_array());
 }
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {

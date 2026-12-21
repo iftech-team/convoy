@@ -18,7 +18,7 @@ export function installUsage({ render }) {
   state.usageView = {
     days: RANGES.includes(remembered.days) ? remembered.days : 30,
     project: "",
-    agent: ["claude", "codex"].includes(remembered.agent) ? remembered.agent : "",
+    agent: ["claude", "codex"].includes(remembered.agent) || /^acp:[a-z0-9-]+$/.test(remembered.agent ?? "") ? remembered.agent : "",
     table: false,
     data: null,
     loading: false,

@@ -259,7 +259,11 @@ impl Chats {
                             .is_some_and(|chat| Arc::ptr_eq(&chat.handle, &handle))
                     })
                     .unwrap_or(false);
-                let silent = handle.driver.lock().map(|driver| !driver.ready()).unwrap_or(false);
+                let silent = handle
+                    .driver
+                    .lock()
+                    .map(|driver| !driver.ready())
+                    .unwrap_or(false);
                 if same && silent {
                     handle.emit(
                         &id,
@@ -672,6 +676,53 @@ impl<R: Runtime> Window<R> {
         }
     }
 
+    /// Adds an ACP turn's tokens to its agent's usage ledger, under the model
+    /// the agent says is current, else the one the session asked for.
+    fn count(&self, id: &str, usage: &convoy_core::chat::event::Usage, workspace: &Workspace) {
+        let found = workspace.act(|core| {
+            let session = core
+                .state()
+                .sessions
+                .iter()
+                .find(|session| session.id == id)
+                .cloned();
+            let directory = convoy_core::session::directory_for(core, id).ok();
+            Ok(session.map(|session| (session.acp_agent, session.model, directory)))
+        });
+        let Ok(Some((Some(acp_agent), chosen, directory))) = found else {
+            return;
+        };
+        let current = self
+            .app
+            .try_state::<Arc<Chats>>()
+            .and_then(|chats| chats.models(id))
+            .and_then(|event| match event {
+                ChatEvent::Models { models, model, .. } => {
+                    model.or_else(|| models.into_iter().find(|m| m.is_default).map(|m| m.id))
+                }
+                _ => None,
+            });
+        let entry = convoy_core::usage::ledger::Entry {
+            at: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|value| value.as_secs() as i64)
+                .unwrap_or(0),
+            model: current.or(chosen).unwrap_or_default(),
+            cwd: directory
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            input: usage.input,
+            output: usage.output,
+            cache_read: usage.cache_read,
+            cache_write: usage.cache_write,
+        };
+        if let Err(error) =
+            convoy_core::usage::ledger::append(&workspace.storage.acp_usage(), &acp_agent, &entry)
+        {
+            eprintln!("convoy: could not count the tokens of {id}: {error}");
+        }
+    }
+
     fn record(&self, id: &str, event: &ChatEvent) {
         let Some(workspace) = self.app.try_state::<Workspace>() else {
             return;
@@ -682,6 +733,11 @@ impl<R: Runtime> Window<R> {
                 changed |= workspace
                     .act(|core| convoy_core::session::record_provider_id(core, id, provider_id))
                     .unwrap_or(false);
+            }
+            // An ACP agent keeps no transcript the Usage page can read, so
+            // its turns are written down here.
+            ChatEvent::TurnEnded { usage, .. } if self.acp_record.is_some() => {
+                self.count(id, usage, &workspace);
             }
             ChatEvent::TextDone { text, .. } | ChatEvent::ToolResult { output: text, .. }
                 if text.contains("/pull/")
@@ -1110,7 +1166,7 @@ mod tests {
             r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"acp-1"}}"#,
             update("Hel"),
             update("lo"),
-            r#"{"jsonrpc":"2.0","id":11,"result":{"stopReason":"end_turn"}}"#,
+            r#"{"jsonrpc":"2.0","id":11,"result":{"stopReason":"end_turn","usage":{"inputTokens":120,"outputTokens":30,"cachedReadTokens":20}}}"#,
         );
         let chats = Arc::new(Chats::new());
         let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
@@ -1143,7 +1199,9 @@ mod tests {
             &session_id,
         ));
         assert!(
-            events.iter().any(|event| matches!(event, ChatEvent::User { text, .. } if text == "hi")),
+            events
+                .iter()
+                .any(|event| matches!(event, ChatEvent::User { text, .. } if text == "hi")),
             "{events:?}"
         );
         let texts: Vec<&str> = events
@@ -1154,11 +1212,22 @@ mod tests {
             })
             .collect();
         assert_eq!(texts, vec!["Hello"], "{events:?}");
-        assert!(events.iter().any(|event| matches!(event, ChatEvent::TurnEnded { .. })));
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, ChatEvent::TurnEnded { .. })));
 
         let core = CoreWorkspace::load(storage.workspace_file()).unwrap();
         let session = core.session(&session_id).unwrap();
         assert_eq!(session.provider_id, "acp-1");
+
+        // The turn's tokens are on the Usage page's ledger, under its agent.
+        let ledger = std::fs::read_to_string(storage.acp_usage().join("opencode.jsonl")).unwrap();
+        let entry: convoy_core::usage::ledger::Entry = serde_json::from_str(ledger.trim()).unwrap();
+        assert_eq!((entry.input, entry.output, entry.cache_read), (100, 30, 20));
+        assert_eq!(
+            std::fs::canonicalize(&entry.cwd).unwrap(),
+            std::fs::canonicalize(&project).unwrap()
+        );
     }
 
     /// An agent that dies before its handshake explains itself through

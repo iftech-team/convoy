@@ -2,13 +2,15 @@
  *
  * Series colours are the data-viz reference palette's first two slots,
  * validated against this window's surfaces (#ffffff light, #131316 dark):
- * Claude is slot 1 (blue), Codex slot 2 (orange), in every chart, whatever
+ * Claude is slot 1 (blue), Codex slot 2 (orange), ACP agents such as
+ * Antigravity slot 3 (green), in every chart, whatever
  * the filters. The heatmap is one hue, light to dark. Text never wears a
  * series colour; a swatch beside it carries the identity. */
 
 :root {
   --series-claude: #2a78d6;
   --series-codex: #eb6834;
+  --series-acp: #1f9d6e;
   --heat-0: #f1f1f3;
   --heat-1: #cde2fb;
   --heat-2: #86b6ef;
@@ -23,6 +25,7 @@
   :root:not([data-theme="light"]) {
     --series-claude: #3987e5;
     --series-codex: #d95926;
+    --series-acp: #2fb47f;
     --heat-0: #1f1f24;
     --heat-1: #104281;
     --heat-2: #1c5cab;
@@ -37,6 +40,7 @@
 :root[data-theme="dark"] {
   --series-claude: #3987e5;
   --series-codex: #d95926;
+  --series-acp: #2fb47f;
   --heat-0: #1f1f24;
   --heat-1: #104281;
   --heat-2: #1c5cab;
@@ -247,6 +251,20 @@
   fill: var(--series-codex);
 }
 
+.usage-swatch--acp,
+.usage-bar--acp,
+.usage-tip__key--acp {
+  background: var(--series-acp);
+  fill: var(--series-acp);
+}
+
+/* An ACP model row names its agent: its models are not the agent's own. */
+.usage-agent {
+  margin-left: 6px;
+  color: var(--text-muted);
+  font-size: 0.92em;
+}
+
 .usage-toggle {
   gap: 5px;
 }
@@ -425,6 +443,22 @@ rect.usage-heat:focus-visible {
 
 .usage-table__share {
   width: 120px;
+}
+
+/* A narrow card with three agents' columns keeps the share as a number, so
+ * the cost column stays in view. */
+.usage-columns .usage-table-wrap {
+  container-type: inline-size;
+}
+
+@container (max-width: 600px) {
+  .usage-table__share {
+    width: auto;
+  }
+
+  .usage-table .usage-meter {
+    display: none;
+  }
 }
 
 .usage-meter {

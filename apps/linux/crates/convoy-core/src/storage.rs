@@ -206,6 +206,12 @@ impl Storage {
         self.root.join("acp-chats")
     }
 
+    /// The tokens ACP agents reported, a ledger per agent: they keep no
+    /// transcript the Usage page could read (see `usage::ledger`).
+    pub fn acp_usage(&self) -> PathBuf {
+        self.root.join("acp-usage")
+    }
+
     /// ACP agents Convoy downloads itself, the registry's last copy, and
     /// the registry's icons.
     pub fn acp_agents(&self) -> PathBuf {

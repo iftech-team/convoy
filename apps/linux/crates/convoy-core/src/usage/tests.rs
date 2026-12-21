@@ -366,6 +366,7 @@ fn query(days: u32, now: &str) -> Query {
         days,
         project_id: None,
         agent: None,
+        acp_agent: None,
         now: crate::time::parse_iso8601(now).unwrap(),
     }
 }
@@ -696,6 +697,7 @@ fn real_transcripts() {
             days: 90,
             project_id: None,
             agent: None,
+            acp_agent: None,
             now: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
@@ -723,4 +725,44 @@ fn real_transcripts() {
         codex.cache_read
     );
     println!("last 90 days: {} tokens, est. ${:.2} for priced models, {} active days, {} models, {} unpriced", report.total, report.cost, report.active_days, report.models.len(), report.unpriced.len());
+}
+
+#[test]
+fn an_acp_agents_ledger_is_read_and_reported_under_its_name() {
+    let folder = std::env::temp_dir().join(format!("convoy-usage-ledger-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let at = crate::time::parse_iso8601("2026-03-10T12:00:00Z").unwrap();
+    for input in [100, 200] {
+        ledger::append(
+            &folder,
+            "antigravity",
+            &ledger::Entry {
+                at,
+                model: "gemini-3-pro".into(),
+                cwd: "/home/u/work/api".into(),
+                input,
+                output: 10,
+                cache_read: 50,
+                cache_write: 0,
+            },
+        )
+        .unwrap();
+    }
+    let mut cache = Cache::default();
+    let sources = scan::ledger_sources(&folder);
+    assert_eq!(sources.len(), 1);
+    scan::scan(&mut cache, &sources, &mut |_| {});
+    // A rescan with nothing new adds nothing.
+    scan::scan(&mut cache, &sources, &mut |_| {});
+    let mut q = query(7, "2026-03-12T12:00:00Z");
+    let all = report(&cache, &[], Path::new("/home/u"), &prices::defaults(), &RuleZone::default(), &q);
+    assert_eq!(all.total, (100 + 200) + 2 * 10 + 2 * 50);
+    assert_eq!(all.days.iter().map(|d| d.acp).sum::<u64>(), all.total);
+    assert_eq!(all.models[0].acp_agent.as_deref(), Some("antigravity"));
+    assert_eq!(all.models[0].tokens.requests, 2);
+    q.agent = Some(Agent::Acp);
+    q.acp_agent = Some("opencode".into());
+    let other = report(&cache, &[], Path::new("/home/u"), &prices::defaults(), &RuleZone::default(), &q);
+    assert_eq!(other.total, 0);
+    let _ = std::fs::remove_dir_all(&folder);
 }

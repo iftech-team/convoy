@@ -1,5 +1,6 @@
 //! The Usage page: tokens and estimated cost from every Claude Code and Codex
-//! transcript on this computer. The rules are `convoy_core::usage`; this keeps
+//! transcript on this computer, and the turns of ACP agents such as
+//! Antigravity that Convoy wrote down. The rules are `convoy_core::usage`; this keeps
 //! the cache in memory, scans in the background and tells the window when
 //! fresher numbers are ready (`usage:updated`).
 
@@ -102,7 +103,8 @@ fn refresh(
     std::thread::spawn(move || {
         let file = storage.usage_cache();
         let mut cache = (*start).clone();
-        let sources = scan::sources(&homes);
+        let mut sources = scan::sources(&homes);
+        sources.extend(scan::ledger_sources(&storage.acp_usage()));
         scan::scan(&mut cache, &sources, &mut |partial| {
             let _ = partial.save(&file);
         });
@@ -154,10 +156,19 @@ pub async fn usage_stats(
         .lock()
         .map(|at| at.is_none())
         .unwrap_or(true);
+    // `claude`, `codex`, `acp` (every ACP agent) or `acp:<id>`.
+    let (agent, acp_agent) = match agent.as_deref().filter(|value| !value.is_empty()) {
+        Some("acp") => (Some(Agent::Acp), None),
+        Some(value) => convoy_core::provider::acp_agents::parse_key(value)
+            .map(|(agent, acp)| (Some(agent), acp))
+            .unwrap_or((None, None)),
+        None => (None, None),
+    };
     let query = Query {
         days: days.clamp(1, 366),
         project_id: project_id.filter(|id| !id.is_empty()),
-        agent: agent.as_deref().and_then(Agent::parse),
+        agent,
+        acp_agent,
         now: now(),
     };
     let cache = cached(&usage, &storage);

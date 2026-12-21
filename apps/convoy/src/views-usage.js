@@ -1,12 +1,15 @@
 // The Usage page: tokens and an estimated cost, read from every Claude Code
-// and Codex transcript on this computer, and the price table it uses.
+// and Codex transcript on this computer and the turns ACP agents such as
+// Antigravity reported to Convoy, and the price table it uses.
 //
 // Charts follow the data-viz rules: one hue per agent that never moves
-// (Claude slot 1, Codex slot 2, validated against both surfaces), thin
+// (Claude slot 1, Codex slot 2, ACP agents slot 3, validated against both
+// surfaces), thin
 // marks with a 2px surface gap, hairline grid, a legend whenever two series
 // show, text in text colours, and a table for every value a tooltip shows.
 
 import { agentIcon, icons } from "./icons.js";
+import { acpAgent } from "./agents.js";
 import { button, escape, plural } from "./ui.js";
 import { state } from "./state.js";
 import { language, t } from "./i18n.js";
@@ -16,6 +19,20 @@ const AGENTS = [
   ["claude", "Claude"],
   ["codex", "Codex"],
 ];
+
+/// An ACP agent's name, from its id: `Antigravity` for `antigravity`.
+const acpName = (id) => acpAgent(`acp:${id}`)?.name ?? (id ? id[0].toUpperCase() + id.slice(1) : t("Other agents"));
+
+/// The ACP agents with usage in the report, by id.
+const acpIds = (data) => [...new Set((data?.models ?? []).filter((row) => row.agent === "acp" && row.acp_agent).map((row) => row.acp_agent))];
+
+/// The ACP series' name: the agent's own when there is one, else all of them.
+let acpSeries = "";
+const agentLabel = (key) =>
+  key === "acp" ? (acpSeries ? acpName(acpSeries) : t("Other agents")) : (AGENTS.find(([name]) => name === key)?.[1] ?? key);
+
+/// A model row's icon: an ACP row wears its own agent's.
+const rowIcon = (row) => agentIcon(row.agent === "acp" && row.acp_agent ? `acp:${row.acp_agent}` : row.agent, 13);
 
 // ---------------------------------------------------------------- formats --
 
@@ -81,7 +98,7 @@ function dayChart(days, agents) {
     });
     const total = agents.reduce((sum, agent) => sum + day[agent], 0);
     const rows = [
-      ...agents.map((agent) => ({ value: compact(day[agent]), label: AGENTS.find(([key]) => key === agent)[1], key: agent })),
+      ...agents.map((agent) => ({ value: compact(day[agent]), label: agentLabel(agent), key: agent })),
       ...(agents.length > 1 ? [{ value: compact(total), label: t("Total") }] : []),
       { value: money(day.cost), label: t("Estimated cost") },
     ];
@@ -109,7 +126,7 @@ function dayTable(days, agents) {
   return `
     <div class="usage-table-wrap" data-scroll="usage-days">
       <table class="usage-table">
-        <thead><tr><th>${escape(t("Day"))}</th>${agents.map((agent) => `<th class="num">${escape(AGENTS.find(([key]) => key === agent)[1])}</th>`).join("")}<th class="num">${escape(t("Estimated cost"))}</th></tr></thead>
+        <thead><tr><th>${escape(t("Day"))}</th>${agents.map((agent) => `<th class="num">${escape(agentLabel(agent))}</th>`).join("")}<th class="num">${escape(t("Estimated cost"))}</th></tr></thead>
         <tbody>${[...days]
           .reverse()
           .map((day) => `<tr><td>${escape(dayLabel(day.day, true))}</td>${agents.map((agent) => `<td class="num">${whole(day[agent])}</td>`).join("")}<td class="num">${money(day.cost)}</td></tr>`)
@@ -176,7 +193,7 @@ const legend = (agents) =>
   agents.length < 2
     ? ""
     : `<div class="usage-legend">${agents
-        .map((agent) => `<span class="usage-legend__item"><i class="usage-swatch usage-swatch--${agent}"></i>${escape(AGENTS.find(([key]) => key === agent)[1])}</span>`)
+        .map((agent) => `<span class="usage-legend__item"><i class="usage-swatch usage-swatch--${agent}"></i>${escape(agentLabel(agent))}</span>`)
         .join("")}</div>`;
 
 const card = (title, body, aside = "", note = "") => `
@@ -202,7 +219,7 @@ function modelTable(models) {
           .map(
             (row) => `
           <tr>
-            <td class="usage-table__name">${agentIcon(row.agent, 13)}<span>${escape(row.model)}</span></td>
+            <td class="usage-table__name">${rowIcon(row)}<span>${escape(row.model)}</span>${row.agent === "acp" ? `<span class="usage-agent">${escape(acpName(row.acp_agent))}</span>` : ""}</td>
             <td class="num">${compact(row.tokens.input)}</td>
             <td class="num">${compact(row.tokens.output)}</td>
             <td class="num">${compact(row.tokens.cache_read)}</td>
@@ -217,20 +234,19 @@ function modelTable(models) {
     </div>`;
 }
 
-function projectTable(projects, total) {
+function projectTable(projects, total, agents) {
   if (!projects.length) return `<p class="home-none">${escape(t("No projects in this range."))}</p>`;
   return `
     <div class="usage-table-wrap" data-scroll="usage-projects">
       <table class="usage-table">
-        <thead><tr><th>${escape(t("Project"))}</th><th class="num">Claude</th><th class="num">Codex</th><th class="num">${escape(t("Total"))}</th><th class="usage-table__share">${escape(t("Share"))}</th><th class="num">${escape(t("Estimated cost"))}</th></tr></thead>
+        <thead><tr><th>${escape(t("Project"))}</th>${agents.map((agent) => `<th class="num">${escape(agentLabel(agent))}</th>`).join("")}<th class="num">${escape(t("Total"))}</th><th class="usage-table__share">${escape(t("Share"))}</th><th class="num">${escape(t("Estimated cost"))}</th></tr></thead>
         <tbody>${projects
           .map((row) => {
             const share = total ? row.total / total : 0;
             return `
           <tr>
             <td class="usage-table__name">${row.project_id ? "" : `<span class="usage-other">${icons.folder}</span>`}<span>${escape(projectName(row.project_id))}</span></td>
-            <td class="num">${row.claude ? compact(row.claude) : "—"}</td>
-            <td class="num">${row.codex ? compact(row.codex) : "—"}</td>
+            ${agents.map((agent) => `<td class="num">${row[agent] ? compact(row[agent]) : "—"}</td>`).join("")}
             <td class="num usage-table__strong" title="${escape(whole(row.total))}">${compact(row.total)}</td>
             <td class="usage-table__share"><span class="usage-meter"><i style="width:${(share * 100).toFixed(1)}%"></i></span><span class="usage-meter__text">${Math.round(share * 100)}%</span></td>
             <td class="num">${costCell(row.cost, row.partial)}</td>
@@ -239,6 +255,20 @@ function projectTable(projects, total) {
           .join("")}</tbody>
       </table>
     </div>`;
+}
+
+/// ACP agents seen with usage since the window opened: a filter button does
+/// not vanish because another filter hides its agent's numbers.
+const seenAcp = new Set();
+
+/// The ACP agents the filter offers: those seen with usage, those installed,
+/// and the one chosen.
+function filterAcp(view) {
+  for (const id of acpIds(view.data)) seenAcp.add(id);
+  const ids = new Set(seenAcp);
+  if (view.agent?.startsWith("acp:")) ids.add(view.agent.slice(4));
+  for (const agent of (state.acpAgents ?? []).filter((agent) => agent.installed)) ids.add(agent.id);
+  return [...ids].sort();
 }
 
 function filters(view) {
@@ -253,7 +283,7 @@ function filters(view) {
         ${projects.map((item) => `<option value="${escape(item.id)}"${item.id === view.project ? " selected" : ""}>${escape(item.title)}</option>`).join("")}
       </select>
       <div class="segmented">
-        ${[["", t("All agents")], ...AGENTS]
+        ${[["", t("All agents")], ...AGENTS, ...filterAcp(view).map((id) => [`acp:${id}`, acpName(id)])]
           .map(([value, name]) => `<button data-usage-agent="${value}" aria-pressed="${view.agent === value}">${value ? agentIcon(value, 12) : ""}${escape(name)}</button>`)
           .join("")}
       </div>
@@ -269,7 +299,7 @@ export function usageView() {
   const head = `
     <div class="home__head">
       <h1 class="home__greeting">${escape(t("Usage"))}</h1>
-      <span class="home__summary">${escape(t("From the transcripts Claude Code and Codex keep on this computer"))}</span>
+      <span class="home__summary">${escape(t("From the transcripts Claude Code and Codex keep on this computer, and what ACP agents such as Antigravity report"))}</span>
       <span class="section__spacer"></span>
       ${button({ label: t("Usage prices…"), icon: "gear", data: { "settings-open": "Usage prices" } })}
       ${button({ label: t("Home"), icon: "home", action: "home" })}
@@ -278,7 +308,11 @@ export function usageView() {
     return `<div class="home usage" data-scroll="usage">${head}${filters(view)}
       <div class="usage-empty">${view.error ? escape(view.error) : `<span class="usage-spinner"></span>${escape(t("Reading transcripts… The first time can take a moment."))}`}</div></div>`;
   }
-  const agents = view.agent ? [view.agent] : ["claude", "codex"];
+  // ACP agents share the third series; it shows when one has usage.
+  const acp = acpIds(data);
+  acpSeries = view.agent?.startsWith("acp:") ? view.agent.slice(4) : acp.length === 1 ? acp[0] : "";
+  const series = view.agent ? [view.agent.startsWith("acp:") ? "acp" : view.agent] : ["claude", "codex", ...(acp.length ? ["acp"] : [])];
+  const agents = series;
   const empty = data.total === 0;
   const unpriced = data.unpriced.length;
   const priceNote = unpriced
@@ -305,7 +339,7 @@ export function usageView() {
         `${legend(agents)}<button class="button button--quiet usage-toggle" data-usage-table="1" aria-pressed="${!!view.table}">${icons.list}${escape(view.table ? t("Chart") : t("Table"))}</button>`,
       )}
       <div class="usage-columns">
-        ${card(t("By project"), projectTable(data.projects, data.total))}
+        ${card(t("By project"), projectTable(data.projects, data.total, agents))}
         ${card(t("Daily activity, last 12 weeks"), heatmap(data.heatmap))}
       </div>
       ${card(t("By model"), modelTable(data.models), "", t("Costs are estimates from the price table in Settings. Input is what was neither read from nor written to the cache; reasoning is part of output."))}`;

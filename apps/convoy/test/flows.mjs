@@ -304,31 +304,34 @@ try {
         const back = (n) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - n);
         const wave = (n, seed) => Math.max(0, Math.round((Math.sin(n * 1.7 + seed) + 1.1) * ((n + today.getDay()) % 7 === 0 || (n + today.getDay()) % 7 === 1 ? 0.2 : 1) * 9e6));
         const empty = !!window.usageEmpty;
-        const wantClaude = args.agent !== "codex", wantCodex = args.agent !== "claude";
+        const wantClaude = !args.agent || args.agent === "claude", wantCodex = !args.agent || args.agent === "codex";
+        const wantAcp = !args.agent || args.agent === "acp:antigravity";
         const share = args.projectId === "other" ? 0.2 : args.projectId ? 0.6 : 1;
         const days = Array.from({ length: args.days }, (_, i) => {
           const n = args.days - 1 - i;
           const claude = empty || !wantClaude ? 0 : Math.round(wave(n, 0) * share);
           const codex = empty || !wantCodex ? 0 : Math.round(wave(n, 2) * 0.35 * share);
-          return { day: iso(back(n)), claude, codex, cost: (claude * 0.6) / 1e6 };
+          const acp = empty || !wantAcp ? 0 : Math.round(wave(n, 4) * 0.2 * share);
+          return { day: iso(back(n)), claude, codex, acp, cost: (claude * 0.6) / 1e6 };
         });
         const heatmap = Array.from({ length: 84 }, (_, i) => ({ day: iso(back(83 - i)), total: empty ? 0 : (wantClaude ? wave(83 - i, 0) : 0) + (wantCodex ? Math.round(wave(83 - i, 2) * 0.35) : 0) }));
         const sum = (key) => days.reduce((total, day) => total + day[key], 0);
-        const claude = sum("claude"), codex = sum("codex");
-        const split = (total, cost, agent, model) => ({ agent, model, total, cost,
+        const claude = sum("claude"), codex = sum("codex"), acp = sum("acp");
+        const split = (total, cost, agent, model, acp_agent = null) => ({ agent, acp_agent, model, total, cost,
           tokens: { input: Math.round(total * 0.01), output: Math.round(total * 0.03), cache_read: Math.round(total * 0.9), cache_write: Math.round(total * 0.06), cache_write_1h: Math.round(total * 0.06), reasoning: Math.round(total * 0.01), requests: Math.round(total / 9e4) } });
         const models = [
           wantClaude && split(Math.round(claude * 0.8), (claude * 0.8 * 0.7) / 1e6, "claude", "claude-opus-5-5"),
           wantCodex && split(codex, null, "codex", "gpt-6-astra"),
           wantClaude && split(Math.round(claude * 0.2), (claude * 0.2 * 0.2) / 1e6, "claude", "claude-sonnet-5-5"),
+          wantAcp && split(acp, null, "acp", "gemini-3-pro", "antigravity"),
         ].filter((row) => row && row.total > 0).sort((a, b) => b.total - a.total);
-        const total = claude + codex;
+        const total = claude + codex + acp;
         const cost = models.reduce((value, row) => value + (row.cost ?? 0), 0);
-        const projectRow = (project_id, part, partial) => ({ project_id, total: Math.round(total * part), claude: Math.round(claude * part), codex: Math.round(codex * part), cost: cost * part, partial, tokens: models[0]?.tokens });
+        const projectRow = (project_id, part, partial) => ({ project_id, total: Math.round(total * part), claude: Math.round(claude * part), codex: Math.round(codex * part), acp: Math.round(acp * part), cost: cost * part, partial, tokens: models[0]?.tokens });
         const projects = total ? (args.projectId ? [projectRow(args.projectId, 1, wantCodex)] : [projectRow("project", 0.6, true), projectRow("other", 0.25, false), projectRow(null, 0.15, true)]) : [];
         const tokens = models.reduce((acc, row) => { for (const key in row.tokens) acc[key] += row.tokens[key]; return acc; }, { input: 0, output: 0, cache_read: 0, cache_write: 0, cache_write_1h: 0, reasoning: 0, requests: 0 });
         return { days, heatmap, models, projects, tokens, total, cost, unpriced: models.filter((row) => row.cost === null).map((row) => row.model),
-                 active_days: days.filter((day) => day.claude + day.codex > 0).length, top_model: models[0]?.model ?? null, files: 550,
+                 active_days: days.filter((day) => day.claude + day.codex + day.acp > 0).length, top_model: models[0]?.model ?? null, files: 550,
                  scanning: !!window.usageScanning, stale: empty, prices_error: null };
       }
       window.prices ??= [
@@ -2661,11 +2664,14 @@ try {
   assert(await page.locator(".usage-bar--claude").count() > 20);
   assert(await page.locator(".usage-bar--codex").count() > 10);
   assert.equal(await page.locator("rect.usage-heat").count(), 84);
-  assert.equal(await page.locator(".usage-legend__item").count(), 2);
+  // Antigravity, an ACP agent, is the third series, named after itself.
+  assert(await page.locator(".usage-bar--acp").count() > 10);
+  assert.deepEqual((await page.locator(".usage-legend__item").allTextContents()).map((text) => text.trim()), ["Claude", "Codex", "Antigravity"]);
   assert.match(await page.locator(".usage-tile", { hasText: "Estimated cost" }).textContent(), /estimate/);
   await page.locator(".usage-notice", { hasText: "gpt-6-astra" }).waitFor();
   const usageModels = page.locator(".usage-card", { hasText: "By model" }).locator("tbody tr");
-  assert.equal(await usageModels.count(), 3);
+  assert.equal(await usageModels.count(), 4);
+  assert.match(await usageModels.filter({ hasText: "gemini-3-pro" }).textContent(), /Antigravity/);
   assert.equal((await usageModels.filter({ hasText: "gpt-6-astra" }).locator("td").last().textContent()).trim(), "—");
   const usageProjects = page.locator(".usage-card", { hasText: "By project" }).locator("tbody tr");
   assert.deepEqual((await usageProjects.locator(".usage-table__name").allTextContents()).map((text) => text.trim()), ["Example", "Other", "No project"]);
@@ -2715,6 +2721,12 @@ try {
   await page.locator("[data-usage-table]").click();
   assert.equal(await page.locator(".usage-card", { hasText: "Tokens per day" }).locator("tbody tr").count(), 7);
   await page.locator("[data-usage-table]").click();
+  // Antigravity has a filter of its own.
+  await page.locator('[data-usage-agent="acp:antigravity"]').click();
+  await page.waitForFunction(() => window.checkCalls.filter((c) => c.cmd === "usage_stats").at(-1).args.agent === "acp:antigravity");
+  await page.waitForFunction(() => !document.querySelector(".usage--refreshing") && document.querySelector('[data-usage-agent="acp:antigravity"][aria-pressed="true"]'));
+  assert.equal(await page.locator(".usage-bar--codex").count(), 0);
+  assert(await page.locator(".usage-bar--acp").count() > 0);
   await page.locator('[data-usage-agent=""]').click();
   await page.locator("#usage-project").selectOption("");
   await page.locator('[data-usage-days="30"]').click();
