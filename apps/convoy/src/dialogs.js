@@ -639,11 +639,11 @@ function relatedTasks(dialog) {
       const phase = phaseOf(task);
       return `
         <span class="related-chip" title="${escape(`${task.title} · ${phaseLine(phase)}${elsewhere ? ` · ${elsewhere}` : ""}`)}">
-          <span class="state__dot state__dot--${phase.tone}"></span>
+          <span class="state__dot state__dot--${phase.tone}" role="img" aria-label="${escape(phaseLine(phase))}"></span>
           ${task.source?.key ? `<code class="related-chip__key">${escape(task.source.key)}</code>` : ""}
           <span class="related-chip__title">${escape(task.title)}</span>
           ${elsewhere ? `<span class="related-chip__project">${escape(elsewhere)}</span>` : ""}
-          <button class="related-chip__remove" data-related-remove="${escape(id)}" title="${escape(t("Remove"))}">${icons.close}</button>
+          <button class="related-chip__remove" data-related-remove="${escape(id)}" title="${escape(t("Remove"))}" aria-label="${escape(t("Remove {name}", { name: task.title }))}">${icons.close}</button>
         </span>`;
     })
     .join("");
@@ -690,7 +690,7 @@ function otherRepositories(dialog) {
         <span class="related-chip" title="${escape(checkout ? `${checkout.directory} · ${checkout.branch}` : project.path)}">
           <span class="related-chip__title">${escape(project.title)}</span>
           ${checkout ? `<span class="related-chip__project">${escape(checkout.branch)}</span>` : ""}
-          <button class="related-chip__remove" data-repo-remove="${escape(id)}" title="${escape(t("Remove"))}">${icons.close}</button>
+          <button class="related-chip__remove" data-repo-remove="${escape(id)}" title="${escape(t("Remove"))}" aria-label="${escape(t("Remove {name}", { name: project.title }))}">${icons.close}</button>
         </span>`;
     })
     .join("");
@@ -881,7 +881,7 @@ export function planPanel(task) {
       ${comments ? `<details><summary>${escape(t("Your comments"))}</summary><ul class="plain-list">${comments}</ul></details>` : ""}
       ${
         waiting
-          ? `<textarea id="plan-comment" class="field__input plan-comment" rows="2" placeholder="${escape(t("What should change in the plan?"))}">${escape(task.plan_comment ?? "")}</textarea>`
+          ? `<label class="field"><span class="field__label">${escape(t("Changes to ask for"))}</span><textarea id="plan-comment" class="plan-comment" rows="2" placeholder="${escape(t("What should change in the plan?"))}">${escape(task.plan_comment ?? "")}</textarea></label>`
           : ""
       }
       <div class="qa-panel__actions">
@@ -1400,7 +1400,7 @@ function historySweep(dialog) {
           <span class="section__count">${item.rows.length}</span>
           ${
             pickable.length
-              ? button({ label: all ? t("Select none") : t("Select all"), kind: "quiet", data: { "sweep-group": item.key || "-", value: all ? "none" : "all" } })
+              ? button({ label: all ? t("Deselect all") : t("Select all"), kind: "quiet", data: { "sweep-group": item.key || "-", value: all ? "none" : "all" } })
               : ""
           }
         </div>

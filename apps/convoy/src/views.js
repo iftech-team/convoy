@@ -642,7 +642,7 @@ export function workbench() {
         <span class="section__spacer"></span>
         ${
           git
-            ? `<button type="button" class="bar-git" id="git-status" data-action="files" title="${escape(t("Open Files & Changes"))}">${icons.branch} ${escape(git.branch)} · ${escape(t("{count} changed", { count: git.changed }))}</button>`
+            ? `<button type="button" class="bar-git" id="git-status" data-action="files" title="${escape(t("Open Files & Changes"))}">${icons.branch}<span class="bar-git__text">${escape(git.branch)} · ${escape(t("{count} changed", { count: git.changed }))}</span></button>`
             : ""
         }
         ${view === "terminal" ? helpersButton(current.id) : ""}
@@ -668,7 +668,7 @@ export function workbench() {
         !current.running && missingConversation(current.id)
           ? `<div class="session-banner session-banner--warn">
                <div>
-                 <div class="session-banner__title">${escape(t("Claude couldn't find this conversation"))}</div>
+                 <div class="session-banner__title">${escape(t("{agent} couldn't find this conversation", { agent: agentName(current.agent) }))}</div>
                  <div class="session-banner__text">${escape(t("It may have closed before the first message. Start fresh; this session is kept."))}</div>
                </div>
                ${button({ label: t("Start fresh"), action: "start-fresh", kind: "primary" })}
@@ -1206,7 +1206,7 @@ function tabItem(id, number, grouped = false) {
   const inPane = state.layout > 1 && pane >= 0 && pane < state.layout;
   return `
     <div class="tab-item${selected ? " tab-item--selected" : ""}" data-tab-open="${escape(id)}"
-         title="${escape(`${owner?.title ?? ""} · ${agentName(info.agent)}${running ? "" : ` · ${t(sessionLabel(sessionState({ ...info, id }, false)))}`}`)}">
+         title="${escape(`${info.title} · ${owner?.title ?? ""} · ${agentName(info.agent)}${running ? "" : ` · ${t(sessionLabel(sessionState({ ...info, id }, false)))}`}`)}">
       ${grouped ? "" : `<span class="tab-item__bar" style="background:${owner ? projectTint(owner) : "var(--border-strong)"}"></span>`}
       ${tabGlyph(id, running, info)}
       ${agentIcon(info.agent, 12)}

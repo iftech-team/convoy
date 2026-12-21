@@ -34,6 +34,13 @@ button {
   cursor: pointer;
 }
 
+/* One focus ring for whatever the keyboard reaches, in the accent at full
+ * strength so it stands out on every surface. Rules of their own win. */
+:where(button, a, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* Every text field takes the theme's text: a textarea otherwise keeps the
    system's field colour, dark on a dark theme. */
 input,
@@ -183,7 +190,7 @@ select:disabled {
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .sidebar__footer {
@@ -329,7 +336,7 @@ select:disabled {
 
 .button--danger:hover {
   border-color: var(--state-failed);
-  color: var(--state-failed);
+  color: var(--state-failed-text);
   background: var(--bg);
 }
 
@@ -601,7 +608,7 @@ select:disabled {
 }
 
 .row__state--waiting {
-  color: var(--state-review);
+  color: var(--state-review-text);
 }
 
 /* Not a session yet: the same row, a step quieter. */
@@ -691,6 +698,38 @@ select:disabled {
   gap: 6px;
   font-size: 12.5px;
   color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* A narrow window shortens the session's name, never the controls: each
+ * keeps its size and stays on the bar. */
+.workbench__bar > * {
+  flex: none;
+}
+
+.workbench__bar > .section__spacer {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.workbench__bar > .crumb--session {
+  flex: 0 1 auto;
+  min-width: 56px;
+}
+
+/* Narrower still, the chips keep their icons and say the rest on hover,
+ * and the agent's name, which the tab's icon already shows, steps out. */
+.workbench__bar {
+  container-type: inline-size;
+}
+
+@container (max-width: 780px) {
+  .workbench__bar .bar-agent,
+  .workbench__bar .bar-git__text,
+  .workbench__bar .skills-chip > span,
+  .workbench__bar .bar-helpers > span:not(.dot) {
+    display: none;
+  }
 }
 
 .state__dot {
@@ -795,7 +834,18 @@ select:disabled {
 }
 
 .toast--error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   border-color: color-mix(in srgb, var(--state-failed) 40%, var(--border));
+  border-inline-start: 3px solid var(--state-failed);
+  cursor: pointer;
+}
+
+.toast__mark {
+  flex: none;
+  margin-top: 2px;
+  color: var(--state-failed-text);
 }
 
 @keyframes rise {
@@ -923,7 +973,7 @@ select:disabled {
 
 .field__note {
   font-size: 12px;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 /* A choice of two, shown as two. A dropdown would hide one of them. */
@@ -958,6 +1008,13 @@ select:disabled {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .menu,
+  .vtabs--slim,
+  .sidebar--slim {
+    animation: none;
+    transition: none;
+  }
+
   .scrim,
   .modal {
     animation: none;
@@ -1090,7 +1147,7 @@ select:disabled {
   flex: none;
   padding: 12px 22px 0;
   font-size: 12px;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .modal__note code {
@@ -1310,7 +1367,7 @@ select:disabled {
 }
 
 .change__status--bad {
-  color: var(--state-failed);
+  color: var(--state-failed-text);
 }
 
 .change__path {
@@ -1951,7 +2008,7 @@ select:disabled {
 }
 
 .import__empty--error {
-  color: var(--state-failed);
+  color: var(--state-failed-text);
 }
 
 .import__defaults {
@@ -2235,7 +2292,7 @@ select:disabled {
 
 .sidebar__hint {
   font-size: 11px;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .sidebar__gear,
@@ -2295,12 +2352,12 @@ select:disabled {
 }
 
 .modal__hint--warn {
-  color: var(--state-failed);
+  color: var(--state-failed-text);
 }
 
 .menu__item--danger,
 .menu__item--danger .menu__icon {
-  color: var(--state-failed);
+  color: var(--state-failed-text);
 }
 
 .agent-icon {
@@ -2499,7 +2556,7 @@ select:disabled {
 }
 
 .pref-row__detail--error {
-  color: var(--state-failed);
+  color: var(--state-failed-text);
 }
 
 .pref-row__control {
@@ -2591,7 +2648,7 @@ select:disabled {
 }
 
 .status__limit--high {
-  color: var(--state-failed);
+  color: var(--state-failed-text);
   font-weight: 600;
 }
 
@@ -2744,7 +2801,7 @@ select:disabled {
 }
 
 .pref-missing {
-  color: var(--state-review);
+  color: var(--state-review-text);
 }
 
 .pref-muted {
@@ -3235,7 +3292,7 @@ select:disabled {
 
 .activity--waiting .activity__icon,
 .activity--waiting em {
-  color: var(--state-review);
+  color: var(--state-review-text);
 }
 
 .activity--done .activity__icon,
@@ -3548,7 +3605,7 @@ select:disabled {
 }
 
 .inbox-row__deny:hover:not(:disabled) {
-  color: var(--state-failed);
+  color: var(--state-failed-text);
 }
 
 .inbox-row__spacer {
@@ -3589,7 +3646,7 @@ select:disabled {
 }
 
 .inbox-row button:focus-visible {
-  outline: 2px solid var(--accent-ring);
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
@@ -3682,7 +3739,7 @@ select:disabled {
 .tabbar__none {
   padding-left: 4px;
   font-size: 11px;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .tabbar__actions {
@@ -4011,6 +4068,10 @@ select:disabled {
   color: var(--text-faint);
 }
 
+.vtabs__filter:focus-within {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
 .vtabs__filter svg {
   flex: none;
   width: 12px;
@@ -4098,48 +4159,48 @@ select:disabled {
   grid-template-columns: minmax(0, 1fr) 52px;
 }
 
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-item__text,
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-item__number,
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-item__pane,
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-item__close,
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-group__title,
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-group__chevron,
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .vtabs__new span,
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .vtabs__filter input,
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .vtabs__tool[data-action="tabs-clean"] {
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .tab-item__text,
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .tab-item__number,
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .tab-item__pane,
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .tab-item__close,
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .tab-group__title,
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .tab-group__chevron,
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .vtabs__new span,
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .vtabs__filter input,
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .vtabs__tool[data-action="tabs-clean"] {
   display: none;
 }
 
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .vtabs__group .tab-group--row ~ .tab-item {
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .vtabs__group .tab-group--row ~ .tab-item {
   margin-left: 0;
 }
 
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .vtabs__list {
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .vtabs__list {
   padding: 8px 4px;
 }
 
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-item {
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .tab-item {
   justify-content: center;
   gap: 3px;
   padding: 0 2px;
 }
 
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-item__bar,
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-group__count {
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .tab-item__bar,
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .tab-group__count {
   display: none;
 }
 
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .tab-group--row {
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .tab-group--row {
   justify-content: center;
   padding: 0 2px;
 }
 
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .vtabs__filter {
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .vtabs__filter {
   margin: 8px 4px 0;
   justify-content: center;
 }
 
-.vtabs--slim:not(:hover, :has(#vtabs-filter:focus)) .vtabs__foot {
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .vtabs__foot {
   flex-direction: column;
 }
 
@@ -4326,7 +4387,7 @@ select:disabled {
 }
 
 .tab-group__state--needs {
-  color: var(--state-review);
+  color: var(--state-review-text);
 }
 
 .tab-group__state--done {
@@ -4487,7 +4548,7 @@ select:disabled {
 }
 
 .tab-glyph--waiting {
-  color: var(--state-review);
+  color: var(--state-review-text);
 }
 
 .layouts {
@@ -4662,7 +4723,7 @@ select:disabled {
 }
 
 .status__needs {
-  color: var(--state-review);
+  color: var(--state-review-text);
   font-weight: 550;
 }
 
@@ -4706,7 +4767,7 @@ select:disabled {
 .sweep__hidden {
   margin: -2px 0 8px;
   font-size: 12px;
-  color: var(--state-review);
+  color: var(--state-review-text);
 }
 
 .sweep__empty {
@@ -5057,7 +5118,7 @@ select:disabled {
   min-width: 56px;
   max-width: 88px;
   overflow: hidden;
-  color: var(--text-faint);
+  color: var(--text-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
@@ -5067,6 +5128,12 @@ select:disabled {
 .task-row__title {
   flex: 1 1 auto;
   min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: start;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -5129,7 +5196,7 @@ select:disabled {
   flex: 0 1 220px;
   min-width: 0;
   overflow: hidden;
-  color: var(--state-failed);
+  color: var(--state-failed-text);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -5244,7 +5311,7 @@ select:disabled {
   padding: 3px 8px;
   border: 0;
   background: var(--bg-subtle);
-  color: var(--state-failed);
+  color: var(--state-failed-text);
   font-size: 12px;
   cursor: pointer;
 }
@@ -5485,7 +5552,7 @@ select:disabled {
 }
 
 .pref-missing--failed {
-  color: var(--state-failed);
+  color: var(--state-failed-text);
 }
 
 /* An empty pane offers sessions to show. */
@@ -5656,8 +5723,8 @@ select:disabled {
   flex: none;
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: none;
   border-radius: 50%;
@@ -5718,7 +5785,7 @@ select:disabled {
 }
 
 .task-blocked {
-  color: var(--state-failed);
+  color: var(--state-failed-text);
 }
 
 /* Files: wrapped previews, and the rest of a long diff on request. */
@@ -5983,7 +6050,7 @@ select:disabled {
 }
 
 .tool__removed {
-  color: var(--state-failed);
+  color: var(--state-failed-text);
 }
 
 .tool__status {
@@ -6000,7 +6067,7 @@ select:disabled {
 
 .tool__status--fail,
 .tool--failed .tool__icon {
-  color: var(--state-failed);
+  color: var(--state-failed-text);
 }
 
 .tool__body {
@@ -6144,7 +6211,7 @@ select:disabled {
 }
 
 .approval__deny:hover {
-  color: var(--state-failed);
+  color: var(--state-failed-text);
 }
 
 .approval--resolved {
@@ -6168,7 +6235,7 @@ select:disabled {
 }
 
 .approval__answer--deny {
-  color: var(--state-failed);
+  color: var(--state-failed-text);
 }
 
 /* ------------------------------------------------- inline lines, empty -- */
@@ -6487,7 +6554,7 @@ select:disabled {
 }
 
 .composer__stop {
-  color: var(--state-failed);
+  color: var(--state-failed-text);
 }
 
 .composer__stop:hover {
@@ -6900,7 +6967,7 @@ select:disabled {
 
 .sync-chip--failed {
   border-color: color-mix(in srgb, var(--state-failed) 45%, var(--border));
-  color: var(--state-failed);
+  color: var(--state-failed-text);
 }
 
 .sync-notice {
@@ -6923,7 +6990,7 @@ select:disabled {
 
 .sync-notice--failed {
   border-color: color-mix(in srgb, var(--state-failed) 40%, var(--border));
-  color: var(--state-failed);
+  color: var(--state-failed-text);
 }
 
 /* Status mapping: a Convoy status on the left, the tracker's on the right. */
@@ -7004,7 +7071,7 @@ select:disabled {
 }
 
 .qa-badge--done { color: var(--state-done); }
-.qa-badge--failed { color: var(--state-failed); }
+.qa-badge--failed { color: var(--state-failed-text); }
 
 @keyframes qa-pulse {
   50% { opacity: 0.3; }
@@ -7082,7 +7149,7 @@ select:disabled {
 }
 
 .qa-check--failed .qa-check__mark {
-  color: var(--state-failed);
+  color: var(--state-failed-text);
 }
 
 .qa-check__command {
@@ -7096,7 +7163,7 @@ select:disabled {
 }
 
 .qa-check__time {
-  color: var(--text-faint);
+  color: var(--text-muted);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
@@ -7185,6 +7252,13 @@ select:disabled {
 .plan-comment {
   width: 100%;
   resize: vertical;
+}
+
+/* A plan's own headings sit under the task's title, never above it. */
+.plan-text :is(h1, h2, h3) {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 /* Skill import: picked rows, the skill list and the project list. */
@@ -7337,7 +7411,7 @@ select:disabled {
 }
 
 .task-page__phase--needs_you strong {
-  color: var(--state-review);
+  color: var(--state-review-text);
 }
 
 .steps {
@@ -8093,7 +8167,7 @@ select:disabled {
   transition: width 120ms ease-out 150ms;
 }
 
-.sidebar--slim:not(:hover, :has(#project-search:focus)) :is(
+.sidebar--slim:not(:hover, :has(#project-search:focus, :focus-visible)) :is(
     .sidebar__name,
     .sidebar__tool,
     .sidebar__label > span,
@@ -8114,63 +8188,63 @@ select:disabled {
   display: none;
 }
 
-.sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__brand {
+.sidebar--slim:not(:hover, :has(#project-search:focus, :focus-visible)) .sidebar__brand {
   justify-content: center;
   padding: 0;
 }
 
 /* The search box stays focusable — ⌘F reaches it — but shows only its icon. */
-.sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__search {
+.sidebar--slim:not(:hover, :has(#project-search:focus, :focus-visible)) .sidebar__search {
   padding: 0 8px 12px;
 }
 
-.sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__search input {
+.sidebar--slim:not(:hover, :has(#project-search:focus, :focus-visible)) .sidebar__search input {
   padding: 0;
   color: transparent;
   cursor: pointer;
 }
 
-.sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__search input::placeholder {
+.sidebar--slim:not(:hover, :has(#project-search:focus, :focus-visible)) .sidebar__search input::placeholder {
   color: transparent;
 }
 
-.sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__search svg {
+.sidebar--slim:not(:hover, :has(#project-search:focus, :focus-visible)) .sidebar__search svg {
   left: 50%;
   transform: translate(-50%, -50%);
 }
 
-.sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__label {
+.sidebar--slim:not(:hover, :has(#project-search:focus, :focus-visible)) .sidebar__label {
   justify-content: center;
   padding: 4px 0 6px;
 }
 
-.sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__list {
+.sidebar--slim:not(:hover, :has(#project-search:focus, :focus-visible)) .sidebar__list {
   padding: 0 6px 12px;
   overflow-x: hidden;
 }
 
-.sidebar--slim:not(:hover, :has(#project-search:focus)) :is(.sidebar__children, .sidebar__children--nested) {
+.sidebar--slim:not(:hover, :has(#project-search:focus, :focus-visible)) :is(.sidebar__children, .sidebar__children--nested) {
   padding-left: 0;
 }
 
-.sidebar--slim:not(:hover, :has(#project-search:focus)) :is(.project-row, .side-session, .sidebar__group--fold) {
+.sidebar--slim:not(:hover, :has(#project-search:focus, :focus-visible)) :is(.project-row, .side-session, .sidebar__group--fold) {
   position: relative;
   justify-content: center;
   padding: 0;
 }
 
-.sidebar--slim:not(:hover, :has(#project-search:focus)) .project-row__main {
+.sidebar--slim:not(:hover, :has(#project-search:focus, :focus-visible)) .project-row__main {
   justify-content: center;
 }
 
 /* A project's running or waiting dot sits on the corner of its icon. */
-.sidebar--slim:not(:hover, :has(#project-search:focus)) .project-row > .dot {
+.sidebar--slim:not(:hover, :has(#project-search:focus, :focus-visible)) .project-row > .dot {
   position: absolute;
   top: 5px;
   right: 7px;
 }
 
-.sidebar--slim:not(:hover, :has(#project-search:focus)) .sidebar__footer {
+.sidebar--slim:not(:hover, :has(#project-search:focus, :focus-visible)) .sidebar__footer {
   flex-direction: column;
   gap: 4px;
   padding: 8px 0;

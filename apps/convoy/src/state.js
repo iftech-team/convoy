@@ -268,14 +268,32 @@ export function setAgentState(id, next) {
 
 const toastHost = () => document.querySelector("#toasts");
 
+/// The most toasts shown at once: older ones give way, so a burst never
+/// covers the page.
+const TOASTS = 3;
+
+/// An error toast's mark, so an error is told apart by more than its colour.
+const ERROR_MARK =
+  '<svg class="toast__mark" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.8 14 13H2z"/><path d="M8 6.8v2.6M8 11.3v.1"/></svg>';
+
 export function toast(message, kind = "info") {
   const host = toastHost();
   if (!host) return;
+  const error = kind === "error";
   const element = document.createElement("div");
-  element.className = `toast${kind === "error" ? " toast--error" : ""}`;
-  element.textContent = String(message);
+  element.className = `toast${error ? " toast--error" : ""}`;
+  // An error is read out at once; anything else waits its turn.
+  if (error) element.setAttribute("role", "alert");
+  const text = document.createElement("span");
+  // A raw error reads "Error: …"; the mark already says so.
+  text.textContent = String(message).replace(/^Error:\s*/, "");
+  if (error) element.insertAdjacentHTML("afterbegin", ERROR_MARK);
+  element.append(text);
+  // A click dismisses it; an error stays longer, to be read.
+  element.addEventListener("click", () => element.remove());
+  while (host.children.length >= TOASTS) host.firstElementChild.remove();
   host.append(element);
-  setTimeout(() => element.remove(), kind === "error" ? 8000 : 4000);
+  setTimeout(() => element.remove(), error ? 12000 : 4000);
 }
 
 // ------------------------------------------------------------------- call --

@@ -490,7 +490,7 @@ function cleanTabs(projectId = null) {
   );
   for (const id of idle) dropTab(id);
   if (!idle.length) render();
-  toast(idle.length ? t("Closed {count} tabs", { count: idle.length }) : t("Every tab is running"));
+  toast(idle.length ? t("Closed {tabs}", { tabs: plural(idle.length, "tab") }) : t("Every tab is running"));
 }
 
 /// Closes a project's tabs. The tab on screen goes last, so the others close
@@ -1453,11 +1453,18 @@ const ACTIONS = {
     toast(t("DeepSeek connected"));
     render();
   },
-  "deepseek-remove": async () => {
-    if (!(await done("api_provider_remove", { provider: "deepseek" }))) return;
-    await loadProfiles();
-    render();
-  },
+  "deepseek-remove": () =>
+    openModal({
+      kind: "confirm",
+      title: t("Disconnect DeepSeek?"),
+      body: t("Its API key is deleted from this computer."),
+      confirmLabel: t("Disconnect"),
+      danger: true,
+      run: async () => {
+        if (!(await done("api_provider_remove", { provider: "deepseek" }))) return;
+        await loadProfiles();
+      },
+    }),
   "acp-refresh": () => Promise.all([loadAcpAgents(true), loadAcpRegistry({ reload: true, network: true })]).then(() => loadAcpAgents(true)).then(render),
   "add-profile": addProfile,
   "scan-transcripts": scanTranscripts,
@@ -1607,6 +1614,8 @@ const ACTIONS = {
     const run = state.dialog.run;
     closeDialog();
     await run();
+    // What it removed or changed shows at once.
+    render();
   },
   "copy-markdown": async () => {
     await navigator.clipboard.writeText(state.dialog.text);
@@ -2275,8 +2284,17 @@ app.addEventListener("click", async (event) => {
   if (data.acpRemove) return removeAcpAgent(data.acpRemove);
   if (data.acpRegistryAdd) return addRegistryAgent(data.acpRegistryAdd);
   if (data.removeProfile) {
-    if (await done("profile_remove", { id: data.removeProfile })) await loadProfiles();
-    return render();
+    const profile = (state.profiles ?? []).find((item) => item.id === data.removeProfile);
+    return openModal({
+      kind: "confirm",
+      title: t("Remove the account {name}?", { name: profile?.label ?? "" }),
+      body: t("Its sign-in is deleted from this computer. Sessions that used it will need another account."),
+      confirmLabel: t("Remove"),
+      danger: true,
+      run: async () => {
+        if (await done("profile_remove", { id: data.removeProfile })) await loadProfiles();
+      },
+    });
   }
   if (data.removeCommand) {
     if (await done("quick_command_remove", { id: data.removeCommand })) await loadSessions();
@@ -3532,8 +3550,16 @@ async function addRegistryAgent(id) {
   if (added) toast(t("Added {name}", { name }));
 }
 
-async function removeAcpAgent(id) {
-  await saveAcpAgents(ownAcpAgents().filter((agent) => agent.id !== id));
+function removeAcpAgent(id) {
+  const agent = ownAcpAgents().find((item) => item.id === id);
+  openModal({
+    kind: "confirm",
+    title: t("Remove {name}?", { name: agent?.name ?? id }),
+    body: t("Its sessions stay, but cannot start again until it is added back."),
+    confirmLabel: t("Remove"),
+    danger: true,
+    run: () => saveAcpAgents(ownAcpAgents().filter((item) => item.id !== id)),
+  });
 }
 
 async function addPageProfile() {

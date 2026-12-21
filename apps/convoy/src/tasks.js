@@ -333,7 +333,7 @@ export function installTasks({ state, escape, icons, call, callDone, toast, rend
       ${finder}
       <div class="field">
         <span class="field__label">${escape(list.length ? t("Tasks · {picked} of {total} selected", { picked: picked.length, total: list.length }) : t("Tasks"))}
-          ${allKeys.length ? `<button class="button button--quiet" data-action="import-all">${escape(everything ? t("Select none") : t("Select all"))}</button>` : ""}</span>
+          ${allKeys.length ? `<button class="button button--quiet" data-action="import-all">${escape(everything ? t("Deselect all") : t("Select all"))}</button>` : ""}</span>
         <div class="import__list" data-scroll="task-import">${
           rows ||
           `<div class="import__empty${draft.message ? " import__empty--error" : ""}">${escape(
@@ -545,7 +545,18 @@ export function installTasks({ state, escape, icons, call, callDone, toast, rend
       return render(), true;
     }
     if (data.connRemove) {
-      if (await callDone("integration_remove", { id: data.connRemove })) await loadIntegrations();
+      // Its saved token goes with it, so it is asked first.
+      const item = state.integrations.find((entry) => entry.id === data.connRemove);
+      state.dialog = {
+        kind: "confirm",
+        title: t("Remove {name}?", { name: item?.name ?? item?.label ?? t("this connection") }),
+        body: t("Its saved token is deleted from this computer. Tasks imported from it stay."),
+        confirmLabel: t("Remove"),
+        danger: true,
+        run: async () => {
+          if (await callDone("integration_remove", { id: data.connRemove })) await loadIntegrations();
+        },
+      };
       return render(), true;
     }
     if (data.connAuth) {

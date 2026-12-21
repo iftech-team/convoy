@@ -74,14 +74,29 @@ const groupBox = (title, rows, footer = "", term = "") => `
     ${footer ? `<p class="pref-group__footer">${escape(footer)}</p>` : ""}
   </section>`;
 
-const row = (title, detail, control) => `
+/// A row's title names its control: a lone field, or a set of buttons, that
+/// carries no name of its own is labelled by it.
+let rows = 0;
+const named = (id, control) => {
+  if (/aria-label/.test(control)) return control;
+  const fields = control.match(/<(input|select|textarea)\b/g) ?? [];
+  if (fields.length === 1) return control.replace(/<(input|select|textarea)\b/, `<$1 aria-labelledby="${id}"`);
+  if (!fields.length && control.includes('class="segmented"'))
+    return control.replace('class="segmented"', `class="segmented" role="group" aria-labelledby="${id}"`);
+  return control;
+};
+
+const row = (title, detail, control) => {
+  const id = `pref-row-${++rows}`;
+  return `
   <div class="pref-row">
     <div class="pref-row__text">
-      <div class="pref-row__title">${escape(title)}</div>
+      <div class="pref-row__title" id="${id}">${escape(title)}</div>
       ${detail ? `<div class="pref-row__detail">${escape(detail)}</div>` : ""}
     </div>
-    <div class="pref-row__control">${control}</div>
+    <div class="pref-row__control">${named(id, control)}</div>
   </div>`;
+};
 
 const segmented = (key, options, selected) => `
   <div class="segmented">
@@ -796,13 +811,13 @@ function remoteAccess() {
   const relay = state.relay;
   const status = relay.status;
   const error = relay.error
-    ? `<div class="pref-row"><div class="pref-row__text"><div class="pref-row__detail pref-row__detail--error">${escape(relay.error)}</div></div></div>`
+    ? `<div class="pref-row"><div class="pref-row__text"><div class="pref-row__detail pref-row__detail--error" role="alert">${escape(relay.error)}</div></div></div>`
     : "";
   if (!status?.configured) {
     const secret = relay.how === "secret";
     return groupBox(
       t("Server"),
-      row(t("Server address"), t("Where Convoy Server runs, for example https://convoy.example.com."), `<input id="relay-url" class="pref-text pref-text--wide" placeholder="https://" value="${escape(relay.draft?.url ?? "")}" spellcheck="false" />`) +
+      row(t("Server address"), t("Where Convoy Server runs, for example https://convoy.example.com."), `<input id="relay-url" class="pref-text pref-text--wide" type="url" inputmode="url" placeholder="https://" value="${escape(relay.draft?.url ?? "")}" spellcheck="false" />`) +
         row(t("Join with"), "", `<div class="segmented">
           <button data-relay-how="code" aria-pressed="${!secret}">${escape(t("By code"))}</button>
           <button data-relay-how="secret" aria-pressed="${secret}">${escape(t("By secret"))}</button>

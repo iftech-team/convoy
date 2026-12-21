@@ -124,12 +124,14 @@ const projectName = (task) =>
 function taskRow(task, phase) {
   const owner = projectName(task);
   const key = task.source?.key ?? "";
+  // An imported title often starts with its key, which the row already shows.
+  const title = key && task.title.startsWith(`${key}: `) ? task.title.slice(key.length + 2) : task.title;
   const tags = [syncChip(task, { compact: true }), owner ? `<span class="badge badge--muted">${escape(owner)}</span>` : ""].join("");
   return `
     <div class="task-row" data-task="${escape(task.id)}" data-task-menu="${escape(task.id)}" data-task-card="${escape(task.id)}" data-phase="${phase.phase}">
       <span class="task-row__ring task-row__ring--${phase.tone}"></span>
       <span class="task-row__key">${escape(key)}</span>
-      <span class="task-row__title">${escape(task.title)}</span>
+      <button type="button" class="task-row__title" title="${escape(task.title)}">${escape(title)}</button>
       ${phaseTag(task, phase)}
       <span class="task-row__tags">${tags}</span>
       <span class="task-row__agent" title="${escape(task.model || "")}">${task.agent ? agentIcon(task.agent, 14) : ""}</span>

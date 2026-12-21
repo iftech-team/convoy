@@ -46,7 +46,7 @@
 
 .auto-row__prompt {
   max-width: 62ch;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .auto-row__last {
@@ -65,7 +65,7 @@
 }
 
 .auto-last--none {
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .auto-last__chip {
@@ -142,7 +142,7 @@
 .auto-empty__text--faint {
   max-width: 50ch;
   font-size: 12.5px;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .auto-empty .centre-action {
@@ -266,7 +266,7 @@
   font-weight: 650;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .auto-preview ol {
@@ -287,15 +287,15 @@
 }
 
 .auto-preview__in {
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .auto-preview__error {
-  color: var(--state-failed);
+  color: var(--state-failed-text);
 }
 
 .auto-preview__none {
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 /* ------------------------------------------------------------------ home -- */

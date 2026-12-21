@@ -169,7 +169,7 @@
 
 .usage-notice > svg {
   flex: none;
-  color: var(--state-review);
+  color: var(--state-review-text);
 }
 
 .usage-notice > span {
@@ -486,7 +486,7 @@ rect.usage-heat:focus-visible {
 }
 
 .usage-none {
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .usage-empty {
@@ -617,7 +617,7 @@ rect.usage-heat:focus-visible {
 .usage-prices__error {
   margin: 0 0 10px;
   font-size: 12.5px;
-  color: var(--state-failed);
+  color: var(--state-failed-text);
 }
 
 .usage-prices__dirty {

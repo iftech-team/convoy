@@ -158,11 +158,19 @@ export function installRemote({ render, openModal, notifyHere, startQueue, stopQ
     devices();
   }
 
-  async function forget() {
-    if (!(await done("remote_forget"))) return;
-    Object.assign(relay, { devices: null, pair: null, hosts: [], error: "" });
-    await refreshStatus();
-    render();
+  function forget() {
+    openModal({
+      kind: "confirm",
+      title: t("Disconnect from the server?"),
+      body: t("To connect again you will need a pairing code or the server secret."),
+      confirmLabel: t("Disconnect"),
+      danger: true,
+      run: async () => {
+        if (!(await done("remote_forget"))) return;
+        Object.assign(relay, { devices: null, pair: null, hosts: [], error: "" });
+        await refreshStatus();
+      },
+    });
   }
 
   async function setHost(enabled) {

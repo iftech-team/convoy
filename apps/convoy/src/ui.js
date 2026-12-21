@@ -40,7 +40,7 @@ export const button = ({
     .join(" ");
   return `<button class="button${kind ? ` button--${kind}` : ""}"
     ${action ? `data-action="${escape(action)}"` : ""} ${attributes}
-    ${title ? `title="${escape(title)}"` : ""} ${disabled ? "disabled" : ""}>
+    ${title ? `title="${escape(title)}"` : ""} ${!label && title ? `aria-label="${escape(title)}"` : ""} ${disabled ? "disabled" : ""}>
     ${icons[icon] ?? ""}${label ? escape(label) : ""}
   </button>`;
 };
@@ -60,12 +60,18 @@ export const empty = (icon, title, text) => `
     <p class="empty__text">${escape(text)}</p>
   </div>`;
 
-export const field = (label, control, note = "", term = "") => `
-  <label class="field">
+/// A labelled control. A set of buttons is a named group rather than a
+/// `<label>`, which would send a click on its text to the first button.
+export const field = (label, control, note = "", term = "") => {
+  const group = !/<(input|select|textarea)\b/.test(control);
+  const tag = group ? "div" : "label";
+  return `
+  <${tag} class="field"${group ? ` role="group" aria-label="${escape(label)}"` : ""}>
     <span class="field__label">${escape(label)}${term ? ` ${hint(term)}` : ""}</span>
     ${control}
     ${note ? `<span class="field__note">${escape(note)}</span>` : ""}
-  </label>`;
+  </${tag}>`;
+};
 
 export const textInput = (id, value, placeholder = "") =>
   `<input id="${id}" value="${escape(value)}" placeholder="${escape(placeholder)}"

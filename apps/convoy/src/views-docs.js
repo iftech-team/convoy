@@ -118,7 +118,7 @@ function viewer() {
     </div>
     ${
       docs.editing
-        ? `<textarea id="doc-editor" class="docs__editor" spellcheck="false">${escape(docs.text)}</textarea>`
+        ? `<textarea id="doc-editor" class="docs__editor" spellcheck="false" aria-label="${escape(t("Document text"))}">${escape(docs.text)}</textarea>`
         : `<div class="docs__render" data-scroll="doc">${docs.loading ? `<p class="pref-muted">${escape(t("Loading…"))}</p>` : markdown(docs.text)}</div>`
     }`;
 }

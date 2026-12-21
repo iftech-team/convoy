@@ -150,7 +150,9 @@ function heatmap(days) {
   const top = 18;
   const left = 30;
   const weeks = Math.ceil((lead + days.length) / 7);
-  let months = "";
+  // Month labels by week. A month that starts the grid part-way gives way to
+  // the next one when there is no room for both.
+  const monthLabels = [];
   let lastMonth = -1;
   const cells = days
     .map((day, index) => {
@@ -161,13 +163,17 @@ function heatmap(days) {
       if (row === 0 || index === 0) {
         if (date.getMonth() !== lastMonth && (row === 0 ? date.getDate() <= 7 || index === 0 : true)) {
           lastMonth = date.getMonth();
-          months += `<text class="usage-axis" x="${left + week * step}" y="11">${escape(date.toLocaleDateString(language(), { month: "short" }))}</text>`;
+          if (monthLabels.length && week - monthLabels.at(-1).week < 3) monthLabels.pop();
+          monthLabels.push({ week, name: date.toLocaleDateString(language(), { month: "short" }) });
         }
       }
       return `<rect class="usage-heat usage-heat--${level(day.total)}" x="${left + week * step}" y="${top + row * step}" width="${cell}" height="${cell}" rx="3"
                 tabindex="0" role="img" aria-label="${escape(`${dayLabel(day.day, true)}: ${whole(day.total)} ${t("tokens")}`)}"
                 data-tip="${tip(dayLabel(day.day, true), [{ value: compact(day.total), label: t("tokens") }])}"/>`;
     })
+    .join("");
+  const months = monthLabels
+    .map(({ week, name }) => `<text class="usage-axis" x="${left + week * step}" y="11">${escape(name)}</text>`)
     .join("");
   const weekday = (offset) => new Date(2024, 0, 1 + offset).toLocaleDateString(language(), { weekday: "short" });
   const labels = [0, 2, 4].map((row) => `<text class="usage-axis" x="0" y="${top + row * step + 10}">${escape(weekday(row))}</text>`).join("");
@@ -299,7 +305,7 @@ export function usageView() {
   const head = `
     <div class="home__head">
       <h1 class="home__greeting">${escape(t("Usage"))}</h1>
-      <span class="home__summary">${escape(t("From the transcripts Claude Code and Codex keep on this computer, and what ACP agents such as Antigravity report"))}</span>
+      <span class="home__summary">${escape(t("From Claude Code, Codex and Antigravity on this computer"))}</span>
       <span class="section__spacer"></span>
       ${button({ label: t("Usage prices…"), icon: "gear", data: { "settings-open": "Usage prices" } })}
       ${button({ label: t("Home"), icon: "home", action: "home" })}
