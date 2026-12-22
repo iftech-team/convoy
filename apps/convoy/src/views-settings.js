@@ -17,6 +17,7 @@ import { ROLES, skillsSection } from "./views-skills.js";
 import { pricesSection } from "./views-usage.js";
 import { checklistCard, gettingStarted } from "./views-home.js";
 import { otherHosts } from "./remote.js";
+import { fleetEnabled } from "./views-fleet.js";
 
 /// Ten sections, what is set most first. Each keeps the search words of the
 /// older sections folded into it.
@@ -281,6 +282,15 @@ function general(settings) {
         ),
       ),
       t("A running session may be waiting for input; keeping the computer awake lets it finish."),
+    )}
+    ${groupBox(
+      t("Beta"),
+      row(
+        t("Fleet"),
+        t("A Fleet tab in each project: every running agent on one screen, to answer and message without opening each."),
+        toggle("fleet", fleetEnabled(), t("Fleet")),
+      ),
+      t("Kept in this window only. Turn it off and Convoy is as before."),
     )}
     ${notifications(settings)}
     ${about()}`;

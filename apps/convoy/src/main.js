@@ -95,6 +95,7 @@ import { PROJECT_DOC, docsView } from "./views-docs.js";
 import { installHints } from "./hints.js";
 import { installAutomations } from "./automations.js";
 import { automationsView } from "./views-automations.js";
+import * as fleet from "./views-fleet.js";
 import { fitSkills, installSkills } from "./skills.js";
 import { installUsage } from "./usage.js";
 import { usageView } from "./views-usage.js";
@@ -215,6 +216,8 @@ function content() {
       return docsView();
     case "automations":
       return automationsView();
+    case "fleet":
+      return fleet.fleetEnabled() ? fleet.fleetView() : sessionsView();
     default:
       return sessionsView();
   }
@@ -1978,11 +1981,12 @@ app.addEventListener("click", async (event) => {
       "[data-pref-set],[data-pref-toggle],[data-icon-tab],[data-proj-color],[data-proj-icon],[data-sync-toggle],[data-intake-toggle]," +
       "[data-proj-toggle],[data-proj-clear],[data-icon-source],[data-doc],[data-activity-open]," +
       "[data-inbox-answer],[data-inbox-open],[data-inbox-expand],[data-tab-close],[data-tab-open],[data-tab-group-toggle],[data-tab-group-act],[data-related-remove],[data-tab-act],[data-awake],[data-pane-pick],[data-pane-close]," +
-      "[data-layout],[data-needs-you],[data-spec-brief],[data-group-toggle],[data-workspace-option],[data-account-pick],[data-split-into],[data-pane-new],[data-pane-max],[data-pane-quick],[data-command-edit],[data-shortcut-reset],[data-history-copy],[data-history-resume],[data-history-delete],[data-knowledge-remove],[data-pick-row],[data-sweep-group],[data-sweep-all],[data-settings-open],[data-checklist-do],[data-sessions-show],[data-project-tab],[data-preset],[data-home-tasks],[data-task-scope],[data-task-group],[data-task-run],[data-task-pr],[data-task-more],[data-use-account],[data-login-account],[data-issue],[data-conn-add],[data-conn-edit],[data-conn-remove],[data-conn-auth],[data-issue-source],[data-auto],[data-auto-day],[data-skill],[data-skill-pick],[data-skill-toggle],[data-usage-days],[data-usage-agent],[data-usage-table],[data-price-add],[data-price-remove],[data-price-reset],[data-price-save],[data-task-doc-open],[data-task-spec-open],[data-task-doc-reveal],[data-task-doc],[data-repo-remove],[data-task-pr-extra],[data-import-pick],[data-import-all],[data-import-scope],[data-import-project],[data-import-role],[data-import-auto],[data-relay-how],[data-relay-host],[data-relay-open],[data-relay-revoke],[data-running-sleep],[data-queue-open],[data-queue-dismiss],[data-queue-retry],[data-task-retry]",
+      "[data-layout],[data-needs-you],[data-spec-brief],[data-group-toggle],[data-workspace-option],[data-account-pick],[data-split-into],[data-pane-new],[data-pane-max],[data-pane-quick],[data-command-edit],[data-shortcut-reset],[data-history-copy],[data-history-resume],[data-history-delete],[data-knowledge-remove],[data-pick-row],[data-sweep-group],[data-sweep-all],[data-settings-open],[data-checklist-do],[data-sessions-show],[data-project-tab],[data-preset],[data-home-tasks],[data-task-scope],[data-task-group],[data-task-run],[data-task-pr],[data-task-more],[data-use-account],[data-login-account],[data-issue],[data-conn-add],[data-conn-edit],[data-conn-remove],[data-conn-auth],[data-issue-source],[data-auto],[data-auto-day],[data-skill],[data-skill-pick],[data-skill-toggle],[data-usage-days],[data-usage-agent],[data-usage-table],[data-price-add],[data-price-remove],[data-price-reset],[data-price-save],[data-task-doc-open],[data-task-spec-open],[data-task-doc-reveal],[data-task-doc],[data-repo-remove],[data-task-pr-extra],[data-import-pick],[data-import-all],[data-import-scope],[data-import-project],[data-import-role],[data-import-auto],[data-relay-how],[data-relay-host],[data-relay-open],[data-relay-revoke],[data-running-sleep],[data-queue-open],[data-queue-dismiss],[data-queue-retry],[data-task-retry],[data-fleet-pick],[data-fleet-send],[data-fleet-broadcast]",
   );
   if (!target) return;
   const data = target.dataset;
   if (await automations.onClick(target)) return;
+  if (await fleet.onClick(target, { root: app, render, toast })) return;
   if (await skills.onClick(target)) return;
   if (await turns.onClick(target)) return;
   if (await pullRequests.onClick(target)) return;
@@ -2136,6 +2140,11 @@ app.addEventListener("click", async (event) => {
     if (data.prefSet) return savePref({ [data.prefSet]: data.value });
     // Kept per machine, not in the workspace file.
     if (data.prefToggle === "sidebar_slim") return ACTIONS["sidebar-slim"]();
+    if (data.prefToggle === "fleet") {
+      fleet.setFleetEnabled(!fleet.fleetEnabled());
+      if (!fleet.fleetEnabled() && state.tab === "fleet") state.tab = "tasks";
+      return render();
+    }
     if (data.prefToggle) return savePref({ [data.prefToggle]: !state.settings[data.prefToggle] });
     if (data.capture) {
       state.capturing = state.capturing === data.capture ? null : data.capture;
@@ -2227,6 +2236,7 @@ app.addEventListener("click", async (event) => {
     if (data.tab === "tasks") await loadPlanning();
     if (data.tab === "docs") await Promise.all([loadDocs(), loadPlanning()]);
     if (data.tab === "automations") await automations.reload();
+    if (data.tab === "fleet") await loadPlanning();
     return;
   }
   if (data.start) {
@@ -5817,6 +5827,7 @@ await listen("update:ready", ({ payload }) => {
 
 try {
   await terminal.wire();
+  fleet.wire(app, { toast });
   applyZoom();
   if (!isRemote) wireFileDrop();
   if (isRemote) document.title = `Convoy — ${remoteName || t("Server")}`;

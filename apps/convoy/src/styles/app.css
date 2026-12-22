@@ -8979,3 +8979,192 @@ select:disabled {
   white-space: pre-wrap;
   user-select: text;
 }
+
+/* ------------------------------------------------------------------ fleet --
+ * The Fleet tab (beta): a card for each running agent of the project. */
+
+.tab__beta {
+  margin-left: var(--space-1-5);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+}
+
+.tab[aria-selected="true"] .tab__beta {
+  background: var(--bg);
+}
+
+.fleet {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-4) var(--space-7) var(--space-6);
+}
+
+.fleet__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2-5);
+  margin-bottom: var(--space-4);
+}
+
+.fleet__title {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-semibold);
+}
+
+.fleet__count {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-normal);
+  color: var(--text-muted);
+}
+
+.fleet__waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--text-sm);
+  color: var(--state-review-text);
+}
+
+.fleet__all {
+  width: 320px; /* ds-allow: a field's width, not a space */
+  max-width: 100%;
+  height: 30px; /* ds-allow: the height of a .button beside it */
+  padding: 0 var(--space-2-5);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-size: var(--text-base);
+}
+
+.fleet__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); /* ds-allow: a card's narrowest width */
+  gap: var(--space-3);
+}
+
+.fleet-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-sm);
+}
+
+.fleet-card--waiting {
+  border-color: var(--state-review);
+}
+
+.fleet-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.fleet-card__pick {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.fleet-card__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
+.fleet-card__state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.fleet-card__state--waiting {
+  color: var(--state-review-text);
+}
+
+.fleet-card__meta {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.fleet-card__tail {
+  margin: 0;
+  max-height: 140px; /* ds-allow: about six lines of output */
+  overflow: hidden;
+  padding: var(--space-2) var(--space-2-5);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.fleet-card__ask {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2-5);
+  border-radius: var(--radius);
+  background: var(--state-review-soft);
+}
+
+.fleet-card__ask-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--state-review-text);
+}
+
+.fleet-card__hint {
+  font-size: var(--text-sm);
+  color: var(--state-review-text);
+}
+
+.fleet-card__reply {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.fleet-card__input {
+  flex: 1;
+  min-width: 0;
+  height: 30px; /* ds-allow: the height of a .button beside it */
+  padding: 0 var(--space-2-5);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-size: var(--text-base);
+}
+
+.fleet__all:focus,
+.fleet-card__input:focus {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+  outline: none;
+}

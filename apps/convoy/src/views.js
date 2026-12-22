@@ -31,6 +31,7 @@ import { automationActivity } from "./views-automations.js";
 import { gettingStarted } from "./views-home.js";
 import { isRemote, remoteHost, remoteName } from "./transport.js";
 import { runReason, since, startTimes } from "./running.js";
+import { fleetEnabled } from "./views-fleet.js";
 
 // Tasks first: they are what Convoy is for. Sessions are the agents'
 // runs underneath, there to open when one needs a closer look.
@@ -443,11 +444,11 @@ export function header() {
         </div>
       </div>
       <nav class="tabs">
-        ${TABS.map(
+        ${[...TABS, ...(fleetEnabled() ? [["fleet", "Fleet"]] : [])].map(
           ([key, label], index) =>
             `${index > 0 ? '<span class="tab__divider"></span>' : ""}
              <button class="tab" data-tab="${key}"
-                     aria-selected="${state.tab === key || (key === "sessions" && state.tab === "reviews")}">${escape(t(label))}</button>`,
+                     aria-selected="${state.tab === key || (key === "sessions" && state.tab === "reviews")}">${escape(t(label))}${key === "fleet" ? `<span class="tab__beta">${escape(t("beta"))}</span>` : ""}</button>`,
         ).join("")}
       </nav>
     </div>`;
@@ -1154,6 +1155,7 @@ const PROJECT_VIEWS = {
   tasks: "Tasks",
   docs: "Docs",
   automations: "Automations",
+  fleet: "Fleet",
 };
 
 /// The project a tab belongs to: a project page's own, a session's owner.
@@ -1210,6 +1212,7 @@ const PROJECT_VIEW_ICONS = {
   tasks: "board",
   docs: "book",
   automations: "bolt",
+  fleet: "paneFour",
 };
 
 function projectTabItem(id, number, grouped = false) {
