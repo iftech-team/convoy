@@ -540,6 +540,16 @@ impl Issue {
             TrackerKind::Peshbar => {
                 let api = connection.peshbar_api();
                 let headers = peshbar_headers(authorization.to_string(), link);
+                // The imported task's link names it exactly. The search is
+                // fuzzy and answers twenty tasks at most, so for MOB-1 it can
+                // answer MOB-10…MOB-19 and not MOB-1 itself.
+                if let Some((project, id)) = url.and_then(peshbar_task_in_url) {
+                    return Ok(Issue::Peshbar {
+                        id,
+                        project,
+                        headers,
+                    });
+                }
                 let answer = json_of(&http(&get(
                     format!("{api}/api/search?q={}", super::percent_encode(key)),
                     headers.clone(),
@@ -809,6 +819,21 @@ fn jira_headers(authorization: String) -> Vec<(String, String)> {
         ("Content-Type".into(), "application/json".into()),
         ("Authorization".into(), authorization),
     ]
+}
+
+/// The project and task ids in a Peshbar task's page address,
+/// `…/projects/<project>/tasks/<task>`.
+fn peshbar_task_in_url(url: &str) -> Option<(String, String)> {
+    let path = url.split(['?', '#']).next()?;
+    let parts: Vec<&str> = path.trim_end_matches('/').split('/').collect();
+    let at = parts.windows(4).position(|window| {
+        window[0] == "projects"
+            && window[2] == "tasks"
+            && [window[1], window[3]]
+                .iter()
+                .all(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()))
+    })?;
+    Some((parts[at + 1].to_string(), parts[at + 3].to_string()))
 }
 
 fn peshbar_headers(authorization: String, link: &ProjectLink) -> Vec<(String, String)> {

@@ -433,6 +433,38 @@ fn a_peshbar_task_moves_column_and_gets_the_pull_request_as_a_comment() {
 }
 
 #[test]
+fn a_peshbar_task_with_its_page_link_is_found_without_searching() {
+    // The search would answer MOB-10…MOB-19 for MOB-1: the link is taken instead.
+    let mut fake = Fake::new(vec![
+        (
+            "/api/projects/22/statuses",
+            json!({ "data": [{ "id": 99, "name": "In Progress" }] }),
+        ),
+        ("PUT", json!({ "data": {} })),
+    ]);
+    let task = task(
+        TrackerKind::Peshbar,
+        "MOB-1",
+        Some("https://management.peshbar.com/peshbar/projects/22/tasks/864"),
+        pending(Some(TaskStatus::Building), false),
+    );
+    let result = push(
+        &connection(TrackerKind::Peshbar),
+        &linked(Some(scope("1", "Peshbar"))),
+        &task,
+        &mut |request| fake.call(request),
+    )
+    .unwrap();
+    assert!(result.ok, "{}", result.message);
+    assert_eq!(fake.body("PUT")["status_id"], 99);
+    assert!(fake
+        .lines()
+        .iter()
+        .any(|line| line.ends_with("/api/projects/22/tasks/864/status")));
+    assert!(!fake.lines().iter().any(|line| line.contains("/api/search")));
+}
+
+#[test]
 fn a_linear_issue_changes_state_and_attaches_the_pull_request() {
     let mut fake = Fake::new(vec![]);
     let answers = [
