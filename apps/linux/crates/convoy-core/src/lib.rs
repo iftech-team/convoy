@@ -17,6 +17,7 @@ pub mod fs;
 pub mod git;
 pub mod hash;
 pub mod helpers;
+pub mod handoff;
 pub mod history;
 pub mod integrations;
 pub mod json;

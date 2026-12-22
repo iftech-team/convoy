@@ -8930,3 +8930,21 @@ select:disabled {
   gap: var(--space-2);
   padding: var(--space-1) 0;
 }
+
+.handoff__note {
+  width: 100%;
+  resize: vertical;
+}
+
+.handoff__brief {
+  max-height: 260px;
+  overflow: auto;
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  user-select: text;
+}

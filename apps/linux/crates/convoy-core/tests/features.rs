@@ -627,3 +627,30 @@ fn a_record_naming_gemini_cli_reads_as_claude() {
     assert_eq!(serde_json::to_value(agent).unwrap(), "claude");
     assert_eq!(Agent::parse("gemini"), None, "and it cannot be picked");
 }
+
+#[test]
+fn a_session_handed_to_another_agent_keeps_its_folder_and_worktree() {
+    let (_fixture, mut workspace, builder) = seeded();
+    workspace
+        .update(|state| {
+            let session = state.sessions.iter_mut().find(|item| item.id == builder).unwrap();
+            session.working_directory = Some("/tmp/convoy-worktrees/fix".into());
+            session.branch = Some("convoy/fix".into());
+            session.owns_worktree = Some(true);
+            Ok(())
+        })
+        .unwrap();
+    let new = convoy_core::handoff::plan(&workspace, &builder, "codex", None).unwrap();
+    assert!(convoy_core::handoff::plan(&workspace, &builder, "claude", None).is_err());
+    let id = convoy_core::handoff::switch(&mut workspace, &builder, new, "Take over.".into()).unwrap();
+    let old = workspace.session(&builder).unwrap();
+    assert_eq!(old.archived, Some(true));
+    assert_eq!(old.owns_worktree, None);
+    let fresh = workspace.session(&id).unwrap();
+    assert_eq!(fresh.agent, Agent::Codex);
+    assert_eq!(fresh.prompt, "Take over.");
+    assert_eq!(fresh.branch.as_deref(), Some("convoy/fix"));
+    assert_eq!(fresh.working_directory.as_deref(), Some(Path::new("/tmp/convoy-worktrees/fix")));
+    assert_eq!(fresh.owns_worktree, Some(true));
+    assert_eq!(fresh.view.as_deref(), Some("chat"));
+}

@@ -102,6 +102,7 @@ import { hosting, installRemote, otherHosts, tellDevices } from "./remote.js";
 import { installTurns } from "./turns.js";
 import { installPullRequests } from "./pull-requests.js";
 import { installMcp } from "./mcp-connect.js";
+import { installHandoff } from "./handoff.js";
 import { commentFrom, commentsMessage } from "./review-comments.js";
 import { commentTarget } from "./views-files.js";
 
@@ -125,6 +126,12 @@ const pullRequests = installPullRequests({
   render: () => render(),
   openModal: (dialog) => openModal(dialog),
   applyPipeline: (actions) => applyPipeline(actions),
+});
+const handoff = installHandoff({
+  render: () => render(),
+  openModal: (dialog) => openModal(dialog),
+  openSession: (id) => openSession(id),
+  loadWorkspace: () => loadWorkspace(),
 });
 const mcp = installMcp({
   render: () => render(),
@@ -1494,6 +1501,11 @@ const ACTIONS = {
     state.menu = null;
     if (current) pullRequests.open("session", current.id, current.title);
   },
+  handoff: () => {
+    const current = session();
+    state.menu = null;
+    if (current) handoff.open(current);
+  },
   checkpoints: () => {
     const current = session();
     state.menu = null;
@@ -1964,6 +1976,7 @@ app.addEventListener("click", async (event) => {
   if (await turns.onClick(target)) return;
   if (await pullRequests.onClick(target)) return;
   if (await mcp.onClick(target)) return;
+  if (await handoff.onClick(target)) return;
   if (data.action?.startsWith("line-") && (await lineComment(target, event))) return;
   if (usage.onClick(target)) return;
   // A double click on a session's name renames it, in the Sessions list and
@@ -2510,6 +2523,7 @@ const fieldFor = (key) =>
 app.addEventListener("input", (event) => {
   const field = event.target;
   if (usage.onInput(field)) return;
+  if (handoff.onInput(field)) return;
   // Anything re-renders — an agent reporting, the activity feed — and a
   // dialog is rebuilt from its state, so what is typed goes into that state
   // as it is typed. Reading the fields back at render time instead would undo
@@ -2586,6 +2600,7 @@ app.addEventListener("change", async (event) => {
   if (automations.onChange(event.target)) return;
   if (skills.onChange(event.target)) return;
   if (usage.onChange(event.target)) return;
+  if (handoff.onInput(event.target)) return;
   if (event.target.dataset?.linkTask && event.target.value) {
     const id = event.target.dataset.linkTask;
     if (await done("task_link_session", { id, sessionId: event.target.value })) {

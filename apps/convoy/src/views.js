@@ -852,6 +852,7 @@ export function sessionMenu() {
         ${item("Fork conversation", "fork-session", forkable(current), forkHint(current))}
         ${item("Start a new session from this one", "recover-session", !busy && !current.worktree_removed)}
         <div class="menu__divider"></div>
+        ${item("Hand over to another agent…", "handoff", !current.review_of && !current.qa_of && !current.worktree_removed, "same folder, with a brief")}
         ${item("Start review…", "start-review")}
         ${item("Send feedback to builder…", "send-feedback", !!current.review_of)}
         <div class="menu__divider"></div>

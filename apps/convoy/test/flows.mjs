@@ -247,6 +247,13 @@ try {
       if (cmd === "mcp_status") return { program: "/Applications/Convoy.app/Contents/MacOS/convoy", clients: window.mcpClients ?? { allowed: [], refused: [], waiting: ["codex-mcp-client"] } };
       if (cmd === "mcp_decide") { window.mcpClients = { allowed: args.allow ? [args.client] : [], refused: args.allow ? [] : [args.client], waiting: [] }; return null; }
       if (cmd === "mcp_forget") { window.mcpClients = { allowed: [], refused: [], waiting: [] }; return null; }
+      if (cmd === "handoff_preview") return "You are taking over work another agent (Claude Code) did in this folder.";
+      if (cmd === "session_handoff") {
+        const from = sessions.find((item) => item.id === args.id);
+        sessions.push({ ...from, id: "handed", agent: args.agent, running: true, archived: false });
+        from.archived = true;
+        return "handed";
+      }
       if (cmd === "pr_summaries") return [];
       if (cmd === "pr_tick") return [];
       if (cmd === "pr_show" || cmd === "pr_find") {
@@ -3039,13 +3046,24 @@ try {
   await page.locator('.tab-item[data-tab-open="builder-fork"] [data-tab-close]').click();
   await page.locator('.tab-item[data-tab-open="builder-fork"]').waitFor({ state: "detached" });
   await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "session_hibernate" && c.args.id === "builder-fork"));
+  // The session goes to another agent, in the same folder, with a brief.
+  await page.locator(".tab-item[data-tab-open]").first().click();
+  await page.locator('[data-action="session-menu"]').last().click();
+  await page.locator('[data-action="handoff"]').click();
+  await page.locator(".handoff__brief", { hasText: "You are taking over" }).waitFor();
+  await page.locator("[data-handoff-agent]").selectOption("codex");
+  await page.locator("[data-handoff-note]").fill("Finish the tests.");
+  await page.locator('[data-action="handoff-go"]').click();
+  await page.locator(".toast", { hasText: "Handed over" }).waitFor();
+  const handed = await page.evaluate(() => window.checkCalls.find((c) => c.cmd === "session_handoff").args);
+  assert.deepEqual([handed.agent, handed.note], ["codex", "Finish the tests."]);
 
   assert.equal(await page.locator(".toast--error").count(), 0);
   assert.deepEqual(await page.evaluate(() => [...window.unkeptScrollers]), [], "scrollers that lose their place on a re-render");
   assert.deepEqual(errors, []);
   assert.equal(await page.locator(".toast--error").count(), 0);
   if (process.env.CONVOY_TEST_SCREENSHOT) await page.screenshot({ path: process.env.CONVOY_TEST_SCREENSHOT });
-  console.log("PASS: folder → builder → review → feedback; Linear MCP import → per-task model; sidebar menus; settled dialogs; settings page saves; chat session events, approval, composer and view switch; approvals inbox across sessions; manager sessions with nested helpers, live helper cards and the helpers menu; automations: editor, list, switch, run now, edit, delete; skills: templates, editor and preview, picker in New session, chat chip menu, delete; usage page: tiles, charts, tables, filters, tooltips, prices editor; checkpoints: turn changes and going back; pull requests: find, logs, resolve, watch, send; line comments to the agent; convoy.json for the team; Convoy as an MCP server; no browser errors. IPC mocked.");
+  console.log("PASS: folder → builder → review → feedback; Linear MCP import → per-task model; sidebar menus; settled dialogs; settings page saves; chat session events, approval, composer and view switch; approvals inbox across sessions; manager sessions with nested helpers, live helper cards and the helpers menu; automations: editor, list, switch, run now, edit, delete; skills: templates, editor and preview, picker in New session, chat chip menu, delete; usage page: tiles, charts, tables, filters, tooltips, prices editor; checkpoints: turn changes and going back; pull requests: find, logs, resolve, watch, send; line comments to the agent; convoy.json for the team; Convoy as an MCP server; handing a session to another agent; no browser errors. IPC mocked.");
 } finally {
   await browser?.close();
   await server.close();

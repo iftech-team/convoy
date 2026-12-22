@@ -212,6 +212,8 @@ pub fn run() {
             commands::turns::turn_restore,
             commands::project::project_file_status,
             commands::project::project_file_write,
+            commands::handoff::handoff_preview,
+            commands::handoff::session_handoff,
             mcp::mcp_status,
             mcp::mcp_decide,
             mcp::mcp_forget,

@@ -4,6 +4,16 @@
 
 export default {
   strings: {
+    "Hand over to another agent": "Передать другому агенту",
+    "Hand over to another agent…": "Передать другому агенту…",
+    "same folder, with a brief": "та же папка, с брифом",
+    "The new agent works in the same folder and branch and takes over the task. This session stops and is archived; its conversation stays readable.": "Новый агент работает в той же папке и ветке и забирает задачу. Эта сессия останавливается и уходит в архив; её разговор можно будет прочитать.",
+    "Your words for it (optional)": "Ваши слова для него (необязательно)",
+    "Finish the tests, then open the pull request.": "Допиши тесты, потом открой pull request.",
+    "What it is told": "Что он получит",
+    "Handing over…": "Передаю…",
+    "Hand over": "Передать",
+    "Handed over. The new agent has the brief.": "Передано. Новый агент получил бриф.",
     "Claude Code": "Claude Code",
     "Codex (~/.codex/config.toml)": "Codex (~/.codex/config.toml)",
     "Any MCP client": "Любой MCP-клиент",
