@@ -181,6 +181,16 @@ function pipeline(project) {
           t("Rounds of automatic fixes"),
           t("A failed review or QA goes back to the builder with the findings this many times; after that the task needs you."),
           select("max_fix_rounds", [0, 1, 2, 3, 4, 5].map((rounds) => [String(rounds), rounds === 0 ? t("None") : String(rounds)]), String(project.max_fix_rounds ?? 2)),
+        )}
+        ${row(
+          t("Budget per task, $"),
+          t("What one task may spend, its review and QA included, as Usage estimates it. At 80% you are told; at the limit its agents stop and it needs you. Empty is no limit."),
+          text("budget_task", project.budget_task ?? "", "10"),
+        )}
+        ${row(
+          t("Budget per day, $"),
+          t("What the project may spend in a day. At the limit its queue pauses until you start it again."),
+          text("budget_day", project.budget_day ?? "", "50"),
         )}`,
       })}
       ${stepCard({

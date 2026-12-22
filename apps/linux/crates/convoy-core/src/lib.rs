@@ -9,6 +9,7 @@
 pub mod accounts;
 pub mod ansi;
 pub mod automations;
+pub mod budget;
 pub mod chat;
 pub mod docs;
 pub mod error;
@@ -30,6 +31,7 @@ pub mod plan;
 pub mod pr;
 pub mod preview;
 pub mod project_file;
+pub mod secrets;
 pub mod planning;
 pub mod platform;
 pub mod process;

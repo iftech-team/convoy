@@ -1110,6 +1110,8 @@ mod tests {
             qa_timeout: None,
             role_instructions: None,
             max_fix_rounds: None,
+            budget_task: None,
+            budget_day: None,
             task_retries: None,
             review_auto: None,
             plan_first_default: None,

@@ -6,6 +6,7 @@
 //! core and a web view — commands in, events out.
 
 mod automations;
+mod budget;
 mod chat;
 mod commands;
 #[cfg(target_os = "macos")]
@@ -143,6 +144,7 @@ pub fn run() {
             }
             helpers::start_poller(app.handle().clone());
             mcp::start_poller(app.handle().clone());
+            budget::start(app.handle().clone());
             automations::start_scheduler(app.handle().clone());
             sync::start_worker(app.handle().clone());
             if !remote::headless() {

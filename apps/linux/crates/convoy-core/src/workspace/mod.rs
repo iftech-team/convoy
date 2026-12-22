@@ -59,6 +59,9 @@ pub struct ProjectPatch {
     pub role_instructions: Option<std::collections::BTreeMap<crate::model::Role, String>>,
     /// 0 sends every failure straight to attention.
     pub max_fix_rounds: Option<u32>,
+    /// Dollars; 0 removes the limit.
+    pub budget_task: Option<f64>,
+    pub budget_day: Option<f64>,
     /// 0 turns automatic retries off.
     pub task_retries: Option<u32>,
     pub review_auto: Option<bool>,
@@ -327,6 +330,8 @@ impl Workspace {
                     qa_timeout: None,
                     role_instructions: None,
                     max_fix_rounds: None,
+                    budget_task: None,
+                    budget_day: None,
                     task_retries: None,
                     review_auto: None,
                     plan_first_default: None,
@@ -386,6 +391,12 @@ impl Workspace {
         }
         if let Some(rounds) = patch.max_fix_rounds {
             ensure!(rounds <= 10, "Allow 0 to 10 rounds of fixes.");
+        }
+        for limit in [patch.budget_task, patch.budget_day].into_iter().flatten() {
+            ensure!(
+                limit.is_finite() && (0.0..=100_000.0).contains(&limit),
+                "A budget is 0 to 100,000 dollars."
+            );
         }
         if let Some(retries) = patch.task_retries {
             ensure!(retries <= 3, "Allow 0 to 3 automatic retries.");
@@ -533,6 +544,12 @@ impl Workspace {
             if let Some(value) = patch.max_fix_rounds {
                 project.max_fix_rounds = Some(value);
             }
+            if let Some(value) = patch.budget_task {
+                project.budget_task = (value > 0.0).then_some(value);
+            }
+            if let Some(value) = patch.budget_day {
+                project.budget_day = (value > 0.0).then_some(value);
+            }
             if let Some(value) = patch.task_retries {
                 project.task_retries = Some(value);
             }
@@ -668,6 +685,8 @@ impl Workspace {
                     qa_timeout: None,
                     role_instructions: None,
                     max_fix_rounds: None,
+                    budget_task: None,
+                    budget_day: None,
                     task_retries: None,
                     review_auto: None,
                     plan_first_default: None,

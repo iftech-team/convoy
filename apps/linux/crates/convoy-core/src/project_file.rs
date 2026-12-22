@@ -56,7 +56,7 @@ impl Commands {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectFile {
     #[serde(rename = "$schema", skip_serializing_if = "Option::is_none")]
@@ -69,12 +69,25 @@ pub struct ProjectFile {
     pub base: Option<String>,
     pub branch_prefix: Option<String>,
     pub max_fix_rounds: Option<u32>,
+    /// Spending limits, in dollars.
+    pub budget: Budget,
     /// By role: `plan`, `build`, `review`, `qa`, `docs`, `pr`.
     pub roles: BTreeMap<Role, String>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct Budget {
+    /// One task, its review and QA included.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task: Option<f64>,
+    /// The project in one day.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub day: Option<f64>,
+}
+
 /// What reading the file found: nothing, its values, or why it is unusable.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "state", rename_all = "lowercase")]
 pub enum Found {
     Missing,
@@ -181,6 +194,12 @@ pub fn overlay(project: &Project, file: &ProjectFile) -> Project {
     if out.max_fix_rounds.is_none() {
         out.max_fix_rounds = file.max_fix_rounds;
     }
+    if out.budget_task.is_none() {
+        out.budget_task = file.budget.task.filter(|limit| *limit > 0.0);
+    }
+    if out.budget_day.is_none() {
+        out.budget_day = file.budget.day.filter(|limit| *limit > 0.0);
+    }
     if !file.shared.is_empty() {
         let mut lines: Vec<String> = out
             .shared_paths
@@ -267,6 +286,10 @@ pub fn write_starter(project: &Project) -> Result<PathBuf> {
         base: project.base_ref.clone(),
         branch_prefix: project.branch_prefix.clone(),
         max_fix_rounds: project.max_fix_rounds,
+        budget: Budget {
+            task: project.budget_task,
+            day: project.budget_day,
+        },
         roles: project.role_instructions.clone().unwrap_or_default(),
     };
     let text = serde_json::to_string_pretty(&file)

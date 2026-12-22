@@ -4,6 +4,21 @@
 
 export default {
   strings: {
+    "This message holds what looks like a {kind}. The agent's provider would get it, and it would stay in the conversation. Send again to send it anyway, or take it out.": "В сообщении есть что-то похожее на {kind}. Его получит провайдер агента, и оно останется в разговоре. Отправьте ещё раз, чтобы всё равно отправить, или уберите его.",
+    "Anthropic API key": "API-ключ Anthropic",
+    "OpenAI API key": "API-ключ OpenAI",
+    "GitHub token": "токен GitHub",
+    "GitLab token": "токен GitLab",
+    "Slack token": "токен Slack",
+    "AWS access key": "ключ доступа AWS",
+    "Google API key": "API-ключ Google",
+    "Stripe key": "ключ Stripe",
+    "Linear API key": "API-ключ Linear",
+    "npm token": "токен npm",
+    "Budget per task, $": "Бюджет на задачу, $",
+    "What one task may spend, its review and QA included, as Usage estimates it. At 80% you are told; at the limit its agents stop and it needs you. Empty is no limit.": "Сколько может потратить одна задача вместе с ревью и QA, по оценке Usage. На 80% вы получите предупреждение; на лимите её агенты остановятся и задача будет ждать вас. Пусто — без лимита.",
+    "Budget per day, $": "Бюджет на день, $",
+    "What the project may spend in a day. At the limit its queue pauses until you start it again.": "Сколько проект может потратить за день. На лимите его очередь встаёт на паузу, пока вы не запустите её снова.",
     "Preview…": "Превью…",
     "run the app": "запустить приложение",
     "This repository has no run command yet. Add one to convoy.json, with $CONVOY_PORT for the port Convoy gives this folder:": "В репозитории ещё нет команды запуска. Добавьте её в convoy.json, с $CONVOY_PORT — портом, который Convoy выдаёт этой папке:",

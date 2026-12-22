@@ -505,7 +505,8 @@ fn authorization(connection: &Connection) -> Result<String> {
         "No saved credentials for “{}”.",
         connection.name
     );
-    let secret = &connection.secret;
+    // A 1Password reference is read now; the token is never saved.
+    let secret = &crate::secrets::resolve(&connection.secret)?;
     match connection.kind {
         // Personal keys go in raw; OAuth tokens need the Bearer scheme.
         TrackerKind::Linear if secret.starts_with("lin_oauth_") => Ok(format!("Bearer {secret}")),

@@ -18,6 +18,7 @@ import { icon, icons } from "./icons.js";
 import { highlight, markdown } from "./views-files.js";
 import { helperCards, helperOf } from "./views-helpers.js";
 import { skillsChip } from "./views-skills.js";
+import { findKeys } from "./secrets.js";
 import { agentName } from "./task-defaults.js";
 import { missingConversation, thinOutput } from "./terminal.js";
 
@@ -808,6 +809,14 @@ async function send(id) {
   if ((!text && !images.length) || chat.turn || chat.sending) return;
   const item = anySession(id);
   if (item?.archived || item?.worktree_removed) return;
+  // A key in the message goes to the provider and stays in the
+  // conversation: said once, and sent only when sent again.
+  const keys = findKeys(text);
+  if (keys.length && host.keyWarned !== text) {
+    host.keyWarned = text;
+    toast(t("This message holds what looks like a {kind}. The agent's provider would get it, and it would stay in the conversation. Send again to send it anyway, or take it out.", { kind: t(keys[0].kind) }), "error");
+    return;
+  }
   chat.sending = true;
   const local = add(chat, { key: `local:${chat.items.length}:${Date.now()}`, kind: "user", text, images, pending: true });
   chat.images = [];

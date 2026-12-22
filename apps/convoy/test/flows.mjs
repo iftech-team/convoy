@@ -1435,6 +1435,13 @@ try {
   assert.ok(!(await page.evaluate(() => window.checkCalls.some((c) => c.cmd === "project_edit" && "qa_environment" in c.args.input))), "not saved before it is left");
   await page.keyboard.press("Tab");
   await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "project_edit" && c.args.input.qa_environment === "local-db"));
+  // A task's spending limit, and what is said when one is reached.
+  await page.locator('[data-proj-text="budget_task"]').click();
+  await page.locator('[data-proj-text="budget_task"]').pressSequentially("12.5");
+  await page.keyboard.press("Tab");
+  await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "project_edit" && c.args.input.budget_task === 12.5));
+  await page.evaluate(() => window.emitTauri("budget:alarm", { over: false, reason: "This task has spent $10.20 of its $12.50 budget.", taskId: "t1", projectId: "p" }));
+  await page.locator(".toast", { hasText: "$10.20 of its $12.50" }).waitFor();
   if (shots) {
     await page.locator('[data-action="qa-detect"]').scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${shots}/qa-settings.png` });
@@ -2268,6 +2275,12 @@ try {
   await chat.locator(".composer__send").waitFor();
   // The composer keeps what is typed through a redraw, and Enter sends.
   const composer = chat.locator("#chat-input-chatty");
+  // A key pasted into a message is warned about before it goes.
+  await composer.fill("deploy with ghp_0123456789abcdefghijABCDEFGHIJ12");
+  await composer.press("Enter");
+  await page.locator(".toast", { hasText: "looks like a GitHub token" }).waitFor();
+  assert.ok(!(await page.evaluate(() => window.checkCalls.some((c) => c.cmd === "chat_send"))), "not sent on the first try");
+  await composer.fill("");
   await composer.fill("Now tidy the error messages");
   await page.evaluate(() => window.emitTauri("session:changed", "chatty"));
   await page.waitForTimeout(100);
@@ -3078,7 +3091,7 @@ try {
   assert.deepEqual(errors, []);
   assert.equal(await page.locator(".toast--error").count(), 0);
   if (process.env.CONVOY_TEST_SCREENSHOT) await page.screenshot({ path: process.env.CONVOY_TEST_SCREENSHOT });
-  console.log("PASS: folder → builder → review → feedback; Linear MCP import → per-task model; sidebar menus; settled dialogs; settings page saves; chat session events, approval, composer and view switch; approvals inbox across sessions; manager sessions with nested helpers, live helper cards and the helpers menu; automations: editor, list, switch, run now, edit, delete; skills: templates, editor and preview, picker in New session, chat chip menu, delete; usage page: tiles, charts, tables, filters, tooltips, prices editor; checkpoints: turn changes and going back; pull requests: find, logs, resolve, watch, send; line comments to the agent; convoy.json for the team; Convoy as an MCP server; handing a session to another agent; preview; no browser errors. IPC mocked.");
+  console.log("PASS: folder → builder → review → feedback; Linear MCP import → per-task model; sidebar menus; settled dialogs; settings page saves; chat session events, approval, composer and view switch; approvals inbox across sessions; manager sessions with nested helpers, live helper cards and the helpers menu; automations: editor, list, switch, run now, edit, delete; skills: templates, editor and preview, picker in New session, chat chip menu, delete; usage page: tiles, charts, tables, filters, tooltips, prices editor; checkpoints: turn changes and going back; pull requests: find, logs, resolve, watch, send; line comments to the agent; convoy.json for the team; Convoy as an MCP server; handing a session to another agent; preview; budgets; pasted keys; no browser errors. IPC mocked.");
 } finally {
   await browser?.close();
   await server.close();

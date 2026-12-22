@@ -24,6 +24,15 @@
     "base": { "type": "string", "description": "The ref new worktrees start from and requests target, such as origin/develop." },
     "branchPrefix": { "type": "string", "description": "The prefix of task branches." },
     "maxFixRounds": { "type": "integer", "minimum": 0, "description": "How many times a task goes back to its builder before it needs attention." },
+    "budget": {
+      "type": "object",
+      "description": "Spending limits in dollars, as Convoy's Usage estimates them. At 80% a person is told; at the limit a task stops and needs attention, or the project's queue pauses for the day.",
+      "additionalProperties": false,
+      "properties": {
+        "task": { "type": "number", "exclusiveMinimum": 0, "description": "One task, its review and QA included." },
+        "day": { "type": "number", "exclusiveMinimum": 0, "description": "The project in one day." }
+      }
+    },
     "roles": {
       "type": "object",
       "description": "Instructions for each role.",

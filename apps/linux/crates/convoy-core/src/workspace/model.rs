@@ -418,6 +418,21 @@ pub struct Project {
         skip_serializing_if = "Option::is_none"
     )]
     pub max_fix_rounds: Option<u32>,
+    /// Dollars one task may spend, its review and QA included, before it
+    /// stops and needs attention; no limit when unset.
+    #[serde(
+        rename = "budgetTask",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub budget_task: Option<f64>,
+    /// Dollars the project may spend in a day before its queue pauses.
+    #[serde(
+        rename = "budgetDay",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub budget_day: Option<f64>,
     /// Times a task whose agent crashed is retried by itself, in the same
     /// conversation and told what happened, before the queue pauses; none
     /// when unset.

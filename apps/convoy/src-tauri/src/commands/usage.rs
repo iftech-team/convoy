@@ -266,3 +266,77 @@ pub async fn usage_sessions(
     .await
     .map_err(|error| error.to_string())
 }
+
+/// What the budgets read: each session's spend, each project's spend today,
+/// and today's date. A scan starts when the numbers may be old; they are
+/// read from the cache as it stands.
+pub(crate) struct Spending {
+    pub by_session: std::collections::HashMap<String, f64>,
+    pub by_project_today: std::collections::HashMap<String, f64>,
+    pub today: String,
+}
+
+pub(crate) fn spending(app: &tauri::AppHandle) -> Option<Spending> {
+    use tauri::Manager;
+    let workspace = app.try_state::<Workspace>()?;
+    let usage = app.try_state::<Arc<Usage>>()?.inner().clone();
+    let storage = workspace.storage.clone();
+    type Read = (Vec<(String, String)>, Vec<Target>, Vec<PathBuf>, PathBuf);
+    let (sessions, targets, homes, home): Read = workspace
+        .act(|core| {
+            let home = convoy_core::storage::home(convoy_core::Platform::current());
+            Ok((
+                core.state()
+                    .sessions
+                    .iter()
+                    .filter(|session| {
+                        session.agent != Agent::Acp && !session.provider_id.is_empty()
+                    })
+                    .map(|session| (session.id.clone(), session.provider_id.to_lowercase()))
+                    .collect(),
+                sweep::targets(core.state(), &home),
+                homes(core, &storage),
+                home,
+            ))
+        })
+        .ok()?;
+    refresh(app.clone(), usage.clone(), storage.clone(), homes);
+    let cache = cached(&usage, &storage);
+    let table = prices::load(&storage.usage_prices()).unwrap_or_else(|_| prices::defaults());
+    let mut spent = usage::by_conversation(&cache, &table);
+    let by_session = sessions
+        .into_iter()
+        .filter_map(|(session, conversation)| {
+            spent
+                .remove(&conversation)
+                .map(|value| (session, value.cost))
+        })
+        .collect();
+    let report = usage::report(
+        &cache,
+        &targets,
+        &home,
+        &table,
+        &convoy_core::automations::LocalZone,
+        &Query {
+            days: 1,
+            project_id: None,
+            agent: None,
+            acp_agent: None,
+            now: now(),
+        },
+    );
+    Some(Spending {
+        by_session,
+        by_project_today: report
+            .projects
+            .iter()
+            .filter_map(|row| row.project_id.clone().map(|id| (id, row.cost)))
+            .collect(),
+        today: report
+            .days
+            .last()
+            .map(|day| day.day.clone())
+            .unwrap_or_default(),
+    })
+}

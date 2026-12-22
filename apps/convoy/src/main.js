@@ -2710,7 +2710,7 @@ app.addEventListener("change", async (event) => {
   }
   const projectKey = event.target.dataset?.projText ?? event.target.dataset?.projSelect;
   if (projectKey) {
-    const numeric = ["qa_timeout", "max_fix_rounds", "max_parallel", "task_retries"].includes(projectKey);
+    const numeric = ["qa_timeout", "max_fix_rounds", "max_parallel", "task_retries", "budget_task", "budget_day"].includes(projectKey);
     return saveProjectField({ [projectKey]: numeric ? Number(event.target.value) : event.target.value });
   }
   const choiceKey = event.target.dataset?.prefSelect;
@@ -5863,6 +5863,11 @@ try {
   await listen("mcp:ask", ({ payload }) => mcp.ask(payload));
   // A preview printed its address, or stopped.
   await listen("preview:changed", ({ payload }) => preview.changed(payload));
+  // A spending limit is near, or reached: a task stopped, or a queue paused.
+  await listen("budget:alarm", async ({ payload }) => {
+    toast(payload.reason, payload.over ? "error" : undefined);
+    if (payload.over) await loadWorkspace();
+  });
   // An automation ran, was skipped or finished: its list is redrawn, and a
   // finished run is told as a notification.
   await automations.load();
