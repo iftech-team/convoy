@@ -137,7 +137,12 @@ pub fn plan_launch_with(
     let manager = manager.filter(|_| session.is_manager() && session.parent_id.is_none());
     let managing = manager.map(|launch| {
         account.env.extend(launch.env(&session.id));
-        helpers::instructions(crate::Platform::current())
+        let platform = crate::Platform::current();
+        let mut text = helpers::instructions(platform);
+        if session.is_supervisor() {
+            text = format!("{text}\n\n{}", helpers::supervisor_instructions(platform));
+        }
+        text
     });
     // One value: Claude takes one appended system prompt and Codex one set
     // of developer instructions; a second flag would replace the first.

@@ -156,7 +156,7 @@ pub fn validate(state: &Value) -> Result<()> {
                 ensure!(value.is_string(), "Invalid session metadata.");
             }
         }
-        for key in ["archived", "pinned", "manager"] {
+        for key in ["archived", "pinned", "manager", "supervisor"] {
             if let Some(value) = field(session, key) {
                 ensure!(value.is_boolean(), "Invalid session flag.");
             }

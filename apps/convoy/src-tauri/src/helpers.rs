@@ -7,8 +7,8 @@
 //! reach the window like any other chat's.
 
 use convoy_core::helpers::{
-    self, authorize, children, create_helper, own_helpers, plan_spawn, Command, Exit, HelperView,
-    ManagerLaunch, Request, Response, Settled, Tokens, Tracker,
+    self, authorize, children, create_helper, overview, own_helpers, plan_spawn, supervising,
+    target, Command, Exit, HelperView, ManagerLaunch, Request, Response, Settled, Tokens, Tracker,
 };
 use convoy_core::model::ActivityKind;
 use serde_json::json;
@@ -244,15 +244,130 @@ pub fn handle<R: Runtime>(app: &AppHandle<R>, request: &Request) -> Response {
             })
             .and_then(|ids| ids.iter().map(|id| view(id)).collect::<Result<Vec<_>, _>>())
             .map(|list| json!(list)),
+        // A supervisor reads any session's answer; a manager its helpers'.
         Command::Output { id } => workspace
-            .act(|core| own_helpers(core, &caller.id, std::slice::from_ref(id)))
+            .act(|core| {
+                if caller.is_supervisor() {
+                    target(core, &caller, id).map(|_| ())
+                } else {
+                    own_helpers(core, &caller.id, std::slice::from_ref(id))
+                }
+            })
             .and_then(|_| output_of(&workspace, &helpers, id))
             .map(|text| json!({ "text": text })),
+        Command::Overview { project } => {
+            let states = app
+                .try_state::<Arc<crate::remote::Remote>>()
+                .map(|remote| remote.states())
+                .unwrap_or_default();
+            workspace
+                .act(|core| {
+                    supervising(&caller)?;
+                    overview(core, &caller, project.as_deref(), &running, &states)
+                })
+                .map(|overview| json!(overview))
+        }
+        Command::Resume { id } => resume(app, &workspace, &helpers, &terminals, &chats, &caller, id)
+            .map(|_| json!({})),
+        Command::Send { id, text } => {
+            send(&workspace, &terminals, &chats, &caller, id, text).map(|_| json!({}))
+        }
+        Command::Queue { project, run } => workspace
+            .act(|core| {
+                supervising(&caller)?;
+                core.project(project).map(|_| ())
+            })
+            .and_then(|_| {
+                app.emit_to(
+                    "main",
+                    "remote:queue",
+                    json!({ "start": run, "projectId": project }),
+                )
+                .map_err(|error| error.to_string())
+            })
+            .map(|_| json!({})),
+        Command::Notify { text } => supervising(&caller)
+            .and_then(|_| helpers::message(text).map(str::to_string))
+            .map_err(|error| error.to_string())
+            .and_then(|text| {
+                let remote = app
+                    .try_state::<Arc<crate::remote::Remote>>()
+                    .ok_or("Convoy Remote is not set up here.")?;
+                remote.notify(&caller, &text)
+            })
+            .map(|_| json!({})),
     };
     match result {
         Ok(value) => Response::value(value),
         Err(error) => Response::error(error),
     }
+}
+
+/// Starts a stopped session again, the way the window would show it: in its
+/// terminal or as a chat.
+fn resume<R: Runtime>(
+    app: &AppHandle<R>,
+    workspace: &Workspace,
+    helpers: &Helpers,
+    terminals: &Arc<Terminals>,
+    chats: &Arc<Chats>,
+    caller: &convoy_core::model::Session,
+    id: &str,
+) -> Result<(), String> {
+    let chat = workspace.act(|core| {
+        supervising(caller)?;
+        let session = target(core, caller, id)?;
+        Ok(session.shown_as(core.settings()) == "chat")
+    })?;
+    if is_running(terminals, chats, id) {
+        return Err("This session is already running.".into());
+    }
+    if chat {
+        crate::chat::start_chat(app, id, workspace, terminals, chats)?;
+    } else {
+        // The window takes the terminal to its own size when it shows it.
+        crate::commands::session::start_terminal(
+            app,
+            id,
+            160,
+            48,
+            workspace,
+            terminals,
+            chats,
+            Some(helpers),
+        )?;
+    }
+    let _ = workspace.act(|core| {
+        core.record(ActivityKind::Started, &caller.id, &format!("Resumed: {id}"))
+            .map(|_| ())
+    });
+    let _ = app.emit("session:changed", id.to_string());
+    Ok(())
+}
+
+/// Types a message into a running session and sends it.
+fn send(
+    workspace: &Workspace,
+    terminals: &Terminals,
+    chats: &Chats,
+    caller: &convoy_core::model::Session,
+    id: &str,
+    text: &str,
+) -> Result<(), String> {
+    let text = workspace.act(|core| {
+        supervising(caller)?;
+        target(core, caller, id)?;
+        helpers::message(text).map(str::to_string)
+    })?;
+    if chats.running(id) {
+        return chats.send(id, &text, &[]);
+    }
+    if !terminals.running(id) {
+        return Err("This session is not running. Resume it first.".into());
+    }
+    let payload =
+        convoy_core::history::paste(&text, true).map_err(|error| error.to_string())?;
+    terminals.write(id, &payload)
 }
 
 /// The helper's last answer: what this app saw last, else its transcript.
@@ -638,6 +753,93 @@ mod tests {
         );
         assert_eq!(status.value[0]["status"], "stopped");
         assert!(spawn().ok, "room for one more");
+        for id in chats.ids() {
+            chats.stop(&id);
+        }
+        until("every stop", || chats.ids().is_empty());
+    }
+
+    /// A supervisor sees the other sessions, starts a stopped one again,
+    /// writes to it once it runs, and starts a project's queue. A manager
+    /// that is not one gets none of it.
+    #[test]
+    fn a_supervisor_resumes_and_writes_to_another_session() {
+        let world = world();
+        *world.app.state::<FakeAgent>().0.lock().unwrap() = (
+            "/bin/sh".into(),
+            vec!["-c".into(), "exec cat > /dev/null".into()],
+        );
+        let workspace = world.app.state::<Workspace>();
+        let (worker, project) = workspace
+            .act(|core| {
+                let project = core.state().projects[0].id.clone();
+                core.add_session(NewSession::new(project.clone(), Agent::Codex, "Worker"))?;
+                let id = core.state().sessions.last().unwrap().id.clone();
+                core.set_session_view(&id, "chat")?;
+                Ok((id, project))
+            })
+            .unwrap();
+        let resume = || Command::Resume { id: worker.clone() };
+        let send = || Command::Send {
+            id: worker.clone(),
+            text: "Go on".into(),
+        };
+
+        let refused = ask(&world, &world.token, Command::Overview { project: None });
+        assert!(refused.error.unwrap().contains("not a supervisor"));
+        assert!(!ask(&world, &world.token, resume()).ok);
+
+        workspace
+            .act(|core| core.set_session_supervisor(&world.manager, true).map(|_| ()))
+            .unwrap();
+        let seen = ask(&world, &world.token, Command::Overview { project: None });
+        assert!(seen.ok, "{:?}", seen.error);
+        let sessions = seen.value["sessions"].as_array().unwrap();
+        assert_eq!(sessions.len(), 1, "not the supervisor itself");
+        assert_eq!(sessions[0]["title"], "Worker");
+        assert_eq!(sessions[0]["running"], false);
+
+        let early = ask(&world, &world.token, send());
+        assert!(early.error.unwrap().contains("not running"));
+        let itself = ask(
+            &world,
+            &world.token,
+            Command::Resume {
+                id: world.manager.clone(),
+            },
+        );
+        assert!(itself.error.unwrap().contains("itself"));
+
+        let resumed = ask(&world, &world.token, resume());
+        assert!(resumed.ok, "{:?}", resumed.error);
+        let chats = world.app.state::<Arc<Chats>>();
+        assert!(chats.running(&worker));
+        let again = ask(&world, &world.token, resume());
+        assert!(again.error.unwrap().contains("already running"));
+        let sent = ask(&world, &world.token, send());
+        assert!(sent.ok, "{:?}", sent.error);
+        let seen = ask(&world, &world.token, Command::Overview { project: None });
+        assert_eq!(seen.value["sessions"][0]["running"], true);
+
+        let queue = ask(
+            &world,
+            &world.token,
+            Command::Queue {
+                project: project.clone(),
+                run: true,
+            },
+        );
+        assert!(queue.ok, "{:?}", queue.error);
+        let missing = ask(
+            &world,
+            &world.token,
+            Command::Queue {
+                project: "missing".into(),
+                run: true,
+            },
+        );
+        assert!(!missing.ok);
+
         for id in chats.ids() {
             chats.stop(&id);
         }

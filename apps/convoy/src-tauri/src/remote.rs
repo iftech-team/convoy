@@ -1201,7 +1201,33 @@ pub fn remote_publish_state(id: String, state: String, remote: State<'_, Arc<Rem
 
 #[tauri::command]
 pub fn remote_agent_states(remote: State<'_, Arc<Remote>>) -> HashMap<String, String> {
-    remote.agent_states.lock().unwrap().clone()
+    remote.states()
+}
+
+impl Remote {
+    /// What the window last said of each agent that is not idle.
+    pub fn states(&self) -> HashMap<String, String> {
+        self.agent_states.lock().unwrap().clone()
+    }
+
+    /// A supervisor tells the person, on every paired device.
+    pub fn notify(
+        &self,
+        session: &convoy_core::model::Session,
+        text: &str,
+    ) -> Result<(), String> {
+        if !self.forwarding.load(Ordering::Relaxed) {
+            return Err("No device is connected to this Convoy.".into());
+        }
+        self.send(Up::Notify {
+            kind: NotifyKind::Waiting,
+            session_id: Some(session.id.clone()),
+            project_id: Some(session.project_id.clone()),
+            title: session.title.clone(),
+            body: text.to_string(),
+        });
+        Ok(())
+    }
 }
 
 /// The window reports which projects' queues run. Kept for devices that ask

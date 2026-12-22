@@ -3538,7 +3538,8 @@ async function createSession() {
       const [, agent, provider_id] = item.key.split(":");
       return { agent, provider_id, title: item.title };
     }),
-    manager: !!draft.manager,
+    manager: !!draft.manager || !!draft.supervisor,
+    supervisor: !!draft.supervisor,
     skills: draft.skills ?? null,
   });
   draft.busy = false;
@@ -5516,6 +5517,8 @@ async function showDesktop({ title, body }) {
 
 async function notify(entry) {
   const prefs = state.settings;
+  // A supervisor finishes a round every few minutes; it says what matters itself.
+  if (entry.state === "done" && anySession(entry.id)?.supervisor) return;
   const title = entry.state === "done" ? t("Agent finished a turn") : t("Agent needs your attention");
   // Devices paired with this app are told whatever this window does.
   tellDevices(entry.state, { sessionId: entry.id, projectId: anySession(entry.id)?.project_id, title, body: entry.title });

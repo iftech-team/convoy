@@ -75,6 +75,20 @@ pub enum Command {
     },
     /// The caller's helpers.
     List,
+    /// Every session and task of the workspace, or of one project, and where
+    /// each stands. Supervisors only, as are the commands below.
+    Overview {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<String>,
+    },
+    /// Starts a stopped session again, in its own conversation.
+    Resume { id: String },
+    /// Types a message into a running session and sends it.
+    Send { id: String, text: String },
+    /// Starts or stops a project's task queue.
+    Queue { project: String, run: bool },
+    /// Tells the person, on every device paired with this Convoy.
+    Notify { text: String },
 }
 
 /// A helper to start.
@@ -202,6 +216,74 @@ pub struct HelperView {
     pub title: String,
     #[serde(default)]
     pub agent: String,
+}
+
+/// A session as a supervisor sees it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionView {
+    pub id: String,
+    pub project_id: String,
+    pub project: String,
+    pub title: String,
+    pub agent: String,
+    /// `chat` or `terminal`.
+    pub view: String,
+    /// Whether its agent's process is alive.
+    pub running: bool,
+    /// What the sidebar shows: `working`, `waiting` or `done`; none when idle
+    /// or when no window has said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    /// The agent's own conversation id: its transcript's name.
+    pub conversation: String,
+    /// Where it works.
+    pub folder: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    /// The manager that started it, for a helper.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+}
+
+/// One stage of a task after its build: QA or the docs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StageView {
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+}
+
+/// A task as a supervisor sees it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskView {
+    pub id: String,
+    pub project_id: String,
+    pub title: String,
+    pub status: String,
+    /// The session that builds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qa: Option<StageView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub docs: Option<StageView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub depends_on: Vec<String>,
+    /// The round of fixes it is in; 0 is the first build.
+    #[serde(default)]
+    pub round: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// Why its status did not reach the tracker, when it did not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracker_error: Option<String>,
+}
+
+/// What `overview` answers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Overview {
+    pub sessions: Vec<SessionView>,
+    pub tasks: Vec<TaskView>,
 }
 
 // ---------------------------------------------------------------------------
@@ -646,6 +728,142 @@ pub fn last_answer(events: &[ChatEvent]) -> Option<String> {
 }
 
 // ---------------------------------------------------------------------------
+// Supervising.
+// ---------------------------------------------------------------------------
+
+/// Only a supervisor follows sessions that are not its own helpers.
+pub fn supervising(caller: &Session) -> Result<()> {
+    ensure!(
+        caller.is_supervisor(),
+        "This session is not a supervisor. Mark it as one in Convoy."
+    );
+    Ok(())
+}
+
+/// A session a supervisor may act on: any other one that is not archived.
+pub fn target<'a>(workspace: &'a Workspace, caller: &Session, id: &str) -> Result<&'a Session> {
+    ensure!(id != caller.id, "A supervisor cannot act on itself.");
+    let session = workspace.session(id)?;
+    ensure!(!session.is_archived(), "This session is archived.");
+    Ok(session)
+}
+
+/// What a supervisor may type into a session.
+pub fn message(text: &str) -> Result<&str> {
+    let text = text.trim();
+    ensure!(!text.is_empty(), "Write a message.");
+    ensure!(
+        utf16_len(text) <= 32_000,
+        "The message is too long (32,000 characters at most)."
+    );
+    Ok(text)
+}
+
+/// The word a status serializes to.
+fn word(value: &impl Serialize) -> String {
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+/// Every session but the caller's own and the archived ones, and every task,
+/// of the workspace or of the project named by id or title. `running` says
+/// whether a session's process is alive; `states` is what the window shows.
+pub fn overview(
+    workspace: &Workspace,
+    caller: &Session,
+    project: Option<&str>,
+    running: &dyn Fn(&str) -> bool,
+    states: &HashMap<String, String>,
+) -> Result<Overview> {
+    let state = workspace.state();
+    let wanted = match project.map(str::trim).filter(|project| !project.is_empty()) {
+        Some(name) => {
+            let found = state
+                .projects
+                .iter()
+                .find(|project| project.id == name || project.title == name);
+            let Some(found) = found else {
+                return Err(ConvoyError::message(format!("No project {name}.")));
+            };
+            Some(found.id.clone())
+        }
+        None => None,
+    };
+    let in_scope = |project_id: &str| wanted.as_deref().is_none_or(|id| id == project_id);
+    let titles: HashMap<&str, &str> = state
+        .projects
+        .iter()
+        .map(|project| (project.id.as_str(), project.title.as_str()))
+        .collect();
+    let folders: HashMap<&str, &Path> = state
+        .projects
+        .iter()
+        .map(|project| (project.id.as_str(), project.path.as_path()))
+        .collect();
+    let sessions = state
+        .sessions
+        .iter()
+        .filter(|session| {
+            session.id != caller.id && !session.is_archived() && in_scope(&session.project_id)
+        })
+        .map(|session| SessionView {
+            id: session.id.clone(),
+            project_id: session.project_id.clone(),
+            project: titles
+                .get(session.project_id.as_str())
+                .map(|title| title.to_string())
+                .unwrap_or_default(),
+            title: session.title.clone(),
+            agent: session.agent.as_str().to_string(),
+            view: session.shown_as(workspace.settings()).to_string(),
+            running: running(&session.id),
+            state: states.get(&session.id).cloned(),
+            conversation: session.provider_id.clone(),
+            folder: session.working_directory.clone().unwrap_or_else(|| {
+                folders
+                    .get(session.project_id.as_str())
+                    .map(|path| path.to_path_buf())
+                    .unwrap_or_default()
+            }),
+            task: session.task_id.clone(),
+            parent: session.parent_id.clone(),
+        })
+        .collect();
+    let tasks = state
+        .tasks
+        .iter()
+        .filter(|task| in_scope(&task.project_id))
+        .map(|task| TaskView {
+            id: task.id.clone(),
+            project_id: task.project_id.clone(),
+            title: task.title.clone(),
+            status: word(&task.status),
+            session: task.session_id.clone(),
+            qa: task.qa.as_ref().map(|qa| StageView {
+                status: word(&qa.status),
+                session: qa.session_id.clone(),
+            }),
+            docs: task.docs_run.as_ref().map(|docs| StageView {
+                status: word(&docs.status),
+                session: docs.session_id.clone(),
+            }),
+            depends_on: task.depends_on.clone(),
+            round: task.round,
+            error: task.last_error.clone(),
+            tracker_error: task
+                .sync
+                .as_ref()
+                .and_then(|sync| sync.last.as_ref())
+                .filter(|last| !last.ok)
+                .map(|last| last.message.clone()),
+        })
+        .collect();
+    Ok(Overview { sessions, tasks })
+}
+
+// ---------------------------------------------------------------------------
 // Following helpers.
 // ---------------------------------------------------------------------------
 
@@ -840,6 +1058,25 @@ pub fn instructions(platform: crate::Platform) -> String {
          At most {MAX_RUNNING} helpers run at once. Give each one a complete, self-contained task: it sees nothing of this conversation. Spawn, then wait, then read the output, then check the work yourself. Example:\n\
          id=$({bin} --session spawn --agent codex --title \"Add parser tests\" --prompt \"Add unit tests for parse() in src/parse.rs and run them.\")\n\
          {bin} --session wait \"$id\" && {bin} --session output \"$id\""
+    )
+}
+
+/// What a supervisor is told on top of a manager's instructions.
+pub fn supervisor_instructions(platform: crate::Platform) -> String {
+    let bin = if platform.is_windows() {
+        "& $env:CONVOY_BIN"
+    } else {
+        "\"$CONVOY_BIN\""
+    };
+    format!(
+        "You are also a supervisor: you follow every other session and task in this Convoy, not only your helpers.\n\
+         - {bin} --session overview [--project <id or title>]  → JSON: every session (running, state working|waiting|done, conversation id, folder, task) and every task (status, its build session, qa and docs stages with their sessions, errors).\n\
+         - {bin} --session output <id>  → any session's last answer.\n\
+         - {bin} --session resume <id>  → starts a stopped session again in its own conversation. It does not continue by itself: send it a message next.\n\
+         - {bin} --session send <id> --text \"<message>\"  → types the message into a running session and sends it. --text @file reads it from a file.\n\
+         - {bin} --session queue start|stop <project id>  → starts or stops that project's task queue.\n\
+         - {bin} --session notify --text \"<message>\"  → tells the person on their phone and other devices. Your own finished turns do not notify them; this does.\n\
+         A session's transcript is the agent's own file named after its conversation id; read it when the last answer is not enough."
     )
 }
 

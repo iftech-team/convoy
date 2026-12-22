@@ -514,6 +514,18 @@ fn the_command_line_talks_to_whoever_answers() {
                             serde_json::json!({ "text": format!("answer of {id}") }),
                         ),
                         Command::List => Response::error("Nope."),
+                        Command::Overview { project } => Response::value(
+                            serde_json::json!({ "project": project, "sessions": [], "tasks": [] }),
+                        ),
+                        Command::Send { id, text } if id == "s2" && text == "go" => {
+                            Response::value(serde_json::json!({}))
+                        }
+                        Command::Resume { .. }
+                        | Command::Send { .. }
+                        | Command::Queue { .. }
+                        | Command::Notify { .. } => {
+                            Response::error("Refused.")
+                        }
                     };
                     write_result(&requests, &request.id, &response).unwrap();
                 }
@@ -556,6 +568,15 @@ fn the_command_line_talks_to_whoever_answers() {
     let (code, _, err) = run("list");
     assert_eq!(code, 1);
     assert_eq!(err, "convoy: Nope.\n");
+    let (code, out, _) = run("overview --project p");
+    assert_eq!(code, 0);
+    let value: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(value["project"], "p");
+    assert_eq!(run("send s2 --text go"), (0, "sent\n".into(), String::new()));
+    assert_eq!(
+        run("queue start p"),
+        (1, String::new(), "convoy: Refused.\n".into())
+    );
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     app.join().unwrap();
 }
@@ -671,4 +692,219 @@ fn last_answer_is_the_final_assistant_message() {
     ];
     assert_eq!(last_answer(&events).as_deref(), Some("Final answer"));
     assert_eq!(last_answer(&[]), None);
+}
+
+/// The supervisor's commands parse, and a bad one says how to write it.
+#[test]
+fn the_supervisor_commands_parse() {
+    let args = |text: &str| -> Vec<String> { text.split(' ').map(str::to_string).collect() };
+    assert_eq!(
+        cli::parse(&args("overview")).unwrap(),
+        Parsed::Overview(None)
+    );
+    assert_eq!(
+        cli::parse(&args("overview --project tirpost")).unwrap(),
+        Parsed::Overview(Some("tirpost".into()))
+    );
+    assert_eq!(
+        cli::parse(&args("resume s1")).unwrap(),
+        Parsed::Resume("s1".into())
+    );
+    assert_eq!(
+        cli::parse(&args("send s1 --text continue")).unwrap(),
+        Parsed::Send {
+            id: "s1".into(),
+            text: "continue".into()
+        }
+    );
+    assert_eq!(
+        cli::parse(&args("queue stop p1")).unwrap(),
+        Parsed::Queue {
+            project: "p1".into(),
+            run: false
+        }
+    );
+    assert_eq!(
+        cli::parse(&args("notify --text done")).unwrap(),
+        Parsed::Notify("done".into())
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("message.md");
+    fs::write(&file, "Line one\nline two").unwrap();
+    let Parsed::Send { text, .. } = cli::parse(&[
+        "send".into(),
+        "s1".into(),
+        "--text".into(),
+        format!("@{}", file.display()),
+    ])
+    .unwrap() else {
+        panic!()
+    };
+    assert_eq!(text, "Line one\nline two");
+    for bad in [
+        "overview tirpost",
+        "overview --project",
+        "resume",
+        "resume a b",
+        "resume --id",
+        "send s1",
+        "send --text hi",
+        "send a b --text hi",
+        "queue",
+        "queue run p1",
+        "queue start",
+        "queue start p1 p2",
+        "notify hi",
+        "notify --text",
+    ] {
+        assert_eq!(cli::parse(&args(bad)).unwrap_err().code, 2, "{bad}");
+    }
+}
+
+/// Only a supervisor follows other sessions; it never acts on itself or an
+/// archived session, and what it sends is checked.
+#[test]
+fn a_supervisor_is_a_manager_that_may_act_on_other_sessions() {
+    let (_dir, mut workspace, id) = workspace();
+    let project = workspace.state().projects[0].id.clone();
+    workspace
+        .add_session(NewSession::new(project.clone(), Agent::Codex, "Builder"))
+        .unwrap();
+    let other = workspace.state().sessions[1].id.clone();
+
+    let manager = workspace.session(&id).unwrap().clone();
+    assert!(!manager.is_supervisor());
+    assert!(supervising(&manager)
+        .unwrap_err()
+        .to_string()
+        .contains("not a supervisor"));
+
+    workspace.set_session_supervisor(&other, true).unwrap();
+    let made = workspace.session(&other).unwrap();
+    assert!(made.is_manager() && made.is_supervisor(), "a supervisor is a manager");
+    workspace.set_session_manager(&other, false).unwrap();
+    assert!(!workspace.session(&other).unwrap().is_supervisor());
+
+    workspace.set_session_supervisor(&id, true).unwrap();
+    let caller = workspace.session(&id).unwrap().clone();
+    supervising(&caller).unwrap();
+    assert_eq!(target(&workspace, &caller, &other).unwrap().id, other);
+    assert!(target(&workspace, &caller, &id).is_err(), "not itself");
+    assert!(target(&workspace, &caller, "nope").is_err());
+    workspace
+        .edit_session(
+            &other,
+            crate::workspace::SessionPatch {
+                archived: Some(true),
+                ..Default::default()
+            },
+            false,
+        )
+        .unwrap();
+    assert!(target(&workspace, &caller, &other).is_err(), "not archived");
+
+    assert_eq!(message("  go on \n").unwrap(), "go on");
+    assert!(message(" \n").is_err());
+    assert!(message(&"x".repeat(32_001)).is_err());
+
+    // A helper cannot be one.
+    let plan = plan_spawn(&workspace, &caller, &spawn("codex", "Help"), 0).unwrap();
+    let child = create_helper(&mut workspace, &plan).unwrap();
+    assert!(workspace.set_session_supervisor(&child, true).is_err());
+}
+
+/// The overview: every other session and every task, with where each
+/// stands, narrowed to one project by id or title.
+#[test]
+fn the_overview_shows_sessions_and_tasks_and_narrows_to_a_project() {
+    let (dir, mut workspace, id) = workspace();
+    let first = workspace.state().projects[0].id.clone();
+    let elsewhere = dir.path().join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    workspace.add_project(&elsewhere).unwrap();
+    let second = workspace
+        .state()
+        .projects
+        .iter()
+        .find(|project| project.id != first)
+        .unwrap()
+        .clone();
+    workspace
+        .add_session(NewSession::new(first.clone(), Agent::Codex, "Builder"))
+        .unwrap();
+    workspace
+        .add_session(NewSession::new(second.id.clone(), Agent::Claude, "Other"))
+        .unwrap();
+    workspace.set_session_supervisor(&id, true).unwrap();
+    let builder = workspace
+        .state()
+        .sessions
+        .iter()
+        .find(|session| session.title == "Builder")
+        .unwrap()
+        .id
+        .clone();
+    workspace
+        .save_task(crate::planning::TaskInput {
+            id: None,
+            project_id: first.clone(),
+            spec_id: None,
+            title: "Build it".into(),
+            details: "Make it work.".into(),
+            findings: String::new(),
+            agent: Agent::Codex,
+            acp_agent: None,
+            mode: crate::workspace::model::PublishMode::None,
+            auto_review: false,
+            skills: None,
+        })
+        .unwrap();
+    let task = workspace.state().tasks[0].id.clone();
+    let (task_id, session_id) = (task.clone(), builder.clone());
+    workspace
+        .update(move |state| {
+            let session = state.sessions.iter_mut().find(|s| s.id == session_id).unwrap();
+            session.task_id = Some(task_id.clone());
+            let task = state.tasks.iter_mut().find(|t| t.id == task_id).unwrap();
+            task.session_id = Some(session_id);
+            task.last_error = Some("It broke".into());
+            Ok(())
+        })
+        .unwrap();
+    let caller = workspace.session(&id).unwrap().clone();
+    let mut states = HashMap::new();
+    states.insert(builder.clone(), "waiting".to_string());
+    let running = |session: &str| session == builder;
+
+    let all = overview(&workspace, &caller, None, &running, &states).unwrap();
+    assert_eq!(all.sessions.len(), 2, "not the supervisor itself");
+    let seen = all.sessions.iter().find(|s| s.id == builder).unwrap();
+    assert!(seen.running);
+    assert_eq!(seen.state.as_deref(), Some("waiting"));
+    assert_eq!(seen.agent, "codex");
+    assert_eq!(seen.folder, dir.path());
+    assert_eq!(all.tasks.len(), 1);
+    assert_eq!(all.tasks[0].status, "queued");
+    assert_eq!(all.tasks[0].session.as_deref(), Some(builder.as_str()));
+    assert_eq!(all.tasks[0].error.as_deref(), Some("It broke"));
+
+    let narrowed = overview(&workspace, &caller, Some(&second.title), &running, &states).unwrap();
+    assert_eq!(narrowed.sessions.len(), 1);
+    assert_eq!(narrowed.sessions[0].title, "Other");
+    assert!(narrowed.tasks.is_empty());
+    assert!(overview(&workspace, &caller, Some("missing"), &running, &states).is_err());
+}
+
+#[test]
+fn a_supervisor_is_told_its_commands() {
+    let text = supervisor_instructions(crate::Platform::Unix);
+    for part in [
+        "--session overview",
+        "--session resume",
+        "--session send",
+        "--session queue start|stop",
+        "--session notify",
+    ] {
+        assert!(text.contains(part), "{part} missing");
+    }
 }

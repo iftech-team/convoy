@@ -217,6 +217,11 @@ function newSession(dialog) {
           toggle("manager", dialog.manager, t("Manager")),
           "helpers",
         )}
+        ${setting(
+          t("Supervises the other sessions"),
+          t("The agent also sees every session and task in Convoy, starts a stopped one again, writes to a running one and starts or stops a project's queue."),
+          toggle("supervisor", dialog.supervisor, t("Supervisor")),
+        )}
       </div>
       ${
         // An ACP agent signs in its own way and lists its models once its

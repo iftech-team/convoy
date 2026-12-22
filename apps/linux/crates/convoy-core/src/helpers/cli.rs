@@ -32,6 +32,18 @@ usage: convoy --session <command>
   list
         Your helpers and their status, one JSON line each.
 
+A supervisor session also has:
+  overview [--project <id|title>]
+        Every session and task and where each stands, as JSON.
+  resume <id>
+        Start a stopped session again in its own conversation.
+  send <id> --text <text|@file>
+        Type a message into a running session and send it.
+  queue start|stop <project-id>
+        Start or stop a project's task queue.
+  notify --text <text|@file>
+        Tell the person on their devices.
+
 Run from a Convoy manager session, which sets CONVOY_SESSION and CONVOY_TOKEN.
 Exit codes: 0 ok, 1 refused/failed, 2 usage, 3 Convoy not answering, 124 timeout.";
 
@@ -156,13 +168,18 @@ pub enum Parsed {
     },
     Output(String),
     List,
+    Overview(Option<String>),
+    Resume(String),
+    Send { id: String, text: String },
+    Queue { project: String, run: bool },
+    Notify(String),
 }
 
-/// Reads `--prompt @file`.
+/// Reads `--prompt @file` and `--text @file`.
 fn prompt_text(value: &str) -> Result<String, Failure> {
     match value.strip_prefix('@') {
         Some(path) if !path.is_empty() => std::fs::read_to_string(path)
-            .map_err(|error| fail(2, format!("Cannot read the prompt file {path}: {error}"))),
+            .map_err(|error| fail(2, format!("Cannot read the file {path}: {error}"))),
         _ => Ok(value.to_string()),
     }
 }
@@ -231,6 +248,43 @@ pub fn parse(args: &[String]) -> Result<Parsed, Failure> {
         "list" => match rest.next() {
             None => Ok(Parsed::List),
             Some(_) => Err(usage("list takes no arguments")),
+        },
+        "overview" => match (rest.next().map(String::as_str), rest.next(), rest.next()) {
+            (None, ..) => Ok(Parsed::Overview(None)),
+            (Some("--project"), Some(project), None) => Ok(Parsed::Overview(Some(project.clone()))),
+            _ => Err(usage("overview takes only --project <id|title>")),
+        },
+        "resume" => match (rest.next(), rest.next()) {
+            (Some(id), None) if !id.starts_with('-') => Ok(Parsed::Resume(id.clone())),
+            _ => Err(usage("resume takes one session id")),
+        },
+        "send" => {
+            let (mut id, mut text) = (None, None);
+            while let Some(arg) = rest.next() {
+                if arg == "--text" {
+                    let value = rest.next().ok_or_else(|| usage("--text needs a value"))?;
+                    text = Some(prompt_text(value)?);
+                } else if arg.starts_with('-') {
+                    return Err(usage(&format!("unknown option {arg}")));
+                } else if id.replace(arg.clone()).is_some() {
+                    return Err(usage("send takes one session id"));
+                }
+            }
+            match (id, text) {
+                (Some(id), Some(text)) => Ok(Parsed::Send { id, text }),
+                _ => Err(usage("send needs a session id and --text")),
+            }
+        }
+        "queue" => match (rest.next().map(String::as_str), rest.next(), rest.next()) {
+            (Some(action @ ("start" | "stop")), Some(project), None) => Ok(Parsed::Queue {
+                project: project.clone(),
+                run: action == "start",
+            }),
+            _ => Err(usage("queue start|stop <project-id>")),
+        },
+        "notify" => match (rest.next().map(String::as_str), rest.next(), rest.next()) {
+            (Some("--text"), Some(text), None) => Ok(Parsed::Notify(prompt_text(text)?)),
+            _ => Err(usage("notify --text <text|@file>")),
         },
         other => Err(usage(&format!("unknown command {other}"))),
     }
@@ -334,6 +388,33 @@ fn execute(
                 .and_then(Value::as_str)
                 .unwrap_or_default();
             let _ = writeln!(out, "{text}");
+            Ok(0)
+        }
+        Parsed::Overview(project) => {
+            let value = ask(context, Command::Overview { project }, timing.quick, timing)?;
+            let text = serde_json::to_string_pretty(&value)
+                .map_err(|_| fail(1, "Convoy sent an unexpected answer."))?;
+            let _ = writeln!(out, "{text}");
+            Ok(0)
+        }
+        Parsed::Resume(id) => {
+            ask(context, Command::Resume { id }, timing.spawn, timing)?;
+            let _ = writeln!(out, "started");
+            Ok(0)
+        }
+        Parsed::Send { id, text } => {
+            ask(context, Command::Send { id, text }, timing.quick, timing)?;
+            let _ = writeln!(out, "sent");
+            Ok(0)
+        }
+        Parsed::Queue { project, run } => {
+            ask(context, Command::Queue { project, run }, timing.quick, timing)?;
+            let _ = writeln!(out, "{}", if run { "started" } else { "stopped" });
+            Ok(0)
+        }
+        Parsed::Notify(text) => {
+            ask(context, Command::Notify { text }, timing.quick, timing)?;
+            let _ = writeln!(out, "sent");
             Ok(0)
         }
         Parsed::List => {

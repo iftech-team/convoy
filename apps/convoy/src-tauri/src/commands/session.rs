@@ -83,6 +83,7 @@ pub async fn session_create(
     view: Option<String>,
     knowledge: Option<Vec<KnowledgeItem>>,
     manager: Option<bool>,
+    supervisor: Option<bool>,
     skills: Option<Vec<String>>,
     workspace: State<'_, Workspace>,
 ) -> Result<String, String> {
@@ -193,6 +194,10 @@ pub async fn session_create(
         // A manager can start helper sessions from its shell.
         if manager == Some(true) {
             workspace.set_session_manager(&id, true)?;
+        }
+        // A supervisor also follows every other session.
+        if supervisor == Some(true) {
+            workspace.set_session_supervisor(&id, true)?;
         }
         Ok(id)
     })

@@ -867,6 +867,7 @@ impl Workspace {
                 view: (task.agent == Agent::Acp).then(|| "chat".to_string()),
                 parent_id: None,
                 manager: None,
+                supervisor: None,
                 skills: task.skills.clone(),
                 add_dirs: (!add_dirs.is_empty()).then_some(add_dirs),
                 permission_mode: None,

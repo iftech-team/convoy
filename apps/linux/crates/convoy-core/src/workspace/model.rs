@@ -591,6 +591,11 @@ pub struct Session {
     /// never managers themselves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manager: Option<bool>,
+    /// A supervisor is a manager that also follows every other session and
+    /// task of the workspace: it reads where they stand, starts a stopped
+    /// one again, writes to a running one and starts or stops a queue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supervisor: Option<bool>,
     /// Skills attached, by id, in the order they were picked. They become
     /// the agent's instructions when it next starts; see [`crate::skills`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -653,6 +658,7 @@ impl Session {
             view: None,
             parent_id: None,
             manager: None,
+            supervisor: None,
             skills: None,
             add_dirs: None,
             permission_mode: None,
@@ -687,6 +693,10 @@ impl Session {
 
     pub fn is_manager(&self) -> bool {
         self.manager.unwrap_or(false)
+    }
+
+    pub fn is_supervisor(&self) -> bool {
+        self.is_manager() && self.supervisor.unwrap_or(false)
     }
 }
 

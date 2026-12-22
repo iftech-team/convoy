@@ -817,6 +817,7 @@ impl Workspace {
                 view: (input.agent == Agent::Acp).then(|| "chat".to_string()),
                 parent_id: None,
                 manager: None,
+                supervisor: None,
                 skills: crate::planning::attached(input.skills),
                 add_dirs: if input.add_dirs.is_empty() {
                     source.as_ref().and_then(|source| source.add_dirs.clone())
@@ -890,7 +891,31 @@ impl Workspace {
         );
         let id = id.to_string();
         self.update(move |state| {
-            find_session_mut(state, &id)?.manager = manager.then_some(true);
+            let session = find_session_mut(state, &id)?;
+            session.manager = manager.then_some(true);
+            // A supervisor is a manager first.
+            if !manager {
+                session.supervisor = None;
+            }
+            Ok(())
+        })
+    }
+
+    /// Makes a manager a supervisor, or no longer one. A supervisor is always
+    /// a manager, so making one makes it a manager too.
+    pub fn set_session_supervisor(&mut self, id: &str, supervisor: bool) -> Result<&State> {
+        let session = self.session(id)?;
+        ensure!(
+            !supervisor || session.parent_id.is_none(),
+            "A helper session cannot be a supervisor."
+        );
+        let id = id.to_string();
+        self.update(move |state| {
+            let session = find_session_mut(state, &id)?;
+            session.supervisor = supervisor.then_some(true);
+            if supervisor {
+                session.manager = Some(true);
+            }
             Ok(())
         })
     }

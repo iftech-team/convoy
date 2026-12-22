@@ -303,6 +303,9 @@ pub struct SessionView {
     pub parent_id: Option<String>,
     /// Whether it can start helpers.
     pub manager: bool,
+    /// Whether it follows every other session; its own finished turns do
+    /// not notify anyone.
+    pub supervisor: bool,
     /// Skills it starts with, by id.
     pub skills: Vec<String>,
     /// When Convoy made it (ISO 8601); none for older sessions.
@@ -391,6 +394,7 @@ pub fn view_of(
         view: session.shown_as(settings).to_string(),
         parent_id: session.parent_id.clone(),
         manager: session.is_manager(),
+        supervisor: session.is_supervisor(),
         skills: session.skill_ids().to_vec(),
         created_at: session.created_at.clone(),
     }
@@ -798,6 +802,7 @@ mod migration_tests {
             Some("high".into()),
             None,
             Some("Where I left off".into()),
+            None,
             None,
             None,
             None,
