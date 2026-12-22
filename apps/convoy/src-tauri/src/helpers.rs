@@ -286,6 +286,32 @@ pub fn handle<R: Runtime>(app: &AppHandle<R>, request: &Request) -> Response {
                 .map_err(|error| error.to_string())
             })
             .map(|_| json!({})),
+        Command::Handoff {
+            id,
+            agent,
+            model,
+            text,
+        } => workspace
+            .act(|core| {
+                supervising(&caller)?;
+                let session = target(core, &caller, id)?;
+                Ok(agent
+                    .clone()
+                    .unwrap_or_else(|| session.agent.as_str().to_string()))
+            })
+            .and_then(|agent| {
+                crate::commands::handoff::hand_over(
+                    app,
+                    &workspace,
+                    &terminals,
+                    &chats,
+                    id,
+                    &agent,
+                    model.clone(),
+                    text.clone(),
+                )
+            })
+            .map(|created| json!({ "id": created })),
         Command::Notify { text } => supervising(&caller)
             .and_then(|_| helpers::message(text).map(str::to_string))
             .map_err(|error| error.to_string())

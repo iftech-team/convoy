@@ -89,6 +89,17 @@ pub enum Command {
     Queue { project: String, run: bool },
     /// Tells the person, on every device paired with this Convoy.
     Notify { text: String },
+    /// Hands a session over to a fresh one in the same folder, with a brief
+    /// of what was done: a long conversation starts again light.
+    Handoff {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
 }
 
 /// A helper to start.
@@ -1075,6 +1086,7 @@ pub fn supervisor_instructions(platform: crate::Platform) -> String {
          - {bin} --session resume <id>  → starts a stopped session again in its own conversation. It does not continue by itself: send it a message next.\n\
          - {bin} --session send <id> --text \"<message>\"  → types the message into a running session and sends it. --text @file reads it from a file.\n\
          - {bin} --session queue start|stop <project id>  → starts or stops that project's task queue.\n\
+         - {bin} --session handoff <id> [--agent claude|codex] [--model <m>] [--text \"<words for the new agent>\"]  → stops the session and starts a fresh one in the same folder, branch and task, briefed with what was asked, the conversation and what is not committed; prints the new id. Use it when a conversation has grown long.\n\
          - {bin} --session notify --text \"<message>\"  → tells the person on their phone and other devices. Your own finished turns do not notify them; this does.\n\
          A session's transcript is the agent's own file named after its conversation id; read it when the last answer is not enough."
     )

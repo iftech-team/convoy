@@ -43,6 +43,8 @@ A supervisor session also has:
         Start or stop a project's task queue.
   notify --text <text|@file>
         Tell the person on their devices.
+  handoff <id> [--agent <a>] [--model <m>] [--text <text|@file>]
+        Continue a session in a fresh one, briefed; prints its id.
 
 Run from a Convoy manager session, which sets CONVOY_SESSION and CONVOY_TOKEN.
 Exit codes: 0 ok, 1 refused/failed, 2 usage, 3 Convoy not answering, 124 timeout.";
@@ -173,6 +175,12 @@ pub enum Parsed {
     Send { id: String, text: String },
     Queue { project: String, run: bool },
     Notify(String),
+    Handoff {
+        id: String,
+        agent: Option<String>,
+        model: Option<String>,
+        text: Option<String>,
+    },
 }
 
 /// Reads `--prompt @file` and `--text @file`.
@@ -282,6 +290,36 @@ pub fn parse(args: &[String]) -> Result<Parsed, Failure> {
             }),
             _ => Err(usage("queue start|stop <project-id>")),
         },
+        "handoff" => {
+            let (mut id, mut agent, mut model, mut text) = (None, None, None, None);
+            while let Some(arg) = rest.next() {
+                let mut value = || {
+                    rest.next()
+                        .cloned()
+                        .ok_or_else(|| usage(&format!("{arg} needs a value")))
+                };
+                match arg.as_str() {
+                    "--agent" => agent = Some(value()?),
+                    "--model" => model = Some(value()?),
+                    "--text" => text = Some(prompt_text(&value()?)?),
+                    other if other.starts_with('-') => {
+                        return Err(usage(&format!("unknown option {other}")))
+                    }
+                    other => {
+                        if id.replace(other.to_string()).is_some() {
+                            return Err(usage("handoff takes one session id"));
+                        }
+                    }
+                }
+            }
+            let id = id.ok_or_else(|| usage("handoff needs a session id"))?;
+            Ok(Parsed::Handoff {
+                id,
+                agent,
+                model,
+                text,
+            })
+        }
         "notify" => match (rest.next().map(String::as_str), rest.next(), rest.next()) {
             (Some("--text"), Some(text), None) => Ok(Parsed::Notify(prompt_text(text)?)),
             _ => Err(usage("notify --text <text|@file>")),
@@ -410,6 +448,30 @@ fn execute(
         Parsed::Queue { project, run } => {
             ask(context, Command::Queue { project, run }, timing.quick, timing)?;
             let _ = writeln!(out, "{}", if run { "started" } else { "stopped" });
+            Ok(0)
+        }
+        Parsed::Handoff {
+            id,
+            agent,
+            model,
+            text,
+        } => {
+            let value = ask(
+                context,
+                Command::Handoff {
+                    id,
+                    agent,
+                    model,
+                    text,
+                },
+                timing.spawn,
+                timing,
+            )?;
+            let id = value
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| fail(1, "Convoy sent an unexpected answer."))?;
+            let _ = writeln!(out, "{id}");
             Ok(0)
         }
         Parsed::Notify(text) => {

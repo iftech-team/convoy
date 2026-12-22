@@ -53,8 +53,24 @@ pub fn session_handoff(
     terminals: State<'_, Arc<Terminals>>,
     chats: State<'_, Arc<Chats>>,
 ) -> Result<String, String> {
-    let plan = workspace.act(|core| convoy_core::handoff::plan(core, &id, &agent, model))?;
-    let mut text = brief(&workspace, &id)?;
+    hand_over(&app, &workspace, &terminals, &chats, &id, &agent, model, note)
+}
+
+/// The handover itself, for the window and for a supervisor.
+#[allow(clippy::too_many_arguments)]
+pub fn hand_over<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    workspace: &Workspace,
+    terminals: &Arc<Terminals>,
+    chats: &Arc<Chats>,
+    id: &str,
+    agent: &str,
+    model: Option<String>,
+    note: Option<String>,
+) -> Result<String, String> {
+    let id = id.to_string();
+    let plan = workspace.act(|core| convoy_core::handoff::plan(core, &id, agent, model))?;
+    let mut text = brief(workspace, &id)?;
     if let Some(note) = note
         .map(|note| note.trim().to_string())
         .filter(|note| !note.is_empty())
@@ -62,11 +78,11 @@ pub fn session_handoff(
         text.push_str(&format!("\nFrom the person, for you:\n{note}\n"));
     }
     // A checkpoint first, so the handover itself can be undone.
-    record_in_background(&workspace, &id, "Before handing over");
+    record_in_background(workspace, &id, "Before handing over");
     terminals.stop(&id);
     chats.stop(&id);
     let created = workspace.act(|core| convoy_core::handoff::switch(core, &id, plan, text))?;
-    crate::chat::start_chat(&app, &created, &workspace, &terminals, &chats)?;
+    crate::chat::start_chat(app, &created, workspace, terminals, chats)?;
     let _ = app.emit("session:changed", created.clone());
     Ok(created)
 }

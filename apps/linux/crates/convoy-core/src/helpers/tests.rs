@@ -523,7 +523,8 @@ fn the_command_line_talks_to_whoever_answers() {
                         Command::Resume { .. }
                         | Command::Send { .. }
                         | Command::Queue { .. }
-                        | Command::Notify { .. } => {
+                        | Command::Notify { .. }
+                        | Command::Handoff { .. } => {
                             Response::error("Refused.")
                         }
                     };
@@ -728,6 +729,15 @@ fn the_supervisor_commands_parse() {
         cli::parse(&args("notify --text done")).unwrap(),
         Parsed::Notify("done".into())
     );
+    assert_eq!(
+        cli::parse(&args("handoff s1 --model opus --text hurry")).unwrap(),
+        Parsed::Handoff {
+            id: "s1".into(),
+            agent: None,
+            model: Some("opus".into()),
+            text: Some("hurry".into())
+        }
+    );
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("message.md");
     fs::write(&file, "Line one\nline two").unwrap();
@@ -756,6 +766,10 @@ fn the_supervisor_commands_parse() {
         "queue start p1 p2",
         "notify hi",
         "notify --text",
+        "handoff",
+        "handoff a b",
+        "handoff a --model",
+        "handoff a --force",
     ] {
         assert_eq!(cli::parse(&args(bad)).unwrap_err().code, 2, "{bad}");
     }
@@ -904,6 +918,7 @@ fn a_supervisor_is_told_its_commands() {
         "--session send",
         "--session queue start|stop",
         "--session notify",
+        "--session handoff",
     ] {
         assert!(text.contains(part), "{part} missing");
     }
