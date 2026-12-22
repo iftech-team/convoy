@@ -158,6 +158,7 @@ fn review_due(task: &Task) -> bool {
 
 /// The rule: what follows `event` for this task in this project.
 pub fn advance(task: &Task, project: &Project, event: &Event) -> Step {
+    let project = &crate::project_file::effective(project);
     let fix = |from: &'static str, findings: &str| {
         if task.round >= max_rounds(project) {
             Step::Attention(format!(
@@ -363,7 +364,7 @@ fn ready(workspace: &mut Workspace, context: &Context<'_>, task_id: &str) -> Res
     // Published first, so the document can link the request.
     if crate::publish::due(workspace, &task) {
         actions.extend(crate::publish::begin(workspace, context, task_id)?);
-    } else if workspace.project(&task.project_id)?.docs_auto == Some(true) {
+    } else if crate::project_file::effective(workspace.project(&task.project_id)?).docs_auto == Some(true) {
         actions.extend(crate::task_docs::begin(workspace, context, task_id)?);
     }
     Ok(actions)

@@ -76,6 +76,7 @@ pub fn next_step(workspace: &Workspace, project_id: &str, running: Running<'_>) 
 /// such as `Eskhata` — has nothing to make a worktree of; its tasks work in
 /// the folder.
 pub fn isolated(project: &crate::model::Project) -> bool {
+    let project = &crate::project_file::effective(project);
     project.task_worktrees == Some(true) && project.path.join(".git").exists()
 }
 
@@ -93,7 +94,8 @@ pub fn next_tasks(workspace: &Workspace, project_id: &str, running: Running<'_>)
         return Vec::new();
     };
     let limit = if isolated(project) {
-        project.max_parallel.unwrap_or(1).max(1) as usize
+        crate::project_file::effective(project)
+            .max_parallel.unwrap_or(1).max(1) as usize
     } else {
         1
     };

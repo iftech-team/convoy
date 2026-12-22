@@ -241,7 +241,9 @@ pub fn project_detail(
     workspace: State<'_, Workspace>,
 ) -> Result<ProjectDetail, String> {
     workspace.act(|workspace| {
-        let project = workspace.project(&id)?;
+        // What the project runs with: its own settings, and convoy.json's
+        // where it has none.
+        let project = &convoy_core::project_file::effective(workspace.project(&id)?);
         let profiles = &workspace.state().profiles;
         Ok(ProjectDetail {
             id: project.id.clone(),
@@ -311,8 +313,8 @@ pub fn project_detail(
                 })
                 .collect(),
             max_fix_rounds: convoy_core::pipeline::max_rounds(project),
-            budget_task: convoy_core::project_file::effective(project).budget_task,
-            budget_day: convoy_core::project_file::effective(project).budget_day,
+            budget_task: project.budget_task,
+            budget_day: project.budget_day,
             task_retries: project.task_retries.unwrap_or(0),
             review_auto: project.review_auto == Some(true),
             plan_first_default: project.plan_first_default == Some(true),

@@ -434,7 +434,7 @@ pub fn handoff(
     let mut input = NewSession::new(task.project_id.clone(), agent, title);
     // An ACP QA agent is the one the project names, and the account it
     // runs on is the project's too.
-    let project = workspace.project(&task.project_id)?;
+    let project = &crate::project_file::effective(workspace.project(&task.project_id)?);
     if agent == Agent::Acp {
         input.acp_agent = project.qa_acp_agent.clone();
     }

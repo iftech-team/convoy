@@ -241,7 +241,7 @@ try {
       }
       if (cmd === "session_hibernate") { const item = sessions.find((entry) => entry.id === args.id); if (item) item.running = false; return null; }
       if (cmd === "project_file_status") return window.projectFileWritten
-        ? { state: "read", file: { setup: ["composer install", "php artisan key:generate"], test: "vendor/bin/phpunit", shared: [".env"], roles: { review: "Check indexes." } } }
+        ? { state: "read", file: { setup: ["composer install", "php artisan key:generate"], test: "vendor/bin/phpunit", shared: [".env"], roles: { review: "Check indexes." }, pipeline: { plan: { first: true, ask: true }, review: { on: true, agent: "codex" } }, budget: { task: 10 } } }
         : { state: "missing" };
       if (cmd === "project_file_write") { window.projectFileWritten = true; return "/fixture/Example/convoy.json"; }
       if (cmd === "mcp_status") return { program: "/Applications/Convoy.app/Contents/MacOS/convoy", clients: window.mcpClients ?? { allowed: [], refused: [], waiting: ["codex-mcp-client"] } };
@@ -1334,6 +1334,8 @@ try {
   await page.locator(".toast", { hasText: "convoy.json" }).waitFor();
   await page.locator(".project-file__value", { hasText: "composer install · php artisan key:generate" }).waitFor();
   await page.locator(".project-file__value", { hasText: "Reviewer" }).waitFor();
+  await page.locator(".project-file__value", { hasText: "Plan · Review" }).waitFor();
+  await page.locator(".project-file__value", { hasText: "$10 a task" }).waitFor();
   await page.locator('[data-action="close-project-settings"]').click();
   await page.locator(".header").waitFor();
   // Import tasks opens on the linked connection and searches only there.
@@ -3091,7 +3093,7 @@ try {
   assert.deepEqual(errors, []);
   assert.equal(await page.locator(".toast--error").count(), 0);
   if (process.env.CONVOY_TEST_SCREENSHOT) await page.screenshot({ path: process.env.CONVOY_TEST_SCREENSHOT });
-  console.log("PASS: folder → builder → review → feedback; Linear MCP import → per-task model; sidebar menus; settled dialogs; settings page saves; chat session events, approval, composer and view switch; approvals inbox across sessions; manager sessions with nested helpers, live helper cards and the helpers menu; automations: editor, list, switch, run now, edit, delete; skills: templates, editor and preview, picker in New session, chat chip menu, delete; usage page: tiles, charts, tables, filters, tooltips, prices editor; checkpoints: turn changes and going back; pull requests: find, logs, resolve, watch, send; line comments to the agent; convoy.json for the team; Convoy as an MCP server; handing a session to another agent; preview; budgets; pasted keys; no browser errors. IPC mocked.");
+  console.log("PASS: folder → builder → review → feedback; Linear MCP import → per-task model; sidebar menus; settled dialogs; settings page saves; chat session events, approval, composer and view switch; approvals inbox across sessions; manager sessions with nested helpers, live helper cards and the helpers menu; automations: editor, list, switch, run now, edit, delete; skills: templates, editor and preview, picker in New session, chat chip menu, delete; usage page: tiles, charts, tables, filters, tooltips, prices editor; checkpoints: turn changes and going back; pull requests: find, logs, resolve, watch, send; line comments to the agent; convoy.json for the team; Convoy as an MCP server; handing a session to another agent; preview; budgets; pasted keys; stages in convoy.json; no browser errors. IPC mocked.");
 } finally {
   await browser?.close();
   await server.close();

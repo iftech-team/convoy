@@ -72,6 +72,7 @@ pub fn reviewer(workspace: &Workspace, builder: &Session) -> Agent {
     workspace
         .project(&builder.project_id)
         .ok()
+        .map(crate::project_file::effective)
         .and_then(|project| project.review_agent)
         .unwrap_or_else(|| builder.agent.reviewer())
 }
@@ -82,6 +83,7 @@ pub fn reviewer_acp(workspace: &Workspace, builder: &Session) -> Option<String> 
     workspace
         .project(&builder.project_id)
         .ok()
+        .map(crate::project_file::effective)
         .filter(|project| project.review_agent == Some(Agent::Acp))
         .and_then(|project| project.review_acp_agent.clone())
 }
@@ -92,6 +94,7 @@ pub fn reviewer_profile(workspace: &Workspace, builder: &Session) -> Option<Stri
     workspace
         .project(&builder.project_id)
         .ok()
+        .map(crate::project_file::effective)
         .filter(|project| project.review_agent.is_some())
         .and_then(|project| project.review_profile.clone())
 }

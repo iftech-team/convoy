@@ -415,6 +415,7 @@ pub fn workspace_read(
             .projects
             .iter()
             .map(|project| {
+                let project = &convoy_core::project_file::effective(project);
                 let own: Vec<&Session> = state
                     .sessions
                     .iter()

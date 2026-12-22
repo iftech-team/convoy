@@ -209,6 +209,7 @@ pub fn auto_approve(workspace: &Workspace, task: &Task) -> bool {
             workspace
                 .project(&task.project_id)
                 .ok()
+                .map(crate::project_file::effective)
                 .and_then(|project| project.plan_auto_approve)
         })
         .unwrap_or(false)

@@ -9,28 +9,73 @@
     "commands": {
       "description": "One command, or several run in order.",
       "oneOf": [
-        { "type": "string" },
-        { "type": "array", "items": { "type": "string" } }
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       ]
     }
   },
   "properties": {
-    "$schema": { "type": "string" },
-    "setup": { "$ref": "#/$defs/commands", "description": "Run once in each new worktree, after shared files are copied." },
-    "run": { "type": "string", "description": "Starts the app for preview. $CONVOY_PORT holds a port of its own for each worktree." },
-    "test": { "$ref": "#/$defs/commands", "description": "The checks QA runs before a review or a QA agent." },
-    "cleanup": { "$ref": "#/$defs/commands", "description": "Run in a worktree before Convoy removes it." },
-    "shared": { "type": "array", "items": { "type": "string" }, "description": "Gitignored files copied into each new worktree, such as .env. Existing files are never replaced." },
-    "base": { "type": "string", "description": "The ref new worktrees start from and requests target, such as origin/develop." },
-    "branchPrefix": { "type": "string", "description": "The prefix of task branches." },
-    "maxFixRounds": { "type": "integer", "minimum": 0, "description": "How many times a task goes back to its builder before it needs attention." },
+    "$schema": {
+      "type": "string"
+    },
+    "setup": {
+      "$ref": "#/$defs/commands",
+      "description": "Run once in each new worktree, after shared files are copied."
+    },
+    "run": {
+      "type": "string",
+      "description": "Starts the app for preview. $CONVOY_PORT holds a port of its own for each worktree."
+    },
+    "test": {
+      "$ref": "#/$defs/commands",
+      "description": "The checks QA runs before a review or a QA agent."
+    },
+    "cleanup": {
+      "$ref": "#/$defs/commands",
+      "description": "Run in a worktree before Convoy removes it."
+    },
+    "shared": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Gitignored files copied into each new worktree, such as .env. Existing files are never replaced."
+    },
+    "base": {
+      "type": "string",
+      "description": "The ref new worktrees start from and requests target, such as origin/develop."
+    },
+    "branchPrefix": {
+      "type": "string",
+      "description": "The prefix of task branches."
+    },
+    "maxFixRounds": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How many times a task goes back to its builder before it needs attention."
+    },
     "budget": {
       "type": "object",
       "description": "Spending limits in dollars, as Convoy's Usage estimates them. At 80% a person is told; at the limit a task stops and needs attention, or the project's queue pauses for the day.",
       "additionalProperties": false,
       "properties": {
-        "task": { "type": "number", "exclusiveMinimum": 0, "description": "One task, its review and QA included." },
-        "day": { "type": "number", "exclusiveMinimum": 0, "description": "The project in one day." }
+        "task": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "One task, its review and QA included."
+        },
+        "day": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "The project in one day."
+        }
       }
     },
     "roles": {
@@ -38,12 +83,127 @@
       "description": "Instructions for each role.",
       "additionalProperties": false,
       "properties": {
-        "plan": { "type": "string" },
-        "build": { "type": "string" },
-        "review": { "type": "string" },
-        "qa": { "type": "string" },
-        "docs": { "type": "string" },
-        "pr": { "type": "string" }
+        "plan": {
+          "type": "string"
+        },
+        "build": {
+          "type": "string"
+        },
+        "review": {
+          "type": "string"
+        },
+        "qa": {
+          "type": "string"
+        },
+        "docs": {
+          "type": "string"
+        },
+        "pr": {
+          "type": "string"
+        }
+      }
+    },
+    "pipeline": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How a task goes from plan to document. Each stage fills the project's setting of the same meaning when it is not set in Convoy. Stages run on Convoy's engine, which records where each task is, so a run goes on after a restart.",
+      "properties": {
+        "plan": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "first": {
+              "type": "boolean",
+              "description": "New tasks are planned before they are built."
+            },
+            "ask": {
+              "type": "boolean",
+              "description": "A person approves the plan before building starts."
+            }
+          }
+        },
+        "build": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "claude, codex or acp:<id>."
+            },
+            "worktrees": {
+              "type": "boolean",
+              "description": "Each task in a worktree of its own."
+            },
+            "parallel": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            },
+            "autoRun": {
+              "type": "boolean",
+              "description": "Queued tasks start by themselves."
+            }
+          }
+        },
+        "review": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "on": {
+              "type": "boolean"
+            },
+            "agent": {
+              "type": "string",
+              "description": "claude, codex or acp:<id>."
+            }
+          }
+        },
+        "qa": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "on": {
+              "type": "boolean"
+            },
+            "agent": {
+              "type": "string",
+              "description": "claude, codex or acp:<id>."
+            },
+            "timeout": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Minutes a QA agent may take."
+            }
+          }
+        },
+        "publish": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "enum": [
+                "pr",
+                "push",
+                "none"
+              ],
+              "description": "none: a person publishes."
+            },
+            "byConvoy": {
+              "type": "boolean",
+              "description": "Convoy pushes and opens the request, not the agent."
+            }
+          }
+        },
+        "docs": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "on": {
+              "type": "boolean",
+              "description": "A document is written for each finished task."
+            }
+          }
+        }
       }
     }
   }

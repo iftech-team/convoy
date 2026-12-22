@@ -505,6 +505,7 @@ const PAGE_TABS = [
 function projectFile() {
   const found = state.projectFile;
   if (!found) return "";
+  const STAGE_NAMES = { plan: "Plan", build: "Build", review: "Review", qa: "Test", publish: "Publish", docs: "Document" };
   const ROLE_NAMES = { plan: "Planner", build: "Builder", review: "Reviewer", qa: "QA", docs: "Documentation", pr: "Pull request" };
   let body;
   if (found.state === "read") {
@@ -520,6 +521,8 @@ function projectFile() {
       ["Branch prefix", file.branchPrefix],
       ["Fix rounds", file.maxFixRounds ? String(file.maxFixRounds) : ""],
       ["Role instructions", Object.keys(file.roles ?? {}).map((role) => t(ROLE_NAMES[role] ?? role)).join(" · ")],
+      ["Stages", Object.entries(file.pipeline ?? {}).filter(([, stage]) => stage && Object.keys(stage).length).map(([name]) => t(STAGE_NAMES[name] ?? name)).join(" · ")],
+      ["Budget", [file.budget?.task && t("${amount} a task", { amount: file.budget.task }), file.budget?.day && t("${amount} a day", { amount: file.budget.day })].filter(Boolean).join(" · ")],
     ].filter(([, value]) => value);
     body = rows.length
       ? rows.map(([name, value]) => row(t(name), "", `<code class="project-file__value">${escape(shorten(value, 80))}</code>`)).join("")

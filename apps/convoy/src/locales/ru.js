@@ -4,6 +4,10 @@
 
 export default {
   strings: {
+    "Stages": "Стадии",
+    "Budget": "Бюджет",
+    "${amount} a task": "${amount} на задачу",
+    "${amount} a day": "${amount} в день",
     "This message holds what looks like a {kind}. The agent's provider would get it, and it would stay in the conversation. Send again to send it anyway, or take it out.": "В сообщении есть что-то похожее на {kind}. Его получит провайдер агента, и оно останется в разговоре. Отправьте ещё раз, чтобы всё равно отправить, или уберите его.",
     "Anthropic API key": "API-ключ Anthropic",
     "OpenAI API key": "API-ключ OpenAI",

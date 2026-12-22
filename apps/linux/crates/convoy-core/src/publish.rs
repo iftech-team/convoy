@@ -56,6 +56,7 @@ pub const BUILDER_NOTE: &str = "Commit your work on the current branch with clea
 /// repository. A folder of repositories has none to push; its builder
 /// publishes in the ones it changed, as before.
 pub fn by_convoy(project: &crate::model::Project) -> bool {
+    let project = &crate::project_file::effective(project);
     project.convoy_publishes == Some(true) && project.path.join(".git").exists()
 }
 

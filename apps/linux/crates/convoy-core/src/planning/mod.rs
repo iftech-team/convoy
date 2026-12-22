@@ -331,6 +331,7 @@ impl Workspace {
             .projects
             .iter()
             .find(|project| project.id == input.project_id)
+            .map(crate::project_file::effective)
             .and_then(|project| project.plan_first_default)
             .unwrap_or(false);
         self.update(move |state| {
@@ -1016,6 +1017,7 @@ impl Workspace {
             .projects
             .iter()
             .find(|project| project.id == project_id)
+            .map(crate::project_file::effective)
             .and_then(|project| project.plan_first_default)
             .unwrap_or(false);
         for task in created.iter_mut() {

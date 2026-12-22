@@ -672,9 +672,10 @@ async fn intake_one(
     .await
     .map_err(|error| error.to_string())??;
     let (agent, acp_agent, profile_id, mode, auto_review) = workspace.with(|core| {
-        let project = core
-            .project(project_id)
-            .map_err(|error| error.to_string())?;
+        let project = &convoy_core::project_file::effective(
+            core.project(project_id)
+                .map_err(|error| error.to_string())?,
+        );
         let settings = core.settings();
         // The project's default agent, or the global one, with its ACP id
         // and account.
