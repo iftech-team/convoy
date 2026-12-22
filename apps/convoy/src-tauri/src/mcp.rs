@@ -231,7 +231,7 @@ async fn answer<R: Runtime>(app: &AppHandle<R>, tool: &str, args: Value) -> Resu
                 json!({"input": {
                     "project_id": project_id, "title": need(&args, "title")?,
                     "details": text(&args, "details").unwrap_or_default(), "findings": "",
-                    "agent": agent, "mode": "local", "auto_review": true,
+                    "agent": agent, "mode": "none", "auto_review": true,
                 }}),
             )
             .await?;
