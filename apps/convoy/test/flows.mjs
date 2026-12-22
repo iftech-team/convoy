@@ -2283,6 +2283,22 @@ try {
   await page.locator(".toast", { hasText: "looks like a GitHub token" }).waitFor();
   assert.ok(!(await page.evaluate(() => window.checkCalls.some((c) => c.cmd === "chat_send"))), "not sent on the first try");
   await composer.fill("");
+  // Dictation puts what is heard into the draft and sends nothing.
+  await page.evaluate(() => {
+    class Heard {
+      start() { setTimeout(() => this.onresult?.({ results: [[{ transcript: "добавь тест" }]] }), 10); }
+      stop() { this.onend?.(); }
+    }
+    window.SpeechRecognition = Heard;
+    window.webkitSpeechRecognition = Heard;
+  });
+  await composer.fill("Пожалуйста");
+  await chat.locator('[data-action="dictate"]').click();
+  await page.waitForFunction(() => document.querySelector("#chat-input-chatty")?.value === "Пожалуйста добавь тест");
+  await chat.locator('[data-action="dictate"][aria-pressed="true"]').click();
+  await chat.locator('[data-action="dictate"][aria-pressed="false"]').waitFor();
+  assert.ok(!(await page.evaluate(() => window.checkCalls.some((c) => c.cmd === "chat_send"))), "dictation sends nothing");
+  await composer.fill("");
   await composer.fill("Now tidy the error messages");
   await page.evaluate(() => window.emitTauri("session:changed", "chatty"));
   await page.waitForTimeout(100);
@@ -3093,7 +3109,7 @@ try {
   assert.deepEqual(errors, []);
   assert.equal(await page.locator(".toast--error").count(), 0);
   if (process.env.CONVOY_TEST_SCREENSHOT) await page.screenshot({ path: process.env.CONVOY_TEST_SCREENSHOT });
-  console.log("PASS: folder → builder → review → feedback; Linear MCP import → per-task model; sidebar menus; settled dialogs; settings page saves; chat session events, approval, composer and view switch; approvals inbox across sessions; manager sessions with nested helpers, live helper cards and the helpers menu; automations: editor, list, switch, run now, edit, delete; skills: templates, editor and preview, picker in New session, chat chip menu, delete; usage page: tiles, charts, tables, filters, tooltips, prices editor; checkpoints: turn changes and going back; pull requests: find, logs, resolve, watch, send; line comments to the agent; convoy.json for the team; Convoy as an MCP server; handing a session to another agent; preview; budgets; pasted keys; stages in convoy.json; no browser errors. IPC mocked.");
+  console.log("PASS: folder → builder → review → feedback; Linear MCP import → per-task model; sidebar menus; settled dialogs; settings page saves; chat session events, approval, composer and view switch; approvals inbox across sessions; manager sessions with nested helpers, live helper cards and the helpers menu; automations: editor, list, switch, run now, edit, delete; skills: templates, editor and preview, picker in New session, chat chip menu, delete; usage page: tiles, charts, tables, filters, tooltips, prices editor; checkpoints: turn changes and going back; pull requests: find, logs, resolve, watch, send; line comments to the agent; convoy.json for the team; Convoy as an MCP server; handing a session to another agent; preview; budgets; pasted keys; stages in convoy.json; dictation; no browser errors. IPC mocked.");
 } finally {
   await browser?.close();
   await server.close();

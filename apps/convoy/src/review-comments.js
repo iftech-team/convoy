@@ -44,6 +44,8 @@ export function commentBox(lines, pick, draft = "") {
       <div class="line-comment__where"><code>${escape(where)}</code> <span>${escape(t("Shift-click another line to cover more."))}</span></div>
       <textarea id="line-comment-text" class="field__input" rows="3" placeholder="${escape(t("What should change here?"))}">${escape(draft)}</textarea>
       <div class="line-comment__actions">
+        <button class="button button--quiet" data-action="dictate" data-field="line-comment-text" title="${escape(t("Dictate"))}">${escape(t("Dictate"))}</button>
+        <span class="section__spacer"></span>
         <button class="button button--quiet" data-action="line-cancel">${escape(t("Cancel"))}</button>
         <button class="button button--primary" data-action="line-add">${escape(t("Add comment"))}</button>
       </div>

@@ -54,7 +54,7 @@ import {
 } from "./state.js";
 import { groupBounds, moveGroup, normalizeOrder } from "./tab-groups.js";
 import { escape, plural, value } from "./ui.js";
-import { setLanguage, t } from "./i18n.js";
+import { language, setLanguage, t } from "./i18n.js";
 import { SHORTCUTS, binding, capture, label, matches } from "./shortcuts.js";
 import { applyZoom, percent, setZoom, stepZoom, uiZoom } from "./zoom.js";
 import { chooseTheme } from "./themes.js";
@@ -104,6 +104,7 @@ import { installPullRequests } from "./pull-requests.js";
 import { installMcp } from "./mcp-connect.js";
 import { installHandoff } from "./handoff.js";
 import { installPreview } from "./preview.js";
+import { listening, toggleDictation } from "./voice.js";
 import { commentFrom, commentsMessage } from "./review-comments.js";
 import { commentTarget } from "./views-files.js";
 
@@ -1988,6 +1989,7 @@ app.addEventListener("click", async (event) => {
   if (await mcp.onClick(target)) return;
   if (await handoff.onClick(target)) return;
   if (await preview.onClick(target)) return;
+  if (data.action === "dictate") return dictate(target.dataset.field);
   if (data.action?.startsWith("line-") && (await lineComment(target, event))) return;
   if (usage.onClick(target)) return;
   // A double click on a session's name renames it, in the Sessions list and
@@ -3368,6 +3370,31 @@ function closeProjectSettings() {
 
 /// Saves one change. The page then shows what was stored — a rejected value
 /// is reported and put back.
+/// Dictation into a field: heard words land in its draft; nothing is sent.
+function dictate(fieldId) {
+  const field = document.getElementById(fieldId);
+  if (!field) return;
+  const mark = () => {
+    for (const button of document.querySelectorAll('[data-action="dictate"]')) {
+      button.setAttribute("aria-pressed", String(listening(document.getElementById(button.dataset.field))));
+    }
+  };
+  toggleDictation(field, {
+    lang: language(),
+    onChange: mark,
+    onError: (reason) =>
+      toast(
+        reason === "unavailable"
+          ? t("Dictation is not available in this window. On a Mac, press Fn twice, or the microphone key, to dictate into any field.")
+          : reason === "denied"
+            ? t("Convoy may not use the microphone. Allow it in System Settings → Privacy & Security → Microphone.")
+            : t("Dictation stopped: {reason}", { reason }),
+        "error",
+      ),
+  });
+  field.focus();
+}
+
 async function saveProjectField(input) {
   const id = state.projectDraft?.id;
   if (!id) return;

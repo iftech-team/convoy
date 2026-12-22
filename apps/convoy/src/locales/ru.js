@@ -4,6 +4,10 @@
 
 export default {
   strings: {
+    "Dictate": "Диктовать",
+    "Dictation is not available in this window. On a Mac, press Fn twice, or the microphone key, to dictate into any field.": "Диктовка недоступна в этом окне. На Mac нажмите Fn дважды или клавишу микрофона — так можно диктовать в любое поле.",
+    "Convoy may not use the microphone. Allow it in System Settings → Privacy & Security → Microphone.": "Convoy не может использовать микрофон. Разрешите это в Системных настройках → Конфиденциальность и безопасность → Микрофон.",
+    "Dictation stopped: {reason}": "Диктовка остановлена: {reason}",
     "Stages": "Стадии",
     "Budget": "Бюджет",
     "${amount} a task": "${amount} на задачу",

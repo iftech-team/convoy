@@ -6627,6 +6627,11 @@ select:disabled {
   color: var(--text);
 }
 
+.composer__tool[aria-pressed="true"] {
+  background: var(--bg-active);
+  color: var(--state-failed);
+}
+
 .composer__tool:disabled {
   opacity: 0.4;
   cursor: default;

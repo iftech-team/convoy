@@ -19,6 +19,7 @@ import { highlight, markdown } from "./views-files.js";
 import { helperCards, helperOf } from "./views-helpers.js";
 import { skillsChip } from "./views-skills.js";
 import { findKeys } from "./secrets.js";
+import { listening } from "./voice.js";
 import { agentName } from "./task-defaults.js";
 import { missingConversation, thinOutput } from "./terminal.js";
 
@@ -456,6 +457,7 @@ export async function chatSnapshot(id) {
 // --------------------------------------------------------------- markup ---
 
 const glyphs = {
+  mic: icon('<rect x="6" y="2" width="4" height="8" rx="2"/><path d="M3.8 7.6a4.2 4.2 0 0 0 8.4 0M8 11.8V14"/>', 15),
   send: icon('<path d="M8 13V3.5M3.8 7.5 8 3.3l4.2 4.2"/>', 15),
   image: icon('<rect x="2" y="3" width="12" height="10" rx="1.6"/><circle cx="6" cy="6.6" r="1.2"/><path d="m2.5 12 3.8-3.6 2.6 2.4 1.9-1.6 2.7 2.6"/>', 15),
   globe: icon('<circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12"/>', 13),
@@ -651,6 +653,7 @@ function composerBar(id) {
   return `
     <button class="composer__tool" data-chat-attach title="${escape(t("Attach images"))}" ${blocked ? "disabled" : ""}>${glyphs.image}</button>
     <button class="composer__tool" data-action="quick-menu" title="${escape(t("Quick commands"))}">${icons.bolt}</button>
+    <button class="composer__tool" data-action="dictate" data-field="chat-input-${escape(id)}" aria-pressed="${listening(document.getElementById(`chat-input-${id}`))}" title="${escape(t("Dictate"))}" ${blocked ? "disabled" : ""}>${glyphs.mic}</button>
     ${chips(id, blocked)}
     ${skillsChip(id, "composer")}
     <span class="composer__hint">${escape(t("Enter to send · Shift+Enter for a new line"))}</span>
