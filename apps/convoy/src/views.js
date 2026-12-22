@@ -335,6 +335,7 @@ export function contextMenu(menu) {
       ["reviewing", "no_verdict", "failed"].includes(task.review?.status)
         ? item(t("Skip review"), "task-skip-review", { icon: "chevronRight" })
         : "",
+      task.pr_url ? item(t("Checks and comments…"), "task-pr-checks", { icon: "review" }) : "",
       task.pr_url ? item(t("Open pull request"), "task-pr", { icon: "open" }) : "",
       task.source?.url ? item(t("Open {key}", { key: task.source.key }), "task-issue", { icon: "open" }) : "",
       item(t("Edit…"), "task-edit", { icon: "edit" }),

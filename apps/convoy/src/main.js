@@ -4711,6 +4711,9 @@ async function runTaskMenu(act, id) {
     case "task-pr":
       render();
       return done("task_pr_open", { id });
+    case "task-pr-checks":
+      render();
+      return pullRequests.onClick({ dataset: { action: "pr-open", prOwner: "task", prId: id } });
     case "task-issue":
       render();
       return done("issue_open", { id });
