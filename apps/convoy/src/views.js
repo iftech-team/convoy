@@ -841,7 +841,7 @@ export function sessionMenu() {
 
   return `
     <div class="scrim scrim--clear" data-dismiss="1">
-      <div class="menu menu--session menu--anchored" role="menu" style="${anchorStyle()}">
+      <div class="menu menu--session menu--anchored" role="menu" data-scroll="session-menu" style="${anchorStyle()}">
         ${busy ? item("Stop session…", "stop-session") : item(current.started ? "Resume" : "Start", "start-session", !current.archived && !current.worktree_removed)}
         ${busy ? item("Sleep", "sleep-session", true, "keeps the conversation") : ""}
         <div class="menu__divider"></div>
@@ -856,6 +856,7 @@ export function sessionMenu() {
         ${item("Start review…", "start-review")}
         ${item("Send feedback to builder…", "send-feedback", !!current.review_of)}
         <div class="menu__divider"></div>
+        ${item("Preview…", "preview", !current.worktree_removed, "run the app")}
         ${item("Pull request…", "pull-request", true, "checks and comments")}
         ${item("Checkpoints…", "checkpoints", !current.worktree_removed, "undo a turn")}
         ${item("Saved output…", "saved-output")}

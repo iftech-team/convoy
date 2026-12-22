@@ -30,6 +30,7 @@ import { turnBackDialog, turnsDialog } from "./turns.js";
 import { prDialog } from "./pull-requests.js";
 import { mcpAskDialog, mcpDialog } from "./mcp-connect.js";
 import { handoffDialog } from "./handoff.js";
+import { previewDialog } from "./preview.js";
 
 /// The agents a sheet offers: the installed ones, and the one already
 /// chosen so a choice never disappears from under it. `acp: false` keeps to
@@ -1485,6 +1486,7 @@ const VIEWS = {
   pr: prDialog,
   mcp: mcpDialog,
   handoff: handoffDialog,
+  preview: previewDialog,
   "mcp-ask": mcpAskDialog,
 };
 

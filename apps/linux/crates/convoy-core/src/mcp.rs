@@ -142,6 +142,11 @@ pub fn tools() -> Value {
             "inputSchema": object(json!({"session_id": id, "agent": {"type": "string"}}), &["session_id"]),
         },
         {
+            "name": "preview",
+            "description": "The app running for a session's folder, from `run` in convoy.json: its address, whether it runs, and the end of its output. With start set, starts or restarts it first.",
+            "inputSchema": object(json!({"session_id": id, "start": {"type": "boolean"}}), &["session_id"]),
+        },
+        {
             "name": "pull_request",
             "description": "A task's pull request as it is now: checks, review threads, conflicts.",
             "inputSchema": object(json!({"task_id": id}), &["task_id"]),

@@ -15,6 +15,7 @@ mod mcp;
 mod monitor;
 mod pipeline;
 mod power;
+mod preview;
 mod pty;
 mod pull_requests;
 mod qa;
@@ -121,6 +122,7 @@ pub fn run() {
         .manage(Arc::new(chat::Chats::new()))
         .manage(commands::Workspace::new())
         .manage(tasks::Trackers::default())
+        .manage(preview::Previews::default())
         .manage(commands::Repositories::default())
         .manage(power::KeepAwake::default())
         .manage(monitor::Reports::default())
@@ -214,6 +216,9 @@ pub fn run() {
             commands::project::project_file_write,
             commands::handoff::handoff_preview,
             commands::handoff::session_handoff,
+            preview::preview_status,
+            preview::preview_start,
+            preview::preview_stop,
             mcp::mcp_status,
             mcp::mcp_decide,
             mcp::mcp_forget,
@@ -381,6 +386,8 @@ pub fn run() {
                     }
                 }
             }
+            // The apps started for preview go with Convoy.
+            tauri::RunEvent::Exit => preview::stop_all(app),
             // The Dock icon clicked while the window is hidden.
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => {

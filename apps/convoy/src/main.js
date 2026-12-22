@@ -103,6 +103,7 @@ import { installTurns } from "./turns.js";
 import { installPullRequests } from "./pull-requests.js";
 import { installMcp } from "./mcp-connect.js";
 import { installHandoff } from "./handoff.js";
+import { installPreview } from "./preview.js";
 import { commentFrom, commentsMessage } from "./review-comments.js";
 import { commentTarget } from "./views-files.js";
 
@@ -132,6 +133,10 @@ const handoff = installHandoff({
   openModal: (dialog) => openModal(dialog),
   openSession: (id) => openSession(id),
   loadWorkspace: () => loadWorkspace(),
+});
+const preview = installPreview({
+  render: () => render(),
+  openModal: (dialog) => openModal(dialog),
 });
 const mcp = installMcp({
   render: () => render(),
@@ -1501,6 +1506,11 @@ const ACTIONS = {
     state.menu = null;
     if (current) pullRequests.open("session", current.id, current.title);
   },
+  preview: () => {
+    const current = session();
+    state.menu = null;
+    if (current) preview.open(current);
+  },
   handoff: () => {
     const current = session();
     state.menu = null;
@@ -1977,6 +1987,7 @@ app.addEventListener("click", async (event) => {
   if (await pullRequests.onClick(target)) return;
   if (await mcp.onClick(target)) return;
   if (await handoff.onClick(target)) return;
+  if (await preview.onClick(target)) return;
   if (data.action?.startsWith("line-") && (await lineComment(target, event))) return;
   if (usage.onClick(target)) return;
   // A double click on a session's name renames it, in the Sessions list and
@@ -5850,6 +5861,8 @@ try {
   await listen("session:spawned", () => loadWorkspace());
   // An agent outside Convoy called it over MCP for the first time.
   await listen("mcp:ask", ({ payload }) => mcp.ask(payload));
+  // A preview printed its address, or stopped.
+  await listen("preview:changed", ({ payload }) => preview.changed(payload));
   // An automation ran, was skipped or finished: its list is redrawn, and a
   // finished run is told as a notification.
   await automations.load();

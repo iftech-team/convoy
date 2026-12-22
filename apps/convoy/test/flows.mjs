@@ -254,6 +254,11 @@ try {
         from.archived = true;
         return "handed";
       }
+      if (cmd === "preview_status") return window.previewOn
+        ? { command: "npm run dev -- --port $CONVOY_PORT", running: true, exited: null, port: 41234, url: "http://localhost:41234/", log: "VITE ready\n  ➜  Local:   http://localhost:41234/" }
+        : { command: "npm run dev -- --port $CONVOY_PORT", running: false, exited: null, port: null, url: null, log: "" };
+      if (cmd === "preview_start") { window.previewOn = true; return { command: "npm run dev -- --port $CONVOY_PORT", running: true, exited: null, port: 41234, url: "http://localhost:41234/", log: "" }; }
+      if (cmd === "preview_stop") { window.previewOn = false; return null; }
       if (cmd === "pr_summaries") return [];
       if (cmd === "pr_tick") return [];
       if (cmd === "pr_show" || cmd === "pr_find") {
@@ -3046,8 +3051,18 @@ try {
   await page.locator('.tab-item[data-tab-open="builder-fork"] [data-tab-close]').click();
   await page.locator('.tab-item[data-tab-open="builder-fork"]').waitFor({ state: "detached" });
   await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "session_hibernate" && c.args.id === "builder-fork"));
-  // The session goes to another agent, in the same folder, with a brief.
+  // The app the session works on, run with a port of its own.
   await page.locator(".tab-item[data-tab-open]").first().click();
+  await page.locator('[data-action="session-menu"]').last().click();
+  await page.locator('[data-action="preview"]').click();
+  await page.locator(".preview__head", { hasText: "Not running" }).waitFor();
+  await page.locator('[data-action="preview-start"]').click();
+  await page.locator(".preview__head", { hasText: "Running on http://localhost:41234/" }).waitFor();
+  assert.equal(await page.locator("[data-preview-frame]").getAttribute("src"), "http://localhost:41234/");
+  await page.locator('[data-action="preview-stop"]').click();
+  await page.locator(".preview__head", { hasText: "Not running" }).waitFor();
+  await page.keyboard.press("Escape");
+  // The session goes to another agent, in the same folder, with a brief.
   await page.locator('[data-action="session-menu"]').last().click();
   await page.locator('[data-action="handoff"]').click();
   await page.locator(".handoff__brief", { hasText: "You are taking over" }).waitFor();
@@ -3063,7 +3078,7 @@ try {
   assert.deepEqual(errors, []);
   assert.equal(await page.locator(".toast--error").count(), 0);
   if (process.env.CONVOY_TEST_SCREENSHOT) await page.screenshot({ path: process.env.CONVOY_TEST_SCREENSHOT });
-  console.log("PASS: folder → builder → review → feedback; Linear MCP import → per-task model; sidebar menus; settled dialogs; settings page saves; chat session events, approval, composer and view switch; approvals inbox across sessions; manager sessions with nested helpers, live helper cards and the helpers menu; automations: editor, list, switch, run now, edit, delete; skills: templates, editor and preview, picker in New session, chat chip menu, delete; usage page: tiles, charts, tables, filters, tooltips, prices editor; checkpoints: turn changes and going back; pull requests: find, logs, resolve, watch, send; line comments to the agent; convoy.json for the team; Convoy as an MCP server; handing a session to another agent; no browser errors. IPC mocked.");
+  console.log("PASS: folder → builder → review → feedback; Linear MCP import → per-task model; sidebar menus; settled dialogs; settings page saves; chat session events, approval, composer and view switch; approvals inbox across sessions; manager sessions with nested helpers, live helper cards and the helpers menu; automations: editor, list, switch, run now, edit, delete; skills: templates, editor and preview, picker in New session, chat chip menu, delete; usage page: tiles, charts, tables, filters, tooltips, prices editor; checkpoints: turn changes and going back; pull requests: find, logs, resolve, watch, send; line comments to the agent; convoy.json for the team; Convoy as an MCP server; handing a session to another agent; preview; no browser errors. IPC mocked.");
 } finally {
   await browser?.close();
   await server.close();

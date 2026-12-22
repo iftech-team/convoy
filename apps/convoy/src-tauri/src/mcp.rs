@@ -264,6 +264,15 @@ async fn answer<R: Runtime>(app: &AppHandle<R>, tool: &str, args: Value) -> Resu
             let _ = app.emit("session:changed", review.clone());
             Ok(json!({"id": review}))
         }
+        "preview" => {
+            let id = need(&args, "session_id")?;
+            if args.get("start").and_then(Value::as_bool) == Some(true) {
+                call("preview_start", json!({"id": id})).await?;
+                // A moment for the app to print where it listens.
+                std::thread::sleep(Duration::from_secs(3));
+            }
+            call("preview_status", json!({"id": id})).await
+        }
         "pull_request" => {
             call(
                 "pr_show",

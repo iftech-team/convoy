@@ -4,6 +4,15 @@
 
 export default {
   strings: {
+    "Preview…": "Превью…",
+    "run the app": "запустить приложение",
+    "This repository has no run command yet. Add one to convoy.json, with $CONVOY_PORT for the port Convoy gives this folder:": "В репозитории ещё нет команды запуска. Добавьте её в convoy.json, с $CONVOY_PORT — портом, который Convoy выдаёт этой папке:",
+    "Running on {url}": "Работает на {url}",
+    "Stopped (exit code {code})": "Остановлено (код выхода {code})",
+    "No output yet.": "Вывода пока нет.",
+    "Open in browser": "Открыть в браузере",
+    "Reload": "Обновить",
+    "Restart": "Перезапустить",
     "Hand over to another agent": "Передать другому агенту",
     "Hand over to another agent…": "Передать другому агенту…",
     "same folder, with a brief": "та же папка, с брифом",
