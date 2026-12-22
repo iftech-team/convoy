@@ -41,6 +41,8 @@ A supervisor session also has:
         Type a message into a running session and send it.
   queue start|stop <project-id>
         Start or stop a project's task queue.
+  done <task-id>
+        Mark a task done once its work is merged.
   notify --text <text|@file>
         Tell the person on their devices.
   handoff <id> [--agent <a>] [--model <m>] [--text <text|@file>]
@@ -174,6 +176,7 @@ pub enum Parsed {
     Resume(String),
     Send { id: String, text: String },
     Queue { project: String, run: bool },
+    Done(String),
     Notify(String),
     Handoff {
         id: String,
@@ -289,6 +292,10 @@ pub fn parse(args: &[String]) -> Result<Parsed, Failure> {
                 run: action == "start",
             }),
             _ => Err(usage("queue start|stop <project-id>")),
+        },
+        "done" => match (rest.next(), rest.next()) {
+            (Some(task), None) if !task.starts_with('-') => Ok(Parsed::Done(task.clone())),
+            _ => Err(usage("done <task-id>")),
         },
         "handoff" => {
             let (mut id, mut agent, mut model, mut text) = (None, None, None, None);
@@ -448,6 +455,11 @@ fn execute(
         Parsed::Queue { project, run } => {
             ask(context, Command::Queue { project, run }, timing.quick, timing)?;
             let _ = writeln!(out, "{}", if run { "started" } else { "stopped" });
+            Ok(0)
+        }
+        Parsed::Done(task) => {
+            ask(context, Command::Done { task }, timing.quick, timing)?;
+            let _ = writeln!(out, "done");
             Ok(0)
         }
         Parsed::Handoff {

@@ -19,7 +19,7 @@ pub mod cli;
 use crate::chat::ChatEvent;
 use crate::json::utf16_len;
 use crate::patterns::MODEL;
-use crate::workspace::model::{Agent, Session};
+use crate::workspace::model::{Agent, Session, TaskStatus};
 use crate::workspace::{NewSession, Workspace};
 use crate::{ensure, ConvoyError, Result, Storage};
 use serde::{Deserialize, Serialize};
@@ -87,6 +87,8 @@ pub enum Command {
     Send { id: String, text: String },
     /// Starts or stops a project's task queue.
     Queue { project: String, run: bool },
+    /// Marks a task done once its work is in the main branch.
+    Done { task: String },
     /// Tells the person, on every device paired with this Convoy.
     Notify { text: String },
     /// Hands a session over to a fresh one in the same folder, with a brief
@@ -759,6 +761,28 @@ pub fn target<'a>(workspace: &'a Workspace, caller: &Session, id: &str) -> Resul
     Ok(session)
 }
 
+/// A supervisor marks a task done once its work is merged: only one that
+/// has finished building, never one that is queued, building or planned.
+pub fn finish_task(workspace: &mut Workspace, caller: &Session, id: &str) -> Result<()> {
+    supervising(caller)?;
+    let status = workspace
+        .state()
+        .tasks
+        .iter()
+        .find(|task| task.id == id)
+        .map(|task| task.status);
+    ensure!(status.is_some(), "No such task.");
+    ensure!(
+        matches!(
+            status,
+            Some(TaskStatus::Review | TaskStatus::Pr | TaskStatus::Testing | TaskStatus::Attention)
+        ),
+        "Only a task that finished building can be marked done."
+    );
+    workspace.set_task_status(id, TaskStatus::Done)?;
+    Ok(())
+}
+
 /// What a supervisor may type into a session.
 pub fn message(text: &str) -> Result<&str> {
     let text = text.trim();
@@ -1086,6 +1110,7 @@ pub fn supervisor_instructions(platform: crate::Platform) -> String {
          - {bin} --session resume <id>  → starts a stopped session again in its own conversation. It does not continue by itself: send it a message next.\n\
          - {bin} --session send <id> --text \"<message>\"  → types the message into a running session and sends it. --text @file reads it from a file.\n\
          - {bin} --session queue start|stop <project id>  → starts or stops that project's task queue.\n\
+         - {bin} --session done <task id>  → marks a task done once its work is merged; the tasks waiting for it can start.\n\
          - {bin} --session handoff <id> [--agent claude|codex] [--model <m>] [--text \"<words for the new agent>\"]  → stops the session and starts a fresh one in the same folder, branch and task, briefed with what was asked, the conversation and what is not committed; prints the new id. Use it when a conversation has grown long.\n\
          - {bin} --session notify --text \"<message>\"  → tells the person on their phone and other devices. Your own finished turns do not notify them; this does.\n\
          A session's transcript is the agent's own file named after its conversation id; read it when the last answer is not enough."

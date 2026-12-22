@@ -7,7 +7,8 @@
 //! reach the window like any other chat's.
 
 use convoy_core::helpers::{
-    self, authorize, children, create_helper, overview, own_helpers, plan_spawn, supervising,
+    self, authorize, children, create_helper, finish_task, overview, own_helpers, plan_spawn,
+    supervising,
     target, Command, Exit, HelperView, ManagerLaunch, Request, Response, Settled, Tokens, Tracker,
 };
 use convoy_core::model::ActivityKind;
@@ -285,6 +286,9 @@ pub fn handle<R: Runtime>(app: &AppHandle<R>, request: &Request) -> Response {
                 )
                 .map_err(|error| error.to_string())
             })
+            .map(|_| json!({})),
+        Command::Done { task } => workspace
+            .act(|core| finish_task(core, &caller, task))
             .map(|_| json!({})),
         Command::Handoff {
             id,

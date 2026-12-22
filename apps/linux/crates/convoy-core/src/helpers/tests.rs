@@ -523,6 +523,7 @@ fn the_command_line_talks_to_whoever_answers() {
                         Command::Resume { .. }
                         | Command::Send { .. }
                         | Command::Queue { .. }
+                        | Command::Done { .. }
                         | Command::Notify { .. }
                         | Command::Handoff { .. } => {
                             Response::error("Refused.")
@@ -726,6 +727,10 @@ fn the_supervisor_commands_parse() {
         }
     );
     assert_eq!(
+        cli::parse(&args("done t1")).unwrap(),
+        Parsed::Done("t1".into())
+    );
+    assert_eq!(
         cli::parse(&args("notify --text done")).unwrap(),
         Parsed::Notify("done".into())
     );
@@ -764,6 +769,9 @@ fn the_supervisor_commands_parse() {
         "queue run p1",
         "queue start",
         "queue start p1 p2",
+        "done",
+        "done t1 t2",
+        "done --all",
         "notify hi",
         "notify --text",
         "handoff",
@@ -922,4 +930,41 @@ fn a_supervisor_is_told_its_commands() {
     ] {
         assert!(text.contains(part), "{part} missing");
     }
+}
+
+/// A supervisor marks a finished task done, and only a finished one: one
+/// still queued is refused, as is a session that is not a supervisor.
+#[test]
+fn a_supervisor_marks_a_finished_task_done() {
+    let (_dir, mut workspace, id) = workspace();
+    let project = workspace.state().projects[0].id.clone();
+    workspace
+        .save_task(crate::planning::TaskInput {
+            id: None,
+            project_id: project,
+            spec_id: None,
+            title: "Build it".into(),
+            details: "Make it work.".into(),
+            findings: String::new(),
+            agent: Agent::Codex,
+            acp_agent: None,
+            mode: crate::workspace::model::PublishMode::None,
+            auto_review: false,
+            skills: None,
+        })
+        .unwrap();
+    let task = workspace.state().tasks[0].id.clone();
+    workspace.set_session_supervisor(&id, true).unwrap();
+    let caller = workspace.session(&id).unwrap().clone();
+
+    assert!(finish_task(&mut workspace, &caller, &task).is_err(), "queued");
+    assert!(finish_task(&mut workspace, &caller, "nope").is_err());
+    workspace.set_task_status(&task, TaskStatus::Testing).unwrap();
+
+    let mut manager = caller.clone();
+    manager.supervisor = Some(false);
+    assert!(finish_task(&mut workspace, &manager, &task).is_err());
+
+    finish_task(&mut workspace, &caller, &task).unwrap();
+    assert_eq!(workspace.state().tasks[0].status, TaskStatus::Done);
 }
