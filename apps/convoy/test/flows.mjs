@@ -3057,6 +3057,9 @@ try {
   await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "session_start" && c.args.id === "builder-fork"));
   // Checkpoints: what a turn changed, and going back to one.
   // On the session's bar, not only in its menu.
+  for (const action of ["preview", "checkpoints"]) {
+    assert.ok(await page.locator(`.workbench__bar [data-action="${action}"] svg`).count(), `${action} has an icon`);
+  }
   await page.locator('.workbench__bar [data-action="checkpoints"]').first().click();
   await page.locator(".turns__row").nth(2).waitFor();
   assert.match(await page.locator(".turns__row").nth(1).textContent(), /Before: fix the token race/);
