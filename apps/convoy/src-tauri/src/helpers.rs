@@ -314,9 +314,26 @@ fn resume<R: Runtime>(
     caller: &convoy_core::model::Session,
     id: &str,
 ) -> Result<(), String> {
+    let alive = crate::chat::running_ids(terminals, chats);
     let chat = workspace.act(|core| {
         supervising(caller)?;
         let session = target(core, caller, id)?;
+        // One of its own helpers counts against the limit, as a spawn does.
+        if session.parent_id.as_deref() == Some(caller.id.as_str()) {
+            let running = children(core, &caller.id)
+                .iter()
+                .filter(|child| {
+                    alive.contains(&child.id)
+                        && helpers.status(&child.id, true) == helpers::HelperStatus::Running
+                })
+                .count();
+            if running >= helpers::MAX_RUNNING {
+                return Err(convoy_core::ConvoyError::message(format!(
+                    "{} helpers are already running. Wait for one to finish first.",
+                    helpers::MAX_RUNNING
+                )));
+            }
+        }
         Ok(session.shown_as(core.settings()) == "chat")
     })?;
     if is_running(terminals, chats, id) {

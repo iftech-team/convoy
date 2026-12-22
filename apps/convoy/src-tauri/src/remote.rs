@@ -1219,14 +1219,18 @@ impl Remote {
         if !self.forwarding.load(Ordering::Relaxed) {
             return Err("No device is connected to this Convoy.".into());
         }
-        self.send(Up::Notify {
+        let sent = self.send(Up::Notify {
             kind: NotifyKind::Waiting,
             session_id: Some(session.id.clone()),
             project_id: Some(session.project_id.clone()),
             title: session.title.clone(),
             body: text.to_string(),
         });
-        Ok(())
+        if sent {
+            Ok(())
+        } else {
+            Err("The message did not leave: the connection to the relay is down.".into())
+        }
     }
 }
 
