@@ -1897,6 +1897,17 @@ try {
     await page.locator(".vtabs").hover();
     await page.waitForFunction(() => document.querySelector(".vtabs").getBoundingClientRect().width > 200);
     if (shots) await page.screenshot({ path: `${shots}/tabs-slim-hover.png` });
+    // With the sidebar hidden, the content keeps the window's width and the
+    // slim column stays at the edge, not squeezed beside an empty sidebar.
+    await page.mouse.move(600, 400);
+    await page.keyboard.press(`${primary}+b`);
+    await page.locator(".sidebar").waitFor({ state: "detached" });
+    await page.waitForFunction(() => !document.querySelector(".shell--sidebar-anim"));
+    const hidden = await page.evaluate(() => ({ main: document.querySelector(".main").getBoundingClientRect(), tabs: document.querySelector(".vtabs").getBoundingClientRect() }));
+    assert.ok(hidden.main.width > 1000, `the content fills the window (${hidden.main.width})`);
+    assert.ok(Math.abs(hidden.tabs.width - 52) <= 1, `the slim column stays slim (${hidden.tabs.width})`);
+    await page.keyboard.press(`${primary}+b`);
+    await page.locator(".sidebar").waitFor();
     await page.locator('.vtabs [data-action="tabs-slim"]').click();
     await page.locator(".vtabs--slim").waitFor({ state: "detached" });
     // Fold automatically: opening another project's tab folds the rest.

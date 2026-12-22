@@ -4257,14 +4257,6 @@ select:disabled {
   grid-template-columns: var(--sidebar-col) minmax(0, 1fr) 52px;
 }
 
-.shell--vtabs-left.shell--nosidebar:has(.vtabs--slim) {
-  grid-template-columns: 52px minmax(0, 1fr);
-}
-
-.shell--vtabs-right.shell--nosidebar:has(.vtabs--slim) {
-  grid-template-columns: minmax(0, 1fr) 52px;
-}
-
 .vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .tab-item__text,
 .vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .tab-item__number,
 .vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .tab-item__pane,
