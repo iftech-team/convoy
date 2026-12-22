@@ -685,6 +685,8 @@ export function workbench() {
                 disabled: current.archived || current.worktree_removed,
               })
         }
+        ${current.worktree_removed ? "" : button({ icon: "globe", action: "preview", kind: "quiet", title: t("Preview…") })}
+        ${current.worktree_removed ? "" : button({ icon: "history", action: "checkpoints", kind: "quiet", title: t("Checkpoints…") })}
         ${button({ icon: "bolt", action: "quick-menu", kind: "quiet", title: t("Quick commands") })}
         ${button({ icon: "more", action: "session-menu", kind: "quiet", title: t("Session actions") })}
       </div>

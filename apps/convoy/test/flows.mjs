@@ -3056,8 +3056,8 @@ try {
   await page.locator(".toast", { hasText: "The original is unchanged." }).waitFor();
   await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "session_start" && c.args.id === "builder-fork"));
   // Checkpoints: what a turn changed, and going back to one.
-  await page.locator('.workbench__bar [data-action="session-menu"]').first().click();
-  await page.locator('[data-action="checkpoints"]:not([disabled])').click();
+  // On the session's bar, not only in its menu.
+  await page.locator('.workbench__bar [data-action="checkpoints"]').first().click();
   await page.locator(".turns__row").nth(2).waitFor();
   assert.match(await page.locator(".turns__row").nth(1).textContent(), /Before: fix the token race/);
   await page.locator('.turns__row').first().locator('[data-action="turn-open"]').click();
@@ -3095,8 +3095,7 @@ try {
   await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "session_hibernate" && c.args.id === "builder-fork"));
   // The app the session works on, run with a port of its own.
   await page.locator(".tab-item[data-tab-open]").first().click();
-  await page.locator('[data-action="session-menu"]').last().click();
-  await page.locator('[data-action="preview"]').click();
+  await page.locator('.workbench__bar [data-action="preview"]').last().click();
   await page.locator(".preview__head", { hasText: "Not running" }).waitFor();
   await page.locator('[data-action="preview-start"]').click();
   await page.locator(".preview__head", { hasText: "Running on http://localhost:41234/" }).waitFor();
