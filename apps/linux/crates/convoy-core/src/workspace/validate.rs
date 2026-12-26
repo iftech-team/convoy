@@ -325,6 +325,13 @@ pub fn validate_settings(settings: &Value) -> Result<()> {
             "Git refresh must be between 0 and 600 seconds."
         );
     }
+    if settings.get("worktreeIdleDays").is_some() {
+        ensure!(
+            integer(settings.get("worktreeIdleDays"))
+                .is_some_and(|value| (0.0..=365.0).contains(&value)),
+            "Idle worktrees must be kept between 0 and 365 days."
+        );
+    }
     for key in ["worktreeSetup", "worktreeShared"] {
         if let Some(value) = settings.get(key) {
             ensure!(

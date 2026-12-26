@@ -11,6 +11,7 @@ pub mod ansi;
 pub mod automations;
 pub mod budget;
 pub mod chat;
+pub mod cleanup;
 pub mod docs;
 pub mod error;
 pub mod files;

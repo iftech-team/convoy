@@ -146,11 +146,31 @@ pub fn project_reconnect(
     })
 }
 
-/// Forgets a project and its saved sessions. Files, worktrees and the
-/// provider's own conversations stay where they are.
+/// The turn checkpoints of a project's sessions, or of every project's.
+fn turns_of(
+    workspace: &Workspace,
+    project: Option<&str>,
+) -> Result<Vec<(std::path::PathBuf, Vec<String>)>, String> {
+    workspace.with(|core| {
+        let state = core.state();
+        let sessions: Vec<String> = state
+            .sessions
+            .iter()
+            .filter(|session| project.is_none_or(|id| session.project_id == id))
+            .map(|session| session.id.clone())
+            .collect();
+        Ok(convoy_core::cleanup::turns_of(state, &sessions))
+    })
+}
+
+/// Forgets a project and its saved sessions. Its files and the provider's own
+/// conversations stay where they are; the worktrees Convoy made for it go
+/// later, by the rules of `cleanup`.
 #[tauri::command]
 pub fn project_remove(id: String, workspace: State<'_, Workspace>) -> Result<(), String> {
+    let turns = turns_of(&workspace, Some(&id))?;
     workspace.act(|workspace| workspace.remove_project(&id).map(|_| ()))?;
+    crate::cleanup::forget_turns(turns);
     // Its automations go with it; they live in a file of their own.
     crate::automations::forget_project(&workspace.storage, &id);
     // So do its own skills.
@@ -179,7 +199,9 @@ pub fn projects_remove_all(
             "Stop the running sessions first ({running} running)."
         ));
     }
+    let turns = turns_of(&workspace, None)?;
     workspace.act(|workspace| workspace.remove_all_projects().map(|_| ()))?;
+    crate::cleanup::forget_turns(turns);
     crate::automations::forget_all(&workspace.storage);
     crate::skills::forget_all(&workspace);
     Ok(())

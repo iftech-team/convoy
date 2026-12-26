@@ -237,6 +237,7 @@ pub fn build(application: &adw::Application, storage: Storage) -> Option<Rc<App>
     wire(&app, &selection, &search, &start, &stop, &new_session);
     guard_close(&app);
     crate::monitor::start(&app);
+    crate::cleanup::start(&app);
     app.sync();
     select_first_project(&app, &selection);
     window.present();

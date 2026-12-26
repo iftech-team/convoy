@@ -226,6 +226,13 @@ pub fn settings(app: &Rc<App>) {
     hibernate.set_subtitle("Minutes after it reports a finished turn. 0 disables it.");
     hibernate.set_value(settings.hibernate_minutes as f64);
 
+    let idle_worktrees = adw::SpinRow::with_range(0.0, 365.0, 1.0);
+    idle_worktrees.set_title("Remove unused worktrees after");
+    idle_worktrees.set_subtitle(
+        "Days without use. The branch is kept, and resuming the session brings the worktree back. 0 disables it.",
+    );
+    idle_worktrees.set_value(settings.worktree_idle_days as f64);
+
     let claude_usage = adw::SwitchRow::builder()
         .title("Claude usage status line")
         .subtitle("Replaces that launch's custom status line and takes effect on the next launch.")
@@ -243,6 +250,27 @@ pub fn settings(app: &Rc<App>) {
     let session = adw::PreferencesGroup::builder().title("Session").build();
     session.add(&notifications);
     session.add(&keep_awake);
+
+    let worktrees = adw::PreferencesGroup::builder()
+        .title("Worktrees")
+        .description(
+            "Finished work goes by itself three days after it was last used. Convoy removes only \
+             worktrees it created, and keeps any with uncommitted files.",
+        )
+        .build();
+    let clean_up = gtk::Button::with_label("Clean up…");
+    clean_up.set_valign(gtk::Align::Center);
+    clean_up.connect_clicked({
+        let app = app.clone();
+        move |_| crate::cleanup::dialog(&app)
+    });
+    let clean_row = adw::ActionRow::builder()
+        .title("Free the space now")
+        .subtitle("Lists every worktree with its size. You choose which ones go.")
+        .build();
+    clean_row.add_suffix(&clean_up);
+    worktrees.add(&idle_worktrees);
+    worktrees.add(&clean_row);
 
     let keys = adw::PreferencesGroup::builder()
         .title("Keyboard")
@@ -281,6 +309,7 @@ pub fn settings(app: &Rc<App>) {
     page.add(&appearance);
     page.add(&behaviour);
     page.add(&session);
+    page.add(&worktrees);
     page.add(&keys);
     page.add(&accounts);
 
@@ -299,6 +328,7 @@ pub fn settings(app: &Rc<App>) {
         let keep_awake = keep_awake.clone();
         let hibernate = hibernate.clone();
         let claude_usage = claude_usage.clone();
+        let idle_worktrees = idle_worktrees.clone();
         move || {
             let patch = convoy_core::workspace::SettingsPatch {
                 theme: Some(match theme.selected() {
@@ -322,6 +352,7 @@ pub fn settings(app: &Rc<App>) {
                 }),
                 hibernate_minutes: Some(hibernate.value() as i64),
                 claude_usage: Some(claude_usage.is_active()),
+                worktree_idle_days: Some(idle_worktrees.value() as i64),
                 ..Default::default()
             };
             let outcome = {
@@ -365,6 +396,10 @@ pub fn settings(app: &Rc<App>) {
         move |_| save()
     });
     hibernate.connect_value_notify({
+        let save = save.clone();
+        move |_| save()
+    });
+    idle_worktrees.connect_value_notify({
         let save = save.clone();
         move |_| save()
     });
@@ -1568,8 +1603,8 @@ pub fn project_settings(app: &Rc<App>, project_id: &str) {
     dialog.present(Some(&app.window));
 }
 
-/// Removing a project forgets its sessions. The folder, its worktrees and the
-/// provider's own conversations are all left alone.
+/// Removing a project forgets its sessions. The folder and the provider's own
+/// conversations are left alone; the worktrees Convoy made for it go later.
 pub fn remove_project(app: &Rc<App>, project_id: &str) {
     let running = app
         .workspace
@@ -1592,7 +1627,7 @@ pub fn remove_project(app: &Rc<App>, project_id: &str) {
 
     let dialog = adw::AlertDialog::builder()
         .heading("Remove project and its saved sessions?")
-        .body("Files, worktrees and provider conversations remain on disk.")
+        .body("Files and provider conversations remain on disk. Worktrees Convoy created for it are removed after three days; their unmerged branches stay.")
         .build();
     dialog.add_response("cancel", "Cancel");
     dialog.add_response("remove", "Remove");
@@ -1605,12 +1640,29 @@ pub fn remove_project(app: &Rc<App>, project_id: &str) {
             if response != "remove" {
                 return;
             }
-            let outcome = {
+            let (turns, outcome) = {
                 let mut workspace = app.workspace.borrow_mut();
-                workspace.remove_project(&project_id).map(|_| ())
+                let state = workspace.state();
+                let sessions: Vec<String> = state
+                    .sessions
+                    .iter()
+                    .filter(|session| session.project_id == project_id)
+                    .map(|session| session.id.clone())
+                    .collect();
+                let turns = convoy_core::cleanup::turns_of(state, &sessions);
+                (turns, workspace.remove_project(&project_id).map(|_| ()))
             };
             match outcome {
                 Ok(()) => {
+                    gtk::gio::spawn_blocking(move || {
+                        for (repository, sessions) in turns {
+                            convoy_core::cleanup::forget_turns(
+                                &convoy_core::Git::default(),
+                                &repository,
+                                &sessions,
+                            );
+                        }
+                    });
                     if app.selection.borrow().project.as_deref() == Some(project_id.as_str()) {
                         app.selection.borrow_mut().project = None;
                         app.selection.borrow_mut().session = None;

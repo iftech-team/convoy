@@ -1187,7 +1187,11 @@ pub async fn sessions_delete(
     .map_err(|error| error.to_string())?;
 
     if !removed.is_empty() {
-        workspace.act(|core| core.remove_sessions(&removed).map(|_| ()))?;
+        let turns = workspace.act(|core| {
+            let turns = convoy_core::cleanup::turns_of(core.state(), &removed);
+            core.remove_sessions(&removed).map(|_| turns)
+        })?;
+        crate::cleanup::forget_turns(turns);
         let history = convoy_core::history::History::new(storage.history());
         for id in &removed {
             history.remove(id);
@@ -1219,16 +1223,18 @@ pub fn sessions_remove(
     let (idle, running): (Vec<String>, Vec<String>) = ids
         .into_iter()
         .partition(|id| !is_running(&terminals, &chats, id));
-    let removed = workspace.act(|core| {
+    let (removed, turns) = workspace.act(|core| {
         let known: Vec<String> = idle
             .into_iter()
             .filter(|id| core.session(id).is_ok())
             .collect();
+        let turns = convoy_core::cleanup::turns_of(core.state(), &known);
         if !known.is_empty() {
             core.remove_sessions(&known)?;
         }
-        Ok(known)
+        Ok((known, turns))
     })?;
+    crate::cleanup::forget_turns(turns);
     let history = convoy_core::history::History::new(workspace.storage.history());
     for id in &removed {
         history.remove(id);

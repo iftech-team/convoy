@@ -197,6 +197,20 @@ pub struct RemovePlan {
     pub directory: PathBuf,
     /// Every session pointing at this worktree; all of them get archived.
     pub linked: Vec<String>,
+    /// Discard uncommitted files too. Only ever on the person's own word.
+    pub force: bool,
+}
+
+/// How to bring a removed worktree back where it was.
+#[derive(Debug, Clone)]
+pub struct RestorePlan {
+    pub project_path: PathBuf,
+    pub directory: PathBuf,
+    pub branch: String,
+    /// Where the branch starts again when it was merged and removed.
+    pub base_ref: Option<String>,
+    pub shared_paths: Vec<String>,
+    pub setup_command: Option<String>,
 }
 
 /// A worktree belongs to a fresh coding session. Reviews share the builder's
@@ -339,6 +353,7 @@ pub fn plan_remove(
         project_path: project.path,
         directory,
         linked,
+        force: false,
     })
 }
 
@@ -361,11 +376,14 @@ pub fn remove_checkout(git: &Git, plan: &RemovePlan) -> Result<()> {
             .timeout(Duration::from_secs(120));
         let _ = crate::process::StdRunner.run(&spec);
     }
-    git.run(
-        &plan.project_path,
-        &["worktree", "remove", &plan.directory.to_string_lossy()],
-    )
-    .map(|_| ())
+    let directory = plan.directory.to_string_lossy();
+    let mut arguments = vec!["worktree", "remove"];
+    if plan.force {
+        arguments.push("--force");
+    }
+    arguments.push(&directory);
+    git.run_within(&plan.project_path, &arguments, crate::cleanup::REMOVE_LIMIT)
+        .map(|_| ())
 }
 
 /// The bookkeeping half: every session that used the folder is archived,
@@ -381,6 +399,95 @@ pub fn record_remove(workspace: &mut Workspace, directory: &Path) -> Result<()> 
             {
                 session.archived = Some(true);
                 session.worktree_removed = Some(true);
+            }
+            Ok(())
+        })
+        .map(|_| ())
+}
+
+/// What it takes to bring back the worktree a session worked in. The folder
+/// must be one of Convoy's own, as for [`plan_remove`].
+pub fn plan_restore(workspace: &Workspace, id: &str, root: &Path) -> Result<RestorePlan> {
+    let session = workspace.session(id)?;
+    ensure!(
+        session.worktree_removed() && !session.is_archived(),
+        "This session's worktree does not need restoring."
+    );
+    let (Some(directory), Some(branch)) = (&session.working_directory, &session.branch) else {
+        bail!("This session's worktree cannot be restored.")
+    };
+    ensure!(
+        directory.parent() == Some(root),
+        "Only worktrees created by this app can be restored."
+    );
+    let project = crate::project_file::effective(workspace.project(&session.project_id)?);
+    let (shared_paths, setup_command) = setup_parts(workspace, &project);
+    Ok(RestorePlan {
+        project_path: project.path,
+        directory: directory.clone(),
+        branch: branch.clone(),
+        base_ref: project.base_ref,
+        shared_paths,
+        setup_command,
+    })
+}
+
+/// The blocking half: the checkout again, at the same path, because the
+/// agent's conversation is filed under it. A branch that was merged and
+/// removed starts again from the base that holds its work.
+pub fn restore_checkout(git: &Git, plan: &RestorePlan) -> Result<()> {
+    let directory = plan.directory.to_string_lossy();
+    if !plan.directory.exists() {
+        // A folder that went without Git is still on its list, and refused.
+        let _ = git.run(&plan.project_path, &["worktree", "remove", &directory]);
+    }
+    if git.succeeds(
+        &plan.project_path,
+        &[
+            "show-ref",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{}", plan.branch),
+        ],
+    ) {
+        git.run(
+            &plan.project_path,
+            &["worktree", "add", &directory, &plan.branch],
+        )?;
+    } else {
+        let base = plan
+            .base_ref
+            .as_deref()
+            .map(str::trim)
+            .filter(|base| !base.is_empty() && !base.starts_with('-'))
+            .unwrap_or("HEAD");
+        git.run(
+            &plan.project_path,
+            &[
+                "worktree",
+                "add",
+                "--no-track",
+                "-b",
+                &plan.branch,
+                &directory,
+                base,
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+/// The bookkeeping half: every session that used the folder has it again.
+pub fn record_restore(workspace: &mut Workspace, directory: &Path) -> Result<()> {
+    let directory = directory.to_path_buf();
+    workspace
+        .update(move |state| {
+            for session in state
+                .sessions
+                .iter_mut()
+                .filter(|session| session.working_directory.as_deref() == Some(directory.as_path()))
+            {
+                session.worktree_removed = None;
             }
             Ok(())
         })
