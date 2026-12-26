@@ -10,6 +10,7 @@ pub mod docs;
 pub mod files;
 pub mod handoff;
 pub mod icons;
+pub mod images;
 pub mod integrations;
 pub mod limits;
 pub mod macos;

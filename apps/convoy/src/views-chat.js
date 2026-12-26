@@ -9,7 +9,7 @@
 // redrawn. The conversation itself is state (`state.chats`), fed by the
 // backend's `chat:event`s.
 
-import { call, changed, chatOffered, done, ensureModels, ensureWorktree, isRunning, loadWorkspace, anySession, rememberChoice, state, toast } from "./state.js";
+import { attempt, call, changed, chatOffered, done, ensureModels, ensureWorktree, isRunning, loadWorkspace, anySession, rememberChoice, state, toast } from "./state.js";
 import { EFFORT_NAMES } from "./dialogs.js";
 import { escape } from "./ui.js";
 import { t } from "./i18n.js";
@@ -748,15 +748,6 @@ function wireHost(host) {
     if (!event.clipboardData.getData("text/plain")) event.preventDefault();
     attach(id, files);
   });
-  root.addEventListener("dragover", (event) => {
-    if ([...(event.dataTransfer?.types ?? [])].includes("Files")) event.preventDefault();
-  });
-  root.addEventListener("drop", (event) => {
-    const files = [...(event.dataTransfer?.files ?? [])].filter((file) => file.type.startsWith("image/"));
-    if (!files.length) return;
-    event.preventDefault();
-    attach(id, files);
-  });
   host.file.addEventListener("change", () => {
     attach(id, [...host.file.files]);
     host.file.value = "";
@@ -804,6 +795,21 @@ function attach(id, files) {
     };
     reader.readAsDataURL(file);
   }
+}
+
+/// Files dropped onto the chat, as paths: the webview takes the drop before the
+/// page sees it. Images are attached; `typed` puts the rest in the message for
+/// the agent to read, with images it cannot take as one.
+export async function dropFiles(id, paths, typed) {
+  if (anySession(id)?.archived) return;
+  const read = await Promise.all(paths.map((path) => attempt("image_read", { path })));
+  const images = read.map(({ value }, at) => value && { ...value, name: paths[at].split(/[\\/]/).pop() });
+  chatOf(id).images.push(...images.filter(Boolean));
+  const rest = paths.filter((_, at) => !images[at]);
+  if (rest.length) insertDraft(id, typed(rest));
+  refresh(id);
+  const { root, input } = hostFor(id);
+  if (root.isConnected) input.focus();
 }
 
 async function send(id) {

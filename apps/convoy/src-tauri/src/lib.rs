@@ -263,6 +263,7 @@ pub fn run() {
             commands::session::session_snapshot,
             commands::session::terminal_write,
             commands::clipboard::clipboard_write,
+            commands::images::image_read,
             commands::session::terminal_resize,
             commands::session::terminal_paste,
             commands::session::attachment_save,
