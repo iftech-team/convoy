@@ -7,6 +7,7 @@ import { invoke, isRemote } from "./transport.js";
 import { applyThemeColors } from "./themes.js";
 import { sessionStateOf, sleptBy } from "./session-state.js";
 import { taskPhase, taskSteps } from "./phase.js";
+import { t } from "./i18n.js";
 
 const COLLAPSED = "convoy.collapsedProjects";
 const COLLAPSED_TABS = "convoy.collapsedTabGroups";
@@ -113,6 +114,7 @@ export const state = {
     notifications: false,
     keep_awake: "off",
     hibernate_minutes: 0,
+    worktree_idle_days: 14,
     shortcuts: {},
   },
   projects: [],
@@ -399,6 +401,23 @@ export const PINNED = "\u0000pinned";
 export const anySession = (id) =>
   state.sessions.find((item) => item.id === id) ??
   state.allSessions.find((item) => item.id === id);
+
+/// A session set aside for long lost its worktree to free the space: it is
+/// brought back before its agent starts. False when that failed.
+export async function ensureWorktree(id) {
+  const item = anySession(id);
+  if (!item?.worktree_removed || item.archived) return true;
+  toast(t("Bringing back the worktree of “{title}”…", { title: item.title }));
+  const result = await attempt("worktree_restore", { id });
+  if (!result.ok) {
+    toast(result.error, "error");
+    return false;
+  }
+  // The checkout is there; only its setup failed, which the agent can finish.
+  if (result.value) toast(result.value, "error");
+  await loadWorkspace();
+  return true;
+}
 
 /// Sessions of the selected project, filtered the way the list shows them.
 export function visibleSessions() {

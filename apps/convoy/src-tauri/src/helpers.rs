@@ -356,6 +356,7 @@ pub fn handle<R: Runtime>(app: &AppHandle<R>, request: &Request) -> Response {
                     .unwrap_or_else(|| session.agent.as_str().to_string()))
             })
             .and_then(|agent| {
+                crate::cleanup::restore(app, id)?;
                 crate::commands::handoff::hand_over(
                     app,
                     &workspace,
@@ -676,6 +677,8 @@ fn reopen<R: Runtime>(
     if is_running(terminals, chats, id) {
         return Err("This session is already running.".into());
     }
+    // Its worktree may have gone while it was idle.
+    crate::cleanup::restore(app, id)?;
     if chat {
         crate::chat::start_chat(app, id, workspace, terminals, chats)?;
     } else {

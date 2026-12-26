@@ -5,6 +5,7 @@
 
 pub mod actions;
 pub mod app;
+pub mod cleanup;
 pub mod dialogs;
 pub mod files_ui;
 pub mod monitor;

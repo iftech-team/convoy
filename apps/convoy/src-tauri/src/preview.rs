@@ -86,6 +86,11 @@ impl Previews {
         }
     }
 
+    /// Whether an app runs from this folder.
+    pub fn serves(&self, folder: &Path) -> bool {
+        self.view(folder, None).running
+    }
+
     fn stop(&self, folder: &Path) {
         let entry = self
             .running

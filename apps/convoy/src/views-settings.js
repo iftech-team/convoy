@@ -27,7 +27,7 @@ export const SECTIONS = [
   ["Appearance", "paint", ["theme", "dark", "light", "system", "language", "russian", "english", "язык", "русский", "terminal", "font", "size", "scrollback", "lines"]],
   ["Agents", "sparkles", ["claude", "codex", "default agent", "chat", "terminal", "view", "yolo", "permissions", "skip", "review", "template", "brief", "hibernate", "idle", "sleep", "role", "roles", "planner", "builder", "qa", "documentation", "роль", "helpers", "messages", "sessions together", "помощники"]],
   ["Accounts", "person", ["account", "profile", "login", "sign in", "claude", "codex"]],
-  ["Worktrees", "git", ["git", "branch", "worktree", "worktree default", "branch prefix", "new sessions", "setup", "shared", "location", "status", "changes"]],
+  ["Worktrees", "git", ["git", "branch", "worktree", "worktree default", "branch prefix", "new sessions", "setup", "shared", "location", "status", "changes", "clean", "space", "disk", "idle", "очистить", "место"]],
   ["Integrations", "link", ["linear", "jira", "atlassian", "peshbar", "notion", "issues", "import", "api key", "token", "mcp", "integrations"]],
   ["Remote access", "server", ["remote", "server", "phone", "mobile", "relay", "host", "pair", "pairing", "qr", "code", "device", "devices", "headless", "android", "сервер", "телефон", "удалённый", "удаленный", "доступ"]],
   ["Skills", "book", ["skill", "skills", "instructions", "system prompt", "template", "markdown", "навык"]],
@@ -619,6 +619,14 @@ function agents(settings) {
     )}`;
 }
 
+/// A number of days set elsewhere is offered too, so it is not lost.
+const idleChoices = (chosen) =>
+  [...new Set([7, 14, 30, chosen])]
+    .filter((days) => days > 0)
+    .sort((a, b) => a - b)
+    .map((days) => [String(days), plural(days, "day")])
+    .concat([["0", t("Never")]]);
+
 function git(settings) {
   return `
     ${groupBox(
@@ -657,8 +665,18 @@ function git(settings) {
         t("Location"),
         state.worktrees ?? "",
         button({ label: t("Show"), icon: "folder", action: "reveal-worktrees" }),
-      ),
-      t("Convoy only removes worktrees it created itself, and only when they are clean."),
+      ) +
+        row(
+          t("Remove unused worktrees after"),
+          t("The branch is kept, and resuming the session brings the worktree back."),
+          select("worktree_idle_days", idleChoices(settings.worktree_idle_days ?? 14), String(settings.worktree_idle_days ?? 14)),
+        ) +
+        row(
+          t("Free the space now"),
+          t("Lists every worktree with its size. You choose which ones go."),
+          button({ label: t("Clean up…"), icon: "trash", action: "cleanup-open" }),
+        ),
+      t("Finished work goes by itself three days after it was last used. Convoy removes only worktrees it created, never your project's folder, and keeps any with uncommitted files."),
     )}`;
 }
 

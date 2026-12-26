@@ -639,7 +639,7 @@ export function projectSettingsPage() {
             "",
             button({ label: t("Remove…"), kind: "danger", action: "remove-project", disabled: project.running > 0 }),
           ),
-          t("Stop this project's running sessions first. Files, worktrees and the agents' own history stay on disk."),
+          t("Stop this project's running sessions first. Files and the agents' own history stay on disk."),
         )}`
             : ""
         }

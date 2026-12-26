@@ -124,6 +124,14 @@ pub fn start(app: &Rc<App>, id: &str) {
     if view.running() {
         return;
     }
+    if app.busy.borrow().contains(id) {
+        app.error("This session's worktree is busy. Try again in a moment.");
+        return;
+    }
+    if session.worktree_removed() && !session.is_archived() {
+        crate::cleanup::restore_and_start(app, id);
+        return;
+    }
 
     let plan = match plan_launch(&app.workspace.borrow(), &app.storage, id, &app.executable) {
         Ok(plan) => plan,
