@@ -984,6 +984,7 @@ impl Workspace {
                         origin: Some(origin),
                         url: issue.url.clone(),
                         via_mcp: (connection.auth == TrackerAuth::Mcp).then_some(true),
+                        priority: issue.priority.clone(),
                     }),
                     pr_url: None,
                     depends_on: Vec::new(),

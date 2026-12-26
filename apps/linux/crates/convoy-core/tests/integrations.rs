@@ -294,6 +294,7 @@ fn import_creates_tasks_with_per_issue_models_and_skips_duplicates() {
     let issues = vec![
         Issue {
             key: "ENG-1".into(),
+            priority: Some("High".into()),
             title: "Fix login".into(),
             details: "Steps".into(),
             url: Some("https://linear.app/x".into()),
@@ -334,6 +335,10 @@ fn import_creates_tasks_with_per_issue_models_and_skips_duplicates() {
         .iter()
         .find(|task| task.source.as_ref().unwrap().key == "ENG-1")
         .unwrap();
+    assert_eq!(
+        one.source.as_ref().unwrap().priority.as_deref(),
+        Some("High")
+    );
     assert_eq!(one.title, "ENG-1: Fix login");
     assert_eq!(
         (one.agent, one.model.as_deref(), one.mode, one.status),

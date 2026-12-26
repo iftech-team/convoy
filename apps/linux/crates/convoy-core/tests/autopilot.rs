@@ -153,6 +153,7 @@ fn a_task_branch_is_named_after_its_issue() {
                 origin: None,
                 url: None,
                 via_mcp: None,
+                priority: None,
             });
             Ok(())
         })

@@ -1960,6 +1960,9 @@ export default {
     "Recent sessions": "Недавние сессии",
     "No sessions yet. Tasks start them, or start one with New session.": "Сессий пока нет. Их запускают задачи, или начните сессию через «Новая сессия».",
     "Show tasks from": "Показывать задачи из",
+    "Sort by": "Сортировать",
+    "Queue order": "По очереди",
+    "Priority": "По приоритету",
     "Go to Automations": "Перейти к автоматизациям",
     "Open in Docs": "Открыть в документах",
     // Glossary

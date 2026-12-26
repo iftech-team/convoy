@@ -944,6 +944,21 @@ try {
   await page.locator('[data-task-card="task"] .card__project', { hasText: "Example" }).waitFor();
   await page.locator('[data-action="task-filters"]', { hasText: "All projects" }).waitFor();
   await page.locator('[data-task-scope="project"]').click();
+  // Their order within a phase, kept on this machine.
+  await page.evaluate(() => window.mockTasks.push({ ...window.mockTasks[0], id: "urgent", title: "Urgent one", source: { tracker: "linear", key: "ENG-8", priority: "Urgent" } }));
+  await page.locator('[data-task-scope="all"]').click();
+  await page.locator('[data-task-card="urgent"]').waitFor();
+  const cardOrder = () => page.locator("[data-task-card]").evaluateAll((cards) => cards.map((card) => card.dataset.taskCard));
+  assert.deepEqual(await cardOrder(), ["task", "urgent"]);
+  await page.locator('[data-task-sort="priority"]').click();
+  await page.locator('[data-action="task-filters"]', { hasText: "Priority" }).waitFor();
+  assert.deepEqual(await cardOrder(), ["urgent", "task"]);
+  assert.equal(await page.evaluate(() => localStorage.getItem("convoy.taskSort")), "priority");
+  if (process.env.CONVOY_TEST_SHOTS) await page.screenshot({ path: `${process.env.CONVOY_TEST_SHOTS}/tasks-sort.png` });
+  await page.locator('[data-task-sort="queue"]').click();
+  await page.evaluate(() => window.mockTasks.pop());
+  await page.locator('[data-task-scope="all"]').click();
+  await page.locator('[data-task-scope="project"]').click();
   await page.keyboard.press("Escape");
   // The list groups by status under a bar per group, one line per task with
   // its issue key; it is remembered, and rows drag onto another group.
