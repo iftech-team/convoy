@@ -8,6 +8,7 @@ pub mod agents;
 pub mod clipboard;
 pub mod docs;
 pub mod files;
+pub mod handoff;
 pub mod icons;
 pub mod integrations;
 pub mod limits;
@@ -16,7 +17,6 @@ pub mod planning;
 pub mod project;
 pub mod session;
 pub mod sweep;
-pub mod handoff;
 pub mod turns;
 pub mod usage;
 

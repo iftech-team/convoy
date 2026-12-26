@@ -13,7 +13,7 @@
 //! agent uses its own tools; requests for them are refused.
 
 use super::event::{
-    clip_head, clip_tail, one_line, replacement_diff, added_diff, short_path, ApprovalKind,
+    added_diff, clip_head, clip_tail, one_line, replacement_diff, short_path, ApprovalKind,
     ChatEvent, ChatModel, Decision, Image, ToolKind, Usage, DETAIL_LIMIT, OUTPUT_LIMIT,
 };
 use crate::{bail, Result};
@@ -206,7 +206,11 @@ impl AcpClient {
         let mut events = Vec::new();
         if !self.instructions_sent {
             self.instructions_sent = true;
-            if let Some(instructions) = self.options.instructions.as_deref().filter(|t| !t.is_empty())
+            if let Some(instructions) = self
+                .options
+                .instructions
+                .as_deref()
+                .filter(|t| !t.is_empty())
             {
                 blocks.push(json!({ "type": "text", "text": instructions }));
             }
@@ -230,7 +234,10 @@ impl AcpClient {
 
     fn prompt_request(&mut self, blocks: Value) -> String {
         let session = self.session.clone().unwrap_or_default();
-        let (id, line) = self.request("session/prompt", json!({ "sessionId": session, "prompt": blocks }));
+        let (id, line) = self.request(
+            "session/prompt",
+            json!({ "sessionId": session, "prompt": blocks }),
+        );
         self.prompt = Some(id);
         self.run = Run::None;
         line
@@ -307,7 +314,8 @@ impl AcpClient {
             None => json!({ "outcome": "cancelled" }),
         };
         Ok((
-            json!({ "jsonrpc": "2.0", "id": pending.id, "result": { "outcome": outcome } }).to_string(),
+            json!({ "jsonrpc": "2.0", "id": pending.id, "result": { "outcome": outcome } })
+                .to_string(),
             ChatEvent::ApprovalResolved {
                 request: request.to_string(),
             },
@@ -332,8 +340,11 @@ impl AcpClient {
         match self.switch.clone() {
             ModelSwitch::None => None,
             ModelSwitch::SetModel => Some(
-                self.request("session/set_model", json!({ "sessionId": session, "modelId": model }))
-                    .1,
+                self.request(
+                    "session/set_model",
+                    json!({ "sessionId": session, "modelId": model }),
+                )
+                .1,
             ),
             ModelSwitch::ConfigOption(config) => Some(
                 self.request(
@@ -401,7 +412,10 @@ impl AcpClient {
             } else if id == Some(SESSION) && self.in_turn {
                 self.queued.clear();
                 self.in_turn = false;
-                events.push(ChatEvent::TurnEnded { usage: Usage::default(), error: None });
+                events.push(ChatEvent::TurnEnded {
+                    usage: Usage::default(),
+                    error: None,
+                });
             }
             return;
         }
@@ -409,7 +423,8 @@ impl AcpClient {
         match id {
             Some(INITIALIZE) => {
                 let capabilities = result.get("agentCapabilities").unwrap_or(&Value::Null);
-                self.can_load = capabilities.get("loadSession").and_then(Value::as_bool) == Some(true);
+                self.can_load =
+                    capabilities.get("loadSession").and_then(Value::as_bool) == Some(true);
                 self.takes_images = capabilities
                     .pointer("/promptCapabilities/image")
                     .and_then(Value::as_bool)
@@ -443,7 +458,9 @@ impl AcpClient {
                 };
                 self.session = Some(session.clone());
                 self.ready = true;
-                events.push(ChatEvent::Session { provider_id: session });
+                events.push(ChatEvent::Session {
+                    provider_id: session,
+                });
                 self.read_models(result, events);
                 if let Some(model) = self.options.model.clone() {
                     let current = self.models.iter().any(|m| m.is_default && m.id == model);
@@ -457,7 +474,10 @@ impl AcpClient {
             }
             Some(_) if id == self.prompt => {
                 self.prompt = None;
-                let reason = result.get("stopReason").and_then(Value::as_str).unwrap_or("end_turn");
+                let reason = result
+                    .get("stopReason")
+                    .and_then(Value::as_str)
+                    .unwrap_or("end_turn");
                 let error = match reason {
                     "end_turn" | "cancelled" => None,
                     "refusal" => Some(format!("{} refused to continue.", self.name())),
@@ -503,7 +523,10 @@ impl AcpClient {
     fn read_models(&mut self, result: &Value, events: &mut Vec<ChatEvent>) {
         let mut current = None;
         if let Some(models) = result.get("models") {
-            current = models.get("currentModelId").and_then(Value::as_str).map(str::to_string);
+            current = models
+                .get("currentModelId")
+                .and_then(Value::as_str)
+                .map(str::to_string);
             self.models = models
                 .get("availableModels")
                 .and_then(Value::as_array)
@@ -527,7 +550,10 @@ impl AcpClient {
                 .flatten()
                 .find(|option| option.get("category").and_then(Value::as_str) == Some("model"));
             if let Some(option) = option {
-                current = option.get("currentValue").and_then(Value::as_str).map(str::to_string);
+                current = option
+                    .get("currentValue")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
                 self.models = option
                     .get("options")
                     .and_then(Value::as_array)
@@ -539,9 +565,10 @@ impl AcpClient {
                         Some(chat_model(id, name, current.as_deref() == Some(id)))
                     })
                     .collect();
-                if let (false, Some(config)) =
-                    (self.models.is_empty(), option.get("id").and_then(Value::as_str))
-                {
+                if let (false, Some(config)) = (
+                    self.models.is_empty(),
+                    option.get("id").and_then(Value::as_str),
+                ) {
                     self.switch = ModelSwitch::ConfigOption(config.to_string());
                 }
             }
@@ -559,14 +586,20 @@ impl AcpClient {
         if self.loading {
             return;
         }
-        let kind = update.get("sessionUpdate").and_then(Value::as_str).unwrap_or("");
+        let kind = update
+            .get("sessionUpdate")
+            .and_then(Value::as_str)
+            .unwrap_or("");
         match kind {
             "agent_message_chunk" | "agent_thought_chunk" => {
                 let Some(text) = content_text(update.get("content")) else {
                     return;
                 };
                 let thinking = kind == "agent_thought_chunk";
-                let given = update.get("messageId").and_then(Value::as_str).map(str::to_string);
+                let given = update
+                    .get("messageId")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
                 let id = match (&self.run, thinking, given) {
                     (_, _, Some(id)) => id,
                     (Run::Text(id), false, None) | (Run::Thinking(id), true, None) => id.clone(),
@@ -644,12 +677,20 @@ impl AcpClient {
                 id: id.to_string(),
                 kind: tool_kind(kind),
                 name: kind.to_string(),
-                title: if known.title.is_empty() { kind.to_string() } else { known.title.clone() },
+                title: if known.title.is_empty() {
+                    kind.to_string()
+                } else {
+                    known.title.clone()
+                },
                 detail: known.detail.clone(),
             });
         }
         for (path, diff) in diffs(update, cwd) {
-            events.push(ChatEvent::FileChange { id: id.to_string(), path, diff });
+            events.push(ChatEvent::FileChange {
+                id: id.to_string(),
+                path,
+                diff,
+            });
         }
         let status = update.get("status").and_then(Value::as_str);
         if matches!(status, Some("completed") | Some("failed")) {
@@ -661,7 +702,13 @@ impl AcpClient {
         }
     }
 
-    fn agent_request(&mut self, id: &Value, method: &str, message: &Value, events: &mut Vec<ChatEvent>) {
+    fn agent_request(
+        &mut self,
+        id: &Value,
+        method: &str,
+        message: &Value,
+        events: &mut Vec<ChatEvent>,
+    ) {
         let params = message.get("params").unwrap_or(&Value::Null);
         if method != "session/request_permission" {
             // The file system and terminal Convoy did not offer, and
@@ -706,11 +753,25 @@ impl AcpClient {
             .and_then(Value::as_str)
             .map(|title| one_line(title, 120))
             .filter(|title| !title.is_empty())
-            .unwrap_or(if known.title.is_empty() { "Use a tool".to_string() } else { known.title });
+            .unwrap_or(if known.title.is_empty() {
+                "Use a tool".to_string()
+            } else {
+                known.title
+            });
         let detail = tool_detail(call, Some(self.options.cwd.as_str()));
-        let detail = if detail.is_empty() { known.detail } else { detail };
+        let detail = if detail.is_empty() {
+            known.detail
+        } else {
+            detail
+        };
         let always = options.iter().any(|(_, kind)| kind == "allow_always");
-        self.pending.insert(request.clone(), Pending { id: id.clone(), options });
+        self.pending.insert(
+            request.clone(),
+            Pending {
+                id: id.clone(),
+                options,
+            },
+        );
         events.push(ChatEvent::Approval {
             request,
             kind: match kind_name.as_str() {
@@ -751,8 +812,14 @@ fn tool_kind(kind: &str) -> ToolKind {
 fn content_text(content: Option<&Value>) -> Option<String> {
     let content = content?;
     match content.get("type").and_then(Value::as_str) {
-        Some("text") => content.get("text").and_then(Value::as_str).map(str::to_string),
-        Some("resource_link") => content.get("uri").and_then(Value::as_str).map(str::to_string),
+        Some("text") => content
+            .get("text")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        Some("resource_link") => content
+            .get("uri")
+            .and_then(Value::as_str)
+            .map(str::to_string),
         _ => None,
     }
 }
@@ -901,7 +968,12 @@ mod tests {
                 ]
             }}),
         );
-        assert_eq!(events[0], ChatEvent::Session { provider_id: "s1".into() });
+        assert_eq!(
+            events[0],
+            ChatEvent::Session {
+                provider_id: "s1".into()
+            }
+        );
         let ChatEvent::Models { models, model, .. } = &events[1] else {
             panic!("{events:?}")
         };
@@ -933,7 +1005,9 @@ mod tests {
         };
         let a = acp.feed(&update(json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "Hel" } })));
         let b = acp.feed(&update(json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "lo" } })));
-        let (ChatEvent::Text { id: first, .. }, ChatEvent::Text { id: second, delta }) = (&a[0], &b[0]) else {
+        let (ChatEvent::Text { id: first, .. }, ChatEvent::Text { id: second, delta }) =
+            (&a[0], &b[0])
+        else {
             panic!()
         };
         assert_eq!(first, second, "chunks join one message");
@@ -945,22 +1019,39 @@ mod tests {
         })));
         assert_eq!(
             tool[0],
-            ChatEvent::Tool { id: "t1".into(), kind: ToolKind::Command, name: "execute".into(), title: "Run tests".into(), detail: "cargo test".into() }
+            ChatEvent::Tool {
+                id: "t1".into(),
+                kind: ToolKind::Command,
+                name: "execute".into(),
+                title: "Run tests".into(),
+                detail: "cargo test".into()
+            }
         );
         let done = acp.feed(&update(json!({
             "sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed",
             "content": [{ "type": "content", "content": { "type": "text", "text": "ok" } }]
         })));
-        assert_eq!(done, vec![ChatEvent::ToolResult { id: "t1".into(), ok: true, output: "ok".into() }]);
+        assert_eq!(
+            done,
+            vec![ChatEvent::ToolResult {
+                id: "t1".into(),
+                ok: true,
+                output: "ok".into()
+            }]
+        );
 
         let edit = acp.feed(&update(json!({
             "sessionUpdate": "tool_call", "toolCallId": "t2", "title": "Edit", "kind": "edit", "status": "completed",
             "content": [{ "type": "diff", "path": "/work/a.txt", "oldText": "a\n", "newText": "b\n" }]
         })));
-        assert!(edit.iter().any(|e| matches!(e, ChatEvent::FileChange { path, .. } if path == "a.txt")));
+        assert!(edit
+            .iter()
+            .any(|e| matches!(e, ChatEvent::FileChange { path, .. } if path == "a.txt")));
 
         let after = acp.feed(&update(json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "Done" } })));
-        let ChatEvent::Text { id: third, .. } = &after[0] else { panic!() };
+        let ChatEvent::Text { id: third, .. } = &after[0] else {
+            panic!()
+        };
         assert_ne!(third, first, "a tool in between starts a new message");
 
         let end = acp.feed(
@@ -970,7 +1061,15 @@ mod tests {
         );
         assert_eq!(
             end,
-            vec![ChatEvent::TurnEnded { usage: Usage { input: 40, output: 20, cache_read: 60, cache_write: 0 }, error: None }]
+            vec![ChatEvent::TurnEnded {
+                usage: Usage {
+                    input: 40,
+                    output: 20,
+                    cache_read: 60,
+                    cache_write: 0
+                },
+                error: None
+            }]
         );
         assert!(!acp.in_turn());
     }
@@ -992,7 +1091,15 @@ mod tests {
             }})
             .to_string(),
         );
-        let ChatEvent::Approval { request, kind, always, .. } = &events[0] else { panic!() };
+        let ChatEvent::Approval {
+            request,
+            kind,
+            always,
+            ..
+        } = &events[0]
+        else {
+            panic!()
+        };
         assert_eq!(*kind, ApprovalKind::Command);
         assert!(*always);
         let (line, resolved) = acp.answer(request, Decision::Always).unwrap();
@@ -1019,8 +1126,14 @@ mod tests {
         );
         let lines = acp.interrupt();
         assert_eq!(parse(&lines[0])["method"], "session/cancel");
-        assert_eq!(parse(&lines[1])["result"]["outcome"]["outcome"], "cancelled");
-        let end = acp.feed(&json!({ "jsonrpc": "2.0", "id": prompt_id, "result": { "stopReason": "cancelled" } }).to_string());
+        assert_eq!(
+            parse(&lines[1])["result"]["outcome"]["outcome"],
+            "cancelled"
+        );
+        let end = acp.feed(
+            &json!({ "jsonrpc": "2.0", "id": prompt_id, "result": { "stopReason": "cancelled" } })
+                .to_string(),
+        );
         assert!(matches!(end[0], ChatEvent::TurnEnded { error: None, .. }));
     }
 
@@ -1031,9 +1144,14 @@ mod tests {
         let (lines, events) = acp.send("early", &[]);
         assert!(lines.is_empty());
         assert_eq!(events, vec![ChatEvent::TurnStarted]);
-        acp.feed(&json!({ "jsonrpc": "2.0", "id": 1, "result": { "agentCapabilities": {} } }).to_string());
+        acp.feed(
+            &json!({ "jsonrpc": "2.0", "id": 1, "result": { "agentCapabilities": {} } })
+                .to_string(),
+        );
         acp.take_outgoing();
-        acp.feed(&json!({ "jsonrpc": "2.0", "id": 2, "result": { "sessionId": "s1" } }).to_string());
+        acp.feed(
+            &json!({ "jsonrpc": "2.0", "id": 2, "result": { "sessionId": "s1" } }).to_string(),
+        );
         let out = acp.take_outgoing();
         let first = parse(&out[0]);
         assert_eq!(first["params"]["prompt"][0]["text"], "early");
@@ -1041,7 +1159,10 @@ mod tests {
         let (lines, events) = acp.send("second", &[]);
         assert!(lines.is_empty(), "one prompt at a time");
         assert!(events.is_empty(), "the turn already shows as running");
-        let end = acp.feed(&json!({ "jsonrpc": "2.0", "id": first["id"], "result": { "stopReason": "end_turn" } }).to_string());
+        let end = acp.feed(
+            &json!({ "jsonrpc": "2.0", "id": first["id"], "result": { "stopReason": "end_turn" } })
+                .to_string(),
+        );
         assert!(end.is_empty(), "the next turn follows at once");
         let out = acp.take_outgoing();
         assert_eq!(parse(&out[0])["params"]["prompt"][0]["text"], "second");
@@ -1049,7 +1170,11 @@ mod tests {
 
     #[test]
     fn resume_loads_the_session_without_showing_the_replay_again() {
-        let mut acp = AcpClient::new(Options { cwd: "/work".into(), resume: Some("old".into()), ..Options::default() });
+        let mut acp = AcpClient::new(Options {
+            cwd: "/work".into(),
+            resume: Some("old".into()),
+            ..Options::default()
+        });
         acp.start();
         acp.feed(&json!({ "jsonrpc": "2.0", "id": 1, "result": { "agentCapabilities": { "loadSession": true } } }).to_string());
         let load = parse(&acp.take_outgoing()[0]);
@@ -1061,16 +1186,28 @@ mod tests {
         assert!(acp.feed(&update(json!({ "sessionUpdate": "user_message_chunk", "content": { "type": "text", "text": "hi" } }))).is_empty());
         assert!(acp.feed(&update(json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "hello" } }))).is_empty());
         let events = acp.feed(&json!({ "jsonrpc": "2.0", "id": 2, "result": null }).to_string());
-        assert_eq!(events[0], ChatEvent::Session { provider_id: "old".into() });
+        assert_eq!(
+            events[0],
+            ChatEvent::Session {
+                provider_id: "old".into()
+            }
+        );
         let live = acp.feed(&update(json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "new" } })));
         assert!(matches!(&live[0], ChatEvent::Text { delta, .. } if delta == "new"));
     }
 
     #[test]
     fn resume_without_load_support_starts_fresh_and_says_so() {
-        let mut acp = AcpClient::new(Options { name: "Agy".into(), resume: Some("old".into()), ..Options::default() });
+        let mut acp = AcpClient::new(Options {
+            name: "Agy".into(),
+            resume: Some("old".into()),
+            ..Options::default()
+        });
         acp.start();
-        let events = acp.feed(&json!({ "jsonrpc": "2.0", "id": 1, "result": { "agentCapabilities": {} } }).to_string());
+        let events = acp.feed(
+            &json!({ "jsonrpc": "2.0", "id": 1, "result": { "agentCapabilities": {} } })
+                .to_string(),
+        );
         assert!(matches!(&events[0], ChatEvent::Error { message } if message.contains("new one")));
         assert_eq!(parse(&acp.take_outgoing()[0])["method"], "session/new");
     }
@@ -1079,12 +1216,20 @@ mod tests {
     fn sign_in_errors_name_the_login_command_and_unknown_requests_are_refused() {
         let mut acp = client();
         acp.start();
-        acp.feed(&json!({ "jsonrpc": "2.0", "id": 1, "result": { "agentCapabilities": {} } }).to_string());
+        acp.feed(
+            &json!({ "jsonrpc": "2.0", "id": 1, "result": { "agentCapabilities": {} } })
+                .to_string(),
+        );
         acp.take_outgoing();
         let events = acp.feed(&json!({ "jsonrpc": "2.0", "id": 2, "error": { "code": -32000, "message": "Authentication required" } }).to_string());
-        assert!(matches!(&events[0], ChatEvent::Error { message } if message.contains("opencode auth login")));
+        assert!(
+            matches!(&events[0], ChatEvent::Error { message } if message.contains("opencode auth login"))
+        );
 
-        let events = acp.feed(&json!({ "jsonrpc": "2.0", "id": 9, "method": "fs/read_text_file", "params": {} }).to_string());
+        let events = acp.feed(
+            &json!({ "jsonrpc": "2.0", "id": 9, "method": "fs/read_text_file", "params": {} })
+                .to_string(),
+        );
         assert!(events.is_empty());
         assert_eq!(parse(&acp.take_outgoing()[0])["error"]["code"], -32601);
     }
@@ -1108,7 +1253,10 @@ mod tests {
 
     #[test]
     fn instructions_lead_the_first_turn_only() {
-        let mut acp = AcpClient::new(Options { instructions: Some("be brief".into()), ..Options::default() });
+        let mut acp = AcpClient::new(Options {
+            instructions: Some("be brief".into()),
+            ..Options::default()
+        });
         opened_plain(&mut acp);
         let (lines, _) = acp.send("one", &[]);
         let prompt = parse(&lines[0]);
@@ -1116,12 +1264,21 @@ mod tests {
         assert_eq!(prompt["params"]["prompt"][1]["text"], "one");
         acp.feed(&json!({ "jsonrpc": "2.0", "id": prompt["id"], "result": { "stopReason": "end_turn" } }).to_string());
         let (lines, _) = acp.send("two", &[]);
-        assert_eq!(parse(&lines[0])["params"]["prompt"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            parse(&lines[0])["params"]["prompt"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     fn opened_plain(acp: &mut AcpClient) {
         acp.start();
-        acp.feed(&json!({ "jsonrpc": "2.0", "id": 1, "result": { "agentCapabilities": {} } }).to_string());
+        acp.feed(
+            &json!({ "jsonrpc": "2.0", "id": 1, "result": { "agentCapabilities": {} } })
+                .to_string(),
+        );
         acp.take_outgoing();
         acp.feed(&json!({ "jsonrpc": "2.0", "id": 2, "result": { "sessionId": "s" } }).to_string());
     }

@@ -525,9 +525,7 @@ fn the_command_line_talks_to_whoever_answers() {
                         | Command::Queue { .. }
                         | Command::Done { .. }
                         | Command::Notify { .. }
-                        | Command::Handoff { .. } => {
-                            Response::error("Refused.")
-                        }
+                        | Command::Handoff { .. } => Response::error("Refused."),
                     };
                     write_result(&requests, &request.id, &response).unwrap();
                 }
@@ -574,7 +572,10 @@ fn the_command_line_talks_to_whoever_answers() {
     assert_eq!(code, 0);
     let value: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(value["project"], "p");
-    assert_eq!(run("send s2 --text go"), (0, "sent\n".into(), String::new()));
+    assert_eq!(
+        run("send s2 --text go"),
+        (0, "sent\n".into(), String::new())
+    );
     assert_eq!(
         run("queue start p"),
         (1, String::new(), "convoy: Refused.\n".into())
@@ -803,7 +804,10 @@ fn a_supervisor_is_a_manager_that_may_act_on_other_sessions() {
 
     workspace.set_session_supervisor(&other, true).unwrap();
     let made = workspace.session(&other).unwrap();
-    assert!(made.is_manager() && made.is_supervisor(), "a supervisor is a manager");
+    assert!(
+        made.is_manager() && made.is_supervisor(),
+        "a supervisor is a manager"
+    );
     workspace.set_session_manager(&other, false).unwrap();
     assert!(!workspace.session(&other).unwrap().is_supervisor());
 
@@ -885,7 +889,11 @@ fn the_overview_shows_sessions_and_tasks_and_narrows_to_a_project() {
     let (task_id, session_id) = (task.clone(), builder.clone());
     workspace
         .update(move |state| {
-            let session = state.sessions.iter_mut().find(|s| s.id == session_id).unwrap();
+            let session = state
+                .sessions
+                .iter_mut()
+                .find(|s| s.id == session_id)
+                .unwrap();
             session.task_id = Some(task_id.clone());
             let task = state.tasks.iter_mut().find(|t| t.id == task_id).unwrap();
             task.session_id = Some(session_id);
@@ -957,9 +965,14 @@ fn a_supervisor_marks_a_finished_task_done() {
     workspace.set_session_supervisor(&id, true).unwrap();
     let caller = workspace.session(&id).unwrap().clone();
 
-    assert!(finish_task(&mut workspace, &caller, &task).is_err(), "queued");
+    assert!(
+        finish_task(&mut workspace, &caller, &task).is_err(),
+        "queued"
+    );
     assert!(finish_task(&mut workspace, &caller, "nope").is_err());
-    workspace.set_task_status(&task, TaskStatus::Testing).unwrap();
+    workspace
+        .set_task_status(&task, TaskStatus::Testing)
+        .unwrap();
 
     let mut manager = caller.clone();
     manager.supervisor = Some(false);

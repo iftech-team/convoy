@@ -167,7 +167,10 @@ fn tab_layout_settings_default_save_and_reject_unknown_values() {
     assert!(saved.tab_auto_fold);
     assert_eq!(saved.sidebar_side, "right");
     let json = std::fs::read_to_string(&fixture.file).unwrap();
-    assert!(json.contains("\"tabLayout\""), "saved under its macOS-style key");
+    assert!(
+        json.contains("\"tabLayout\""),
+        "saved under its macOS-style key"
+    );
     assert!(json.contains("\"sidebarSide\""), "the sidebar's side too");
 
     for patch in [
@@ -186,7 +189,11 @@ fn tab_layout_settings_default_save_and_reject_unknown_values() {
     ] {
         assert!(workspace.save_settings(patch).is_err());
     }
-    assert_eq!(workspace.settings().tab_layout, "vertical", "a bad value changes nothing");
+    assert_eq!(
+        workspace.settings().tab_layout,
+        "vertical",
+        "a bad value changes nothing"
+    );
 }
 
 #[test]

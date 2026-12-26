@@ -95,7 +95,9 @@ pub fn next_tasks(workspace: &Workspace, project_id: &str, running: Running<'_>)
     };
     let limit = if isolated(project) {
         crate::project_file::effective(project)
-            .max_parallel.unwrap_or(1).max(1) as usize
+            .max_parallel
+            .unwrap_or(1)
+            .max(1) as usize
     } else {
         1
     };

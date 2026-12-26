@@ -82,15 +82,27 @@ pub enum Command {
         project: Option<String>,
     },
     /// Starts a stopped session again, in its own conversation.
-    Resume { id: String },
+    Resume {
+        id: String,
+    },
     /// Types a message into a running session and sends it.
-    Send { id: String, text: String },
+    Send {
+        id: String,
+        text: String,
+    },
     /// Starts or stops a project's task queue.
-    Queue { project: String, run: bool },
+    Queue {
+        project: String,
+        run: bool,
+    },
     /// Marks a task done once its work is in the main branch.
-    Done { task: String },
+    Done {
+        task: String,
+    },
     /// Tells the person, on every device paired with this Convoy.
-    Notify { text: String },
+    Notify {
+        text: String,
+    },
     /// Hands a session over to a fresh one in the same folder, with a brief
     /// of what was done: a long conversation starts again light.
     Handoff {

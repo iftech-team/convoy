@@ -1211,11 +1211,7 @@ impl Remote {
     }
 
     /// A supervisor tells the person, on every paired device.
-    pub fn notify(
-        &self,
-        session: &convoy_core::model::Session,
-        text: &str,
-    ) -> Result<(), String> {
+    pub fn notify(&self, session: &convoy_core::model::Session, text: &str) -> Result<(), String> {
         if !self.forwarding.load(Ordering::Relaxed) {
             return Err("No device is connected to this Convoy.".into());
         }

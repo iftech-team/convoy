@@ -64,7 +64,10 @@ pub const FORWARDED: &[&str] = &[
 /// The models a provider account offers, for the pickers. DeepSeek maps
 /// any `claude-opus…` name to V4 Pro, which is how Pro is reached.
 pub fn models(provider: &str) -> Vec<Model> {
-    let levels: Vec<String> = crate::provider::CLAUDE_EFFORTS.iter().map(|l| l.to_string()).collect();
+    let levels: Vec<String> = crate::provider::CLAUDE_EFFORTS
+        .iter()
+        .map(|l| l.to_string())
+        .collect();
     match provider {
         "deepseek" => vec![
             Model {
@@ -84,15 +87,18 @@ pub fn models(provider: &str) -> Vec<Model> {
 
 /// The account a provider runs on, when it is connected.
 pub fn provider_profile<'a>(profiles: &'a [Profile], provider: &str) -> Option<&'a Profile> {
-    profiles
-        .iter()
-        .find(|profile| profile.agent == Agent::Claude && profile.provider.as_deref() == Some(provider))
+    profiles.iter().find(|profile| {
+        profile.agent == Agent::Claude && profile.provider.as_deref() == Some(provider)
+    })
 }
 
 /// What the window's agent key names: the agent, its ACP id, and the
 /// account it runs on. `deepseek` is Claude Code on the DeepSeek account;
 /// `claude`, `codex` and `acp:<id>` take no account of their own here.
-pub fn resolve_key(profiles: &[Profile], key: &str) -> Result<(Agent, Option<String>, Option<String>)> {
+pub fn resolve_key(
+    profiles: &[Profile],
+    key: &str,
+) -> Result<(Agent, Option<String>, Option<String>)> {
     if PROVIDERS.contains(&key) {
         let Some(profile) = provider_profile(profiles, key) else {
             bail!("Connect {} in Settings → Agents first.", name(key))
@@ -107,7 +113,12 @@ pub fn resolve_key(profiles: &[Profile], key: &str) -> Result<(Agent, Option<Str
 
 /// The key the window shows for an agent, its ACP id and its account: a
 /// provider's account shows as the provider.
-pub fn role_key(profiles: &[Profile], agent: Agent, acp: Option<&str>, profile: Option<&str>) -> String {
+pub fn role_key(
+    profiles: &[Profile],
+    agent: Agent,
+    acp: Option<&str>,
+    profile: Option<&str>,
+) -> String {
     let provider = profile.and_then(|id| {
         profiles
             .iter()
@@ -136,9 +147,15 @@ pub fn valid_key(key: &str) -> bool {
 /// starts without its first-run questions: there is no Anthropic login here.
 pub fn save_key(accounts: &Path, profile_id: &str, key: &str) -> Result<()> {
     let key = key.trim();
-    ensure!(valid_key(key), "Paste the API key as it was given: one line, no spaces.");
+    ensure!(
+        valid_key(key),
+        "Paste the API key as it was given: one line, no spaces."
+    );
     let file = key_file(accounts, profile_id);
-    let folder = file.parent().expect("a key file has a folder").to_path_buf();
+    let folder = file
+        .parent()
+        .expect("a key file has a folder")
+        .to_path_buf();
     std::fs::create_dir_all(&folder)?;
     let _ = std::fs::remove_file(&file);
     let mut handle = crate::fs::create_private(&file)?;
@@ -155,7 +172,11 @@ pub fn remove_key(accounts: &Path, profile_id: &str) {
 }
 
 /// The variables a launch of this provider's account gets.
-pub fn environment(provider: &str, accounts: &Path, profile_id: &str) -> Result<BTreeMap<String, String>> {
+pub fn environment(
+    provider: &str,
+    accounts: &Path,
+    profile_id: &str,
+) -> Result<BTreeMap<String, String>> {
     let Some(pairs) = settings(provider) else {
         bail!("Unknown model provider: {provider}.")
     };
@@ -182,31 +203,50 @@ mod tests {
     #[test]
     fn a_saved_key_points_claude_code_at_the_provider() {
         let root = tempfile::tempdir().unwrap();
-        assert!(environment("deepseek", root.path(), "p1").is_err(), "no key yet");
+        assert!(
+            environment("deepseek", root.path(), "p1").is_err(),
+            "no key yet"
+        );
         assert!(save_key(root.path(), "p1", "has space").is_err());
         save_key(root.path(), "p1", "  sk-0123456789abcdef \n").unwrap();
         let env = environment("deepseek", root.path(), "p1").unwrap();
-        assert_eq!(env["ANTHROPIC_BASE_URL"], "https://api.deepseek.com/anthropic");
+        assert_eq!(
+            env["ANTHROPIC_BASE_URL"],
+            "https://api.deepseek.com/anthropic"
+        );
         assert_eq!(env["ANTHROPIC_AUTH_TOKEN"], "sk-0123456789abcdef");
         assert_eq!(env["ANTHROPIC_MODEL"], "deepseek-flash[1m]");
         let folder = key_file(root.path(), "p1").parent().unwrap().to_path_buf();
-        assert!(folder.join(".claude.json").is_file(), "no first-run questions");
+        assert!(
+            folder.join(".claude.json").is_file(),
+            "no first-run questions"
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(key_file(root.path(), "p1")).unwrap().permissions().mode();
+            let mode = std::fs::metadata(key_file(root.path(), "p1"))
+                .unwrap()
+                .permissions()
+                .mode();
             assert_eq!(mode & 0o077, 0, "only the owner reads the key");
         }
-        assert!(FORWARDED.iter().all(|name| *name != "ANTHROPIC_AUTH_TOKEN"), "the key never goes on a command line");
+        assert!(
+            FORWARDED.iter().all(|name| *name != "ANTHROPIC_AUTH_TOKEN"),
+            "the key never goes on a command line"
+        );
         assert_eq!(models("deepseek").len(), 2);
 
         // The launch names the provider but never carries the key, and an
         // Anthropic key from the shell profile cannot take over.
         if !crate::Platform::current().is_windows() {
-            let spec = crate::provider::provider_spec(crate::model::Agent::Claude, &["-p".into()], &env);
+            let spec =
+                crate::provider::provider_spec(crate::model::Agent::Claude, &["-p".into()], &env);
             let line = spec.args.join(" ");
             assert!(line.contains("'-u' 'ANTHROPIC_API_KEY'"), "{line}");
-            assert!(line.contains("ANTHROPIC_BASE_URL=https://api.deepseek.com/anthropic"), "{line}");
+            assert!(
+                line.contains("ANTHROPIC_BASE_URL=https://api.deepseek.com/anthropic"),
+                "{line}"
+            );
             assert!(!line.contains("sk-0123456789abcdef"), "{line}");
         }
         remove_key(root.path(), "p1");

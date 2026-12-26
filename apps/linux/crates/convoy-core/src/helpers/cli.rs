@@ -174,8 +174,14 @@ pub enum Parsed {
     List,
     Overview(Option<String>),
     Resume(String),
-    Send { id: String, text: String },
-    Queue { project: String, run: bool },
+    Send {
+        id: String,
+        text: String,
+    },
+    Queue {
+        project: String,
+        run: bool,
+    },
     Done(String),
     Notify(String),
     Handoff {
@@ -453,7 +459,12 @@ fn execute(
             Ok(0)
         }
         Parsed::Queue { project, run } => {
-            ask(context, Command::Queue { project, run }, timing.quick, timing)?;
+            ask(
+                context,
+                Command::Queue { project, run },
+                timing.quick,
+                timing,
+            )?;
             let _ = writeln!(out, "{}", if run { "started" } else { "stopped" });
             Ok(0)
         }

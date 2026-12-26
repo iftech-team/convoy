@@ -181,17 +181,32 @@ pub enum Down {
 
 impl Up {
     pub fn ok(id: String, value: Value) -> Self {
-        Up::Result { id, ok: true, value: Some(value), error: None }
+        Up::Result {
+            id,
+            ok: true,
+            value: Some(value),
+            error: None,
+        }
     }
 
     pub fn err(id: String, error: impl Into<String>) -> Self {
-        Up::Result { id, ok: false, value: None, error: Some(error.into()) }
+        Up::Result {
+            id,
+            ok: false,
+            value: None,
+            error: Some(error.into()),
+        }
     }
 }
 
 impl Down {
     pub fn err(id: u64, error: impl Into<String>) -> Self {
-        Down::Result { id, ok: false, value: None, error: Some(error.into()) }
+        Down::Result {
+            id,
+            ok: false,
+            value: None,
+            error: Some(error.into()),
+        }
     }
 }
 
@@ -208,12 +223,23 @@ mod tests {
     #[test]
     fn hello_reads_with_defaults() {
         let up: Up = serde_json::from_value(json!({"t": "hello", "client": true})).unwrap();
-        assert_eq!(up, Up::Hello { host: None, client: true, events: Events::All });
+        assert_eq!(
+            up,
+            Up::Hello {
+                host: None,
+                client: true,
+                events: Events::All
+            }
+        );
     }
 
     #[test]
     fn frames_are_tagged_by_t() {
-        let down = Down::Event { host: "h".into(), name: "chat:event".into(), payload: json!({"id": "s"}) };
+        let down = Down::Event {
+            host: "h".into(),
+            name: "chat:event".into(),
+            payload: json!({"id": "s"}),
+        };
         assert_eq!(
             serde_json::to_value(&down).unwrap(),
             json!({"t": "event", "host": "h", "name": "chat:event", "payload": {"id": "s"}})
@@ -234,7 +260,14 @@ mod tests {
             "events": "notify"
         }))
         .unwrap();
-        let Up::Hello { host: Some(host), events, .. } = up else { panic!() };
+        let Up::Hello {
+            host: Some(host),
+            events,
+            ..
+        } = up
+        else {
+            panic!()
+        };
         assert_eq!(host.kind, DeviceKind::Desktop);
         assert_eq!(events, Events::Notify);
     }

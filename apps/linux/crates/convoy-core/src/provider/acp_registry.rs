@@ -13,7 +13,8 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
-pub const REGISTRY_URL: &str = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
+pub const REGISTRY_URL: &str =
+    "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 
 /// More than any real registry; a larger document is cut.
 const MAX_AGENTS: usize = 1000;
@@ -30,10 +31,22 @@ pub struct BinaryInstall {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Launch {
     /// `npx -y <package> <args>`.
-    Npx { package: String, args: Vec<String>, env: BTreeMap<String, String> },
+    Npx {
+        package: String,
+        args: Vec<String>,
+        env: BTreeMap<String, String>,
+    },
     /// `uvx <package> <args>`.
-    Uvx { package: String, args: Vec<String>, env: BTreeMap<String, String> },
-    Binary { install: BinaryInstall, args: Vec<String>, env: BTreeMap<String, String> },
+    Uvx {
+        package: String,
+        args: Vec<String>,
+        env: BTreeMap<String, String>,
+    },
+    Binary {
+        install: BinaryInstall,
+        args: Vec<String>,
+        env: BTreeMap<String, String>,
+    },
 }
 
 impl Launch {
@@ -149,7 +162,11 @@ fn launch(distribution: &Value, platform: Option<&str>) -> Option<Launch> {
         .filter(|hash| hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit()))?;
     let cmd = text(target, "cmd").filter(|cmd| safe_cmd(cmd))?;
     Some(Launch::Binary {
-        install: BinaryInstall { archive, sha256, cmd },
+        install: BinaryInstall {
+            archive,
+            sha256,
+            cmd,
+        },
         args: strings(target.get("args")),
         env: env(target.get("env")),
     })
@@ -165,9 +182,11 @@ pub fn parse(document: &str, platform: Option<&str>) -> crate::Result<Vec<Regist
     let mut seen = std::collections::HashSet::new();
     let mut agents = Vec::new();
     for entry in entries.iter().take(MAX_AGENTS) {
-        let (Some(id), Some(name), Some(version)) =
-            (text(entry, "id"), text(entry, "name"), text(entry, "version"))
-        else {
+        let (Some(id), Some(name), Some(version)) = (
+            text(entry, "id"),
+            text(entry, "name"),
+            text(entry, "version"),
+        ) else {
             continue;
         };
         if !valid_id(&id) || !seen.insert(id.clone()) {
@@ -195,7 +214,11 @@ pub fn install_dir(root: &Path, id: &str, version: &str) -> PathBuf {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+'))
         .collect();
-    root.join("bin").join(id).join(if version.is_empty() { "current".into() } else { version })
+    root.join("bin").join(id).join(if version.is_empty() {
+        "current".into()
+    } else {
+        version
+    })
 }
 
 /// The agent definition an entry becomes. `root` is Convoy's agents folder,
@@ -213,7 +236,12 @@ pub fn definition(agent: &RegistryAgent, root: &Path) -> Option<AcpAgentDef> {
         }
         Launch::Binary { install, args, env } => {
             let program = install_dir(root, &agent.id, &agent.version).join(&install.cmd);
-            (program.to_string_lossy().into_owned(), args, env, Some(install))
+            (
+                program.to_string_lossy().into_owned(),
+                args,
+                env,
+                Some(install),
+            )
         }
     };
     Some(AcpAgentDef {
@@ -248,8 +276,7 @@ pub fn sha256(bytes: &[u8]) -> String {
 /// Whether an icon file is an SVG and nothing else: shown through an
 /// `<img>`, which runs no script, but still kept to what it says it is.
 pub fn plausible_svg(bytes: &[u8]) -> bool {
-    bytes.len() <= 256 * 1024
-        && std::str::from_utf8(bytes).is_ok_and(|text| text.contains("<svg"))
+    bytes.len() <= 256 * 1024 && std::str::from_utf8(bytes).is_ok_and(|text| text.contains("<svg"))
 }
 
 #[cfg(test)]
@@ -282,25 +309,47 @@ mod tests {
     fn entries_become_agents_for_this_platform() {
         let agents = parse(DOCUMENT, Some("darwin-aarch64")).unwrap();
         let ids: Vec<&str> = agents.iter().map(|agent| agent.id.as_str()).collect();
-        assert_eq!(ids, vec!["gemini", "fast", "opencode", "escape"], "bad and repeated ids are left out");
+        assert_eq!(
+            ids,
+            vec!["gemini", "fast", "opencode", "escape"],
+            "bad and repeated ids are left out"
+        );
 
         let root = Path::new("/data/acp-agents");
         let gemini = definition(&agents[0], root).unwrap();
         assert_eq!(gemini.command, "npx");
-        assert_eq!(gemini.args, vec!["-y", "@google/gemini-cli@0.71.1", "--acp"]);
+        assert_eq!(
+            gemini.args,
+            vec!["-y", "@google/gemini-cli@0.71.1", "--acp"]
+        );
         assert_eq!(gemini.registry.as_deref(), Some("gemini"));
         assert!(agents[0].icon.is_some());
 
         let fast = definition(&agents[1], root).unwrap();
-        assert_eq!((fast.command.as_str(), fast.args.clone()), ("uvx", vec!["fast-agent-acp==0.10.66".to_string(), "-x".into()]));
+        assert_eq!(
+            (fast.command.as_str(), fast.args.clone()),
+            (
+                "uvx",
+                vec!["fast-agent-acp==0.10.66".to_string(), "-x".into()]
+            )
+        );
 
         let opencode = definition(&agents[2], root).unwrap();
-        assert_eq!(opencode.command, "/data/acp-agents/bin/opencode/2.4.1/./opencode");
+        assert_eq!(
+            opencode.command,
+            "/data/acp-agents/bin/opencode/2.4.1/./opencode"
+        );
         assert_eq!(opencode.args, vec!["acp"]);
         let install = opencode.binary.unwrap();
-        assert_eq!(install.sha256, "95a101eda95108478f1db43cff8fcbd4811f6c0e79af1e167301843c6a48d731");
+        assert_eq!(
+            install.sha256,
+            "95a101eda95108478f1db43cff8fcbd4811f6c0e79af1e167301843c6a48d731"
+        );
 
-        assert!(agents[3].launch.is_none(), "a program outside its own folder is refused");
+        assert!(
+            agents[3].launch.is_none(),
+            "a program outside its own folder is refused"
+        );
         assert!(definition(&agents[3], root).is_none());
     }
 
@@ -310,17 +359,28 @@ mod tests {
         let opencode = linux.iter().find(|agent| agent.id == "opencode").unwrap();
         assert!(opencode.launch.is_none(), "plain http is not downloaded");
         let windows = parse(DOCUMENT, Some("windows-x86_64")).unwrap();
-        assert!(windows.iter().find(|agent| agent.id == "opencode").unwrap().launch.is_none());
+        assert!(windows
+            .iter()
+            .find(|agent| agent.id == "opencode")
+            .unwrap()
+            .launch
+            .is_none());
         assert!(parse("{\"nope\":1}", None).is_err());
     }
 
     #[test]
     fn hashes_and_paths_are_checked() {
-        assert_eq!(sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(
+            sha256(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
         assert!(safe_cmd("./opencode") && safe_cmd("bin/agent"));
         assert!(!safe_cmd("../x") && !safe_cmd("/bin/sh") && !safe_cmd(""));
         assert!(plausible_svg(b"<?xml?><svg viewBox='0 0 1 1'/>"));
         assert!(!plausible_svg(b"\x89PNG"));
-        assert_eq!(install_dir(Path::new("/r"), "a", "1.2/../3"), Path::new("/r/bin/a/1.2..3"));
+        assert_eq!(
+            install_dir(Path::new("/r"), "a", "1.2/../3"),
+            Path::new("/r/bin/a/1.2..3")
+        );
     }
 }
