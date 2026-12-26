@@ -177,7 +177,11 @@ A QA session is not asked about the browser on sites of this computer
 Settings → Agents → Browser lets the agents drive the same pages. Every session
 launched afterwards gets an MCP server, `convoy-browser`: this binary run as
 `--browser <profile> <session>`, which starts a pinned `chrome-devtools-mcp` through `npx`
-(`convoy-core::browser`). An ACP agent gets it in chat only.
+(`convoy-core::browser`). An ACP agent gets it in chat. In a terminal opencode
+gets it in `OPENCODE_CONFIG_CONTENT`, run with `--standalone` because its shared
+background server would not see that, and Antigravity as a plugin in a folder of
+Convoy's added with `--add-dir`; any other ACP agent has it in chat only
+(`acp_agents::with_browser`).
 
 While an agent works in it, your clicks and typing are off, until a minute after
 its last call or the end of its turn. "Stop" over the page gives you control and stops every

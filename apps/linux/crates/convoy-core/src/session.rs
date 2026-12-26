@@ -254,7 +254,18 @@ fn prepare_launch(
         let argv = if chat {
             crate::provider::acp_agents::chat_command(&agent)
         } else {
-            crate::provider::acp_agents::terminal_command(&agent, prompt, reopen)?
+            let argv = crate::provider::acp_agents::terminal_command(&agent, prompt, reopen)?;
+            match &browser {
+                Some(server) => crate::provider::acp_agents::with_browser(
+                    &agent,
+                    argv,
+                    server,
+                    &storage.telemetry(),
+                    &session.id,
+                    &mut env,
+                )?,
+                None => argv,
+            }
         };
         let spec = crate::provider::acp_agents::shell_spec(&argv, &env);
         return Ok(LaunchPlan {

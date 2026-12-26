@@ -300,3 +300,114 @@ fn an_agent_without_a_terminal_starts_as_a_chat() {
     assert_eq!(chat.first_prompt.as_deref(), Some("Test it."));
     assert!(plan_launch(&workspace, &storage, &id, app).is_err());
 }
+
+/// With the browser setting on, a terminal gets the browser too, without the
+/// user's own configuration of either agent being touched.
+#[cfg(unix)]
+#[test]
+fn a_terminal_is_handed_the_browser() {
+    use convoy_core::session::plan_launch;
+    for name in ["opencode", "antigravity"] {
+        let fixture = fixture();
+        let (mut workspace, project) = fixture.with_project();
+        workspace
+            .save_settings(convoy_core::workspace::SettingsPatch {
+                auto_trust: Some(false),
+                ..Default::default()
+            })
+            .unwrap();
+        let mut input = common::new_session(&project, Agent::Acp, "Look");
+        input.acp_agent = Some(name.into());
+        input.prompt = "Look at it.".into();
+        workspace.add_session(input).unwrap();
+        let id = workspace.state().sessions[0].id.clone();
+        let storage = convoy_core::Storage::new(fixture.path().join("state"));
+        let app = std::path::Path::new("/bin/convoy");
+        let command = |workspace: &convoy_core::Workspace| {
+            plan_launch(workspace, &storage, &id, app)
+                .unwrap()
+                .spec
+                .args[1]
+                .clone()
+        };
+        let folder = storage.telemetry().join(format!("{id}.antigravity"));
+
+        let bare = command(&workspace);
+        assert!(!bare.contains("--browser"), "{bare}");
+        assert!(!bare.contains("--standalone") && !folder.exists(), "{bare}");
+
+        workspace
+            .save_settings(convoy_core::workspace::SettingsPatch {
+                agent_browser: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let with = command(&workspace);
+        let profile = storage.root().join("browser");
+        let args = serde_json::json!(["--browser", profile, id]);
+        if name == "opencode" {
+            let config = serde_json::json!({ "mcp": { "convoy-browser": {
+                "type": "local",
+                "command": ["/bin/convoy", "--browser", profile, id],
+                "enabled": true,
+            } } });
+            let variable = format!("'OPENCODE_CONFIG_CONTENT={config}'");
+            assert!(with.contains(&variable), "{with}");
+            assert!(with.ends_with("'opencode' '--prompt' 'Look at it.'"));
+        } else {
+            let start = format!(
+                "'agy' '--add-dir' '{}' '--prompt-interactive'",
+                folder.display()
+            );
+            assert!(with.contains(&start), "{with}");
+            let plugin = folder.join(".agents/plugins/convoy-browser");
+            let read = |file| -> serde_json::Value {
+                serde_json::from_str(&std::fs::read_to_string(plugin.join(file)).unwrap()).unwrap()
+            };
+            assert_eq!(read("plugin.json")["name"], "convoy-browser");
+            let server = &read("mcp_config.json")["mcpServers"]["convoy-browser"];
+            assert_eq!(server["command"], "/bin/convoy");
+            assert_eq!(server["args"], args);
+        }
+    }
+}
+
+/// Version 1 of opencode does not know `--standalone` and would not start.
+#[cfg(unix)]
+#[test]
+fn only_an_opencode_with_a_shared_server_is_told_to_run_alone() {
+    use convoy_core::provider::{acp_agents, mcp::LocalServer};
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = fixture();
+    let server = LocalServer {
+        name: "convoy-browser".into(),
+        command: "/bin/convoy".into(),
+        args: Vec::new(),
+        allowed: &[],
+    };
+    let agents = acp_agents::builtins();
+    let agent = agents.iter().find(|agent| agent.id == "opencode").unwrap();
+    for (version, expected) in [
+        ("1.4.2", "--prompt it's here\n"),
+        ("opencode v2.0.20", "--standalone --prompt it's here\n"),
+    ] {
+        let fake = fixture.path().join("opencode");
+        let script =
+            format!("#!/bin/sh\n[ \"$1\" = --version ] && echo '{version}' || echo \"$*\"\n");
+        std::fs::write(&fake, script).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let argv = vec![
+            fake.to_string_lossy().into_owned(),
+            "--prompt".into(),
+            "it's here".into(),
+        ];
+        let mut env = Default::default();
+        let argv =
+            acp_agents::with_browser(agent, argv, &server, fixture.path(), "s", &mut env).unwrap();
+        let output = std::process::Command::new(&argv[0])
+            .args(&argv[1..])
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+    }
+}

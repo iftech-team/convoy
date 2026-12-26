@@ -341,6 +341,57 @@ pub fn terminal_command(
     Ok(argv)
 }
 
+/// Runs opencode with a server of its own. Version 2 otherwise joins one shared
+/// background server, which never sees the variables a session is started with.
+/// Version 1 has no such flag, and no shared server either.
+const OPENCODE_ALONE: &str = r#"case "$("$0" --version 2>/dev/null)" in 1.*) exec "$0" "$@";; esac; exec "$0" --standalone "$@""#;
+
+/// `argv` of a terminal, with the browser handed to an agent known to take a
+/// server at its start: opencode in a variable, Antigravity as a plugin in a
+/// folder of Convoy's, written under `root`. Neither touches the user's own
+/// configuration. Any other agent gets it in a chat only.
+pub fn with_browser(
+    agent: &AcpAgentDef,
+    mut argv: Vec<String>,
+    server: &crate::provider::mcp::LocalServer,
+    root: &std::path::Path,
+    session_id: &str,
+    env: &mut BTreeMap<String, String>,
+) -> Result<Vec<String>> {
+    match agent.registry.as_deref() {
+        // A configuration the user gave this agent the same way is theirs.
+        Some("opencode") if !env.contains_key("OPENCODE_CONFIG_CONTENT") => {
+            let command: Vec<&String> = std::iter::once(&server.command)
+                .chain(&server.args)
+                .collect();
+            let config = serde_json::json!({ "mcp": { &server.name: {
+                "type": "local", "command": command, "enabled": true,
+            } } });
+            env.insert("OPENCODE_CONFIG_CONTENT".into(), config.to_string());
+            let alone = ["sh", "-c", OPENCODE_ALONE].map(str::to_string);
+            argv.splice(0..0, alone);
+        }
+        Some("antigravity-acp") => {
+            let folder = root.join(format!("{session_id}.antigravity"));
+            let plugin = folder.join(".agents/plugins").join(&server.name);
+            std::fs::create_dir_all(&plugin)?;
+            let manifest = serde_json::json!({
+                "name": server.name, "version": "1.0.0",
+                "description": "The browser beside this session in Convoy",
+            });
+            let servers = serde_json::json!({ "mcpServers": { &server.name: {
+                "command": server.command, "args": server.args,
+            } } });
+            std::fs::write(plugin.join("plugin.json"), manifest.to_string())?;
+            std::fs::write(plugin.join("mcp_config.json"), servers.to_string())?;
+            let folder = folder.to_string_lossy().into_owned();
+            argv.splice(1..1, ["--add-dir".to_string(), folder]);
+        }
+        _ => {}
+    }
+    Ok(argv)
+}
+
 /// The conversation an agent's terminal UI last had in `directory`, for an
 /// agent that writes it down. Antigravity keeps one per folder in
 /// `~/.gemini/antigravity-cli/cache/last_conversations.json`.
