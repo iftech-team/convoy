@@ -1962,6 +1962,7 @@ export default {
     "Show tasks from": "Показывать задачи из",
     "Sort by": "Сортировать",
     "Queue order": "По очереди",
+    "Task number": "По номеру задачи",
     "Priority": "По приоритету",
     "Go to Automations": "Перейти к автоматизациям",
     "Open in Docs": "Открыть в документах",

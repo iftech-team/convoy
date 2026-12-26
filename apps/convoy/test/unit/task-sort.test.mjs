@@ -16,6 +16,12 @@ test("the queue's order, the newest first, or the most urgent first", () => {
   assert.equal(ids(tasks), "abcde");
 });
 
+test("by the task's number, not its letters; none comes last", () => {
+  const keyed = (id, key) => ({ id, source: key ? { key } : null });
+  const tasks = [keyed("a", "SON-10"), keyed("b"), keyed("c", "SON-2"), keyed("d", "APP-7"), keyed("e"), keyed("f", "SON-1")];
+  assert.equal(ids(sortTasks(tasks, "number")), "dfcabe");
+});
+
 test("each tracker's words for a priority", () => {
   for (const scale of [
     ["Urgent", "High", "Medium", "Low", "No priority"],
