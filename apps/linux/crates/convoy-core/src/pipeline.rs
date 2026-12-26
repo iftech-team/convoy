@@ -865,8 +865,51 @@ pub fn poll(workspace: &mut Workspace, context: &Context<'_>) -> Result<Vec<Acti
             }
         }
     }
+    actions.extend(never_started(workspace, context)?);
     // Runs that ended above may have freed an environment.
     actions.extend(release_environments(workspace, context)?);
+    Ok(actions)
+}
+
+/// How long a stage's agent has to start before the stage is given up.
+const START_GRACE_SECONDS: i64 = 60;
+
+/// Ends the stages whose agent was asked for and never got a process: it
+/// could not start, or the app closed first. No exit will ever say so, and
+/// the stage would look under way for ever.
+fn never_started(workspace: &mut Workspace, context: &Context<'_>) -> Result<Vec<Action>> {
+    const WHY: &str = "The agent of this stage did not start. Run the stage again.";
+    let now = crate::time::parse_iso8601(&crate::time::now_iso8601()).unwrap_or(0);
+    let stale: Vec<String> = workspace
+        .state()
+        .sessions
+        .iter()
+        .filter(|session| {
+            !session.started
+                && session
+                    .created_at
+                    .as_deref()
+                    .and_then(crate::time::parse_iso8601)
+                    .is_some_and(|created| now - created > START_GRACE_SECONDS)
+                && !(context.running)(&session.id)
+        })
+        .map(|session| session.id.clone())
+        .collect();
+    let mut actions = Vec::new();
+    for session in stale {
+        for mut action in stage_ended(workspace, context, &session)? {
+            if let Action::Notice {
+                task,
+                event: "attention",
+                detail,
+            } = &mut action
+            {
+                *detail = WHY.into();
+                change(workspace, task, |task| task.last_error = Some(WHY.into()))?;
+            }
+            actions.push(action);
+        }
+    }
     Ok(actions)
 }
 
@@ -880,6 +923,18 @@ pub fn on_exit(
 ) -> Result<Vec<Action>> {
     // Whatever is already there is acted on as if polled.
     let mut actions = poll(workspace, context)?;
+    actions.extend(stage_ended(workspace, context, session_id)?);
+    Ok(actions)
+}
+
+/// The stage this session runs, if it is still open, ends with nothing
+/// reported.
+fn stage_ended(
+    workspace: &mut Workspace,
+    context: &Context<'_>,
+    session_id: &str,
+) -> Result<Vec<Action>> {
+    let mut actions = Vec::new();
     let tasks = workspace.state().tasks.clone();
     let mine = |id: &Option<String>| id.as_deref() == Some(session_id);
     for task in &tasks {

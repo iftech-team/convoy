@@ -216,6 +216,14 @@ export const state = {
       return "board";
     }
   })(),
+  // The order of tasks within a phase (task-sort.js); per machine.
+  taskSort: (() => {
+    try {
+      return localStorage.getItem("convoy.taskSort") ?? "queue";
+    } catch {
+      return "queue";
+    }
+  })(),
   // Sessions picked with ⌘-click (Ctrl-click elsewhere) in the sidebar.
   /// Rows picked to delete on the Sessions list (`s:<id>`, `c:<agent>:<id>`);
   /// null when not picking.

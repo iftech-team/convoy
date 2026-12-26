@@ -7639,6 +7639,8 @@ select:disabled {
   overflow-wrap: anywhere;
 }
 
+.step--begun { cursor: pointer; }
+
 /* The arrow from one step's mark to the next, one shape cut out by a mask so
  * its head and line cannot part. The colour inside it is the progress: full
  * behind the task, filling where an agent works, stopped where it stopped. */
@@ -7807,7 +7809,20 @@ select:disabled {
 }
 
 .step__label {
+  align-self: flex-start;
+  padding: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
   font-weight: var(--weight-semibold);
+  text-align: left;
+}
+
+.step--begun:hover .step__label { color: var(--text); }
+
+/* The step whose details are under the road. */
+.step--shown .step__label {
+  border-bottom-color: var(--accent);
+  color: var(--text);
 }
 
 .step__state {
@@ -7849,6 +7864,11 @@ select:disabled {
 
 .step-detail__head .task-page__heading {
   margin: 0;
+}
+
+.step-detail__empty {
+  margin: 0;
+  color: var(--text-muted);
 }
 
 .step-detail .qa-panel {

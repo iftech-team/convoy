@@ -101,6 +101,19 @@ pub fn plan_launch_with(
     executable: &Path,
     manager: Option<&ManagerLaunch>,
 ) -> Result<LaunchPlan> {
+    prepare_launch(workspace, storage, id, executable, manager, false)
+}
+
+/// What a terminal launch and a chat launch share. `chat` says which it is
+/// for: an ACP agent has a command for each, and may have no terminal at all.
+fn prepare_launch(
+    workspace: &Workspace,
+    storage: &Storage,
+    id: &str,
+    executable: &Path,
+    manager: Option<&ManagerLaunch>,
+    chat: bool,
+) -> Result<LaunchPlan> {
     let session = workspace.session(id)?.clone();
     ensure!(
         !session.is_archived() && !session.worktree_removed(),
@@ -187,17 +200,28 @@ pub fn plan_launch_with(
     )?;
     let settings = workspace.settings();
     if session.agent == Agent::Acp {
-        // Its own terminal UI, from its definition. Nothing of Claude's or
-        // Codex's applies: no hooks, trust files, knowledge or flags.
+        // Its own command, from its definition. Nothing of Claude's or
+        // Codex's applies: no hooks, knowledge or flags.
         let agent = crate::provider::acp_agents::find(settings, session.acp_agent.as_deref())?;
-        let prompt = (!session.started).then_some(session.prompt.as_str());
+        if settings.auto_trust {
+            crate::trust::approve_acp(&agent, &directory);
+        }
         // A session that ran before reopens its conversation: by the id
         // learnt when it last ended, else the one the agent noted for this
         // folder, else the agent's latest. Never a new one.
         let known = (!session.provider_id.is_empty())
             .then(|| session.provider_id.clone())
             .or_else(|| acp_conversation(&agent, &directory));
-        let reopen = session.started.then_some(match known.as_deref() {
+        // A chat that was recorded but never given an id died before its
+        // conversation opened (no sign-in, no answer). There is nothing to
+        // reopen, and its brief was never read: it starts with it again.
+        // ponytail: an agent that notes no conversations (opencode) and later
+        // ran in a terminal looks the same; note its id there if that matters.
+        let never_opened = known.is_none()
+            && crate::chat::history::acp_file(&storage.acp_chats(), &session.id).exists();
+        let resume = session.started && !never_opened;
+        let prompt = (!resume).then_some(session.prompt.as_str());
+        let reopen = resume.then_some(match known.as_deref() {
             Some(id) => crate::provider::acp_agents::Reopen::Conversation(id),
             None => crate::provider::acp_agents::Reopen::Latest,
         });
@@ -207,10 +231,12 @@ pub fn plan_launch_with(
                 env.insert(key.to_string(), value.clone());
             }
         }
-        let spec = crate::provider::acp_agents::shell_spec(
-            &crate::provider::acp_agents::terminal_command(&agent, prompt, reopen)?,
-            &env,
-        );
+        let argv = if chat {
+            crate::provider::acp_agents::chat_command(&agent)
+        } else {
+            crate::provider::acp_agents::terminal_command(&agent, prompt, reopen)?
+        };
+        let spec = crate::provider::acp_agents::shell_spec(&argv, &env);
         return Ok(LaunchPlan {
             session_id: id.to_string(),
             directory,
@@ -218,7 +244,7 @@ pub fn plan_launch_with(
             env: account.env,
             account_home: account.home,
             settings_file: None,
-            resume: session.started,
+            resume,
             instructions,
             mcp_flags,
             mcp_servers,
@@ -322,7 +348,7 @@ pub fn plan_chat_launch_with(
 ) -> Result<ChatPlan> {
     use crate::chat::{claude, codex, Driver};
 
-    let mut launch = plan_launch_with(workspace, storage, id, executable, manager)?;
+    let mut launch = prepare_launch(workspace, storage, id, executable, manager, true)?;
     let session = workspace.session(id)?;
     let settings = workspace.settings();
     let model = session.model.as_deref().filter(|model| !model.is_empty());
@@ -381,16 +407,6 @@ pub fn plan_chat_launch_with(
         ),
         Agent::Acp => {
             let agent = crate::provider::acp_agents::find(settings, session.acp_agent.as_deref())?;
-            let mut env = agent.env.clone();
-            for key in helpers::ENV_KEYS {
-                if let Some(value) = launch.env.get(key) {
-                    env.insert(key.to_string(), value.clone());
-                }
-            }
-            launch.spec = crate::provider::acp_agents::shell_spec(
-                &crate::provider::acp_agents::chat_command(&agent),
-                &env,
-            );
             let driver = Driver::Acp(crate::chat::acp::AcpClient::new(
                 crate::chat::acp::Options {
                     name: agent.name.clone(),

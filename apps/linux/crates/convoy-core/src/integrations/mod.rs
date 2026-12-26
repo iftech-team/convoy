@@ -126,6 +126,9 @@ pub struct IssueSource {
     pub url: Option<String>,
     #[serde(rename = "viaMCP", default, skip_serializing_if = "Option::is_none")]
     pub via_mcp: Option<bool>,
+    /// The tracker's own word for it ("High", "P1") when it was imported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

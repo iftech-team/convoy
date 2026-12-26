@@ -603,6 +603,7 @@ impl Merge<'_> {
                     origin: text(source, "origin"),
                     url: text(source, "url"),
                     via_mcp: flag(source, "viaMCP"),
+                    priority: None,
                 })
             });
             // The task's session, when it came across, is linked both ways.

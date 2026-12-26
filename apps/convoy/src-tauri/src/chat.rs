@@ -291,13 +291,16 @@ impl Chats {
                         Ok(_) => {}
                     }
                     let line = String::from_utf8_lossy(&raw);
-                    // A login shell may print its own greeting first.
-                    if !line.trim_start().starts_with('{') {
+                    // A login shell may print its own greeting first, and not
+                    // always a whole line of it: iTerm2's shell integration
+                    // leaves escape codes right before the agent's first `{`.
+                    let Some(json) = line.find('{') else {
                         continue;
-                    }
+                    };
+                    let line = &line[json..];
                     let (events, replies) = match handle.driver.lock() {
                         Ok(mut driver) => {
-                            let events = driver.feed(&line);
+                            let events = driver.feed(line);
                             (events, driver.take_outgoing())
                         }
                         Err(_) => break,
@@ -319,9 +322,12 @@ impl Chats {
         }
 
         let errors = Arc::new(Mutex::new(String::new()));
+        // Closes when stderr has been read to its end.
+        let (errors_done, errors_read) = mpsc::channel::<()>();
         if let Some(mut stderr) = stderr {
             let errors = Arc::clone(&errors);
             std::thread::spawn(move || {
+                let _done = errors_done;
                 let mut buffer = [0u8; 4096];
                 loop {
                     match stderr.read(&mut buffer) {
@@ -344,9 +350,13 @@ impl Chats {
         let id = id.to_string();
         std::thread::spawn(move || {
             let code = child.wait().map(|status| exit_code(&status)).unwrap_or(1);
-            // What the agent printed last is still worth showing. A tool it
-            // left running may hold stdout open, so this is not waited out.
+            // What the agent printed last, and why it died, is still worth
+            // showing. A tool it left running may hold the pipes open, so
+            // this is not waited out.
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
             let _ = reading.recv_timeout(Duration::from_secs(2));
+            let _ = errors_read
+                .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()));
             let how = chats.take(&id, code);
             let ready = handle
                 .driver
@@ -1175,7 +1185,8 @@ mod tests {
             )
         };
         let script = format!(
-            "read -r l; echo '{}'; read -r l; echo '{}'; read -r l; echo '{}'; echo '{}'; echo '{}'; exit 0",
+            // The greeting has no newline, as iTerm2's shell integration.
+            "printf '\\033]1337;ShellIntegrationVersion=14;shell=zsh\\007'; read -r l; echo '{}'; read -r l; echo '{}'; read -r l; echo '{}'; echo '{}'; echo '{}'; exit 0",
             r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{}}}"#,
             r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"acp-1"}}"#,
             update("Hel"),

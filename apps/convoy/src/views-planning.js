@@ -7,6 +7,7 @@
 import { button, empty, escape, hint } from "./ui.js";
 import { phaseOf, state } from "./state.js";
 import { LIST_ORDER, PHASES } from "./phase.js";
+import { TASK_SORTS, sortTasks } from "./task-sort.js";
 import { agentIcon, icons } from "./icons.js";
 import { t } from "./i18n.js";
 import { when } from "./views-history.js";
@@ -76,9 +77,10 @@ export function tasksView() {
   const planning = state.planning;
   if (!planning) return `<div class="list__none">${escape(t("Reading…"))}</div>`;
   const running = state.queues.has(state.projectId);
-  const tasks = shownTasks();
+  const tasks = sortTasks(shownTasks(), state.taskSort);
   // Which tasks show is one menu, so the header keeps to one line.
-  const filtered = state.taskScope === "all" || !!state.hideDone;
+  const sorted = TASK_SORTS.slice(1).find(([key]) => key === state.taskSort);
+  const filters = [state.taskScope === "all" ? t("All projects") : "", state.hideDone ? t("Hide done") : "", sorted ? t(sorted[1]) : ""].filter(Boolean);
 
   const head = `
     <div class="section">
@@ -89,9 +91,9 @@ export function tasksView() {
         <button data-task-view="list" aria-pressed="${state.taskView === "list"}">${escape(t("List"))}</button>
         <button data-task-view="board" aria-pressed="${state.taskView !== "list"}">${escape(t("Board"))}</button>
       </div>
-      <button class="button${filtered ? " button--on" : ""}" data-action="task-filters" aria-haspopup="menu"
+      <button class="button${filters.length ? " button--on" : ""}" data-action="task-filters" aria-haspopup="menu"
               aria-expanded="${state.menu?.kind === "task-filters"}">
-        ${icons.sliders}${escape(filtered ? [state.taskScope === "all" ? t("All projects") : "", state.hideDone ? t("Hide done") : ""].filter(Boolean).join(" · ") : t("Filters"))}
+        ${icons.sliders}${escape(filters.join(" · ") || t("Filters"))}
       </button>
       <span class="section__spacer"></span>
       <span class="section__count">${escape(t("{count} waiting", { count: planning.queued }))} ${hint("waiting")}</span>
@@ -262,11 +264,17 @@ function board(tasks) {
     </div>`;
 }
 
-/// The Tasks header's Filters menu: whose tasks, and whether done ones show.
+/// The Tasks header's Filters menu: whose tasks, in which order, and whether
+/// done ones show.
 export function taskFiltersMenu(anchor) {
   const scope = (value, label) => `
     <button class="menu__item" role="menuitemradio" aria-checked="${(state.taskScope === "all") === (value === "all")}" data-task-scope="${value}">
       <span class="menu__icon">${(state.taskScope === "all") === (value === "all") ? icons.check : ""}</span><span>${escape(t(label))}</span>
+    </button>`;
+  const current = TASK_SORTS.some(([key]) => key === state.taskSort) ? state.taskSort : "queue";
+  const sort = ([key, label]) => `
+    <button class="menu__item" role="menuitemradio" aria-checked="${key === current}" data-task-sort="${key}">
+      <span class="menu__icon">${key === current ? icons.check : ""}</span><span>${escape(t(label))}</span>
     </button>`;
   return `
     <div class="scrim scrim--clear" data-dismiss="1">
@@ -274,6 +282,9 @@ export function taskFiltersMenu(anchor) {
         <div class="helpers-menu__label">${escape(t("Show tasks from"))}</div>
         ${scope("project", "This project")}
         ${scope("all", "All projects")}
+        <div class="menu__divider"></div>
+        <div class="helpers-menu__label">${escape(t("Sort by"))}</div>
+        ${TASK_SORTS.map(sort).join("")}
         <div class="menu__divider"></div>
         <label class="menu__item menu__check"><input type="checkbox" data-toggle-state="hideDone" ${state.hideDone ? "checked" : ""} /> <span>${escape(t("Hide done"))}</span></label>
       </div>

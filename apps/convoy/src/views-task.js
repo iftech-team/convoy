@@ -1,6 +1,6 @@
 // A task's own page: where it stands, then the road it takes — plan, build,
 // review, test, publish, document — across the page with how far each step
-// got, and under it the sessions that ran them and what they found. Before, this was a form with five
+// got, and under it one step: its session and what it found. Before, this was a form with five
 // panels stacked above the fields, and the sessions were only in menus.
 
 import { button, escape } from "./ui.js";
@@ -64,13 +64,28 @@ function sessionButton(id) {
 // or the step changed.
 const LOOP = 2400;
 const ONCE = 900;
-let opened = { id: null, at: 0 };
+let opened = { id: null, at: 0 }; // `step`: the one clicked, if any
 let states = new Map();
 
 /// The page was left, so the next one opens anew.
 export const leaveTaskPage = () => {
   opened = { id: null, at: 0 };
 };
+
+/// Shows a step's details; null goes back to following the current step.
+export const showStep = (key) => {
+  opened.step = key;
+};
+
+/// Whether a step has anything to open: it ran, or has a session.
+const begun = (step) => step.state !== "pending" || !!step.session;
+
+/// The step whose details show: the one clicked, else where the task stands,
+/// else the last that passed.
+function shownStep(steps, picked = null) {
+  const open = steps.filter(begun);
+  return open.find((step) => step.key === picked) ?? open.find((step) => step.current) ?? open.findLast((step) => step.state === "passed");
+}
 
 /// Beside a step's mark: how long it has worked, counting while it does.
 function timeSpent(step, task) {
@@ -91,12 +106,8 @@ export function tickTimes() {
 }
 
 /// The road across the page: each step's mark with its agent, joined by arrows.
-function road(steps, task) {
+function road(steps, task, shown) {
   const now = performance.now();
-  if (opened.id !== task.id) {
-    opened = { id: task.id, at: now };
-    states = new Map();
-  }
   const marks = steps.map((step, index) => {
     // How long ago a part of the step changed, while its animation lasts.
     const changed = (part, value) => {
@@ -111,7 +122,7 @@ function road(steps, task) {
     const agent = anySession(step.session)?.agent ?? step.agent;
     const who = agent ? agentName(agent) : "";
     return `
-    <li class="step step--${step.state}${step.current ? " step--current" : ""}${landed ? " step--changed" : ""}" data-step="${step.key}"${step.current ? ' aria-current="step"' : ""}
+    <li class="step step--${step.state}${step.current ? " step--current" : ""}${begun(step) ? " step--begun" : ""}${step === shown ? " step--shown" : ""}${landed ? " step--changed" : ""}" data-step="${step.key}"${step.current ? ' aria-current="step"' : ""}
         style="--step:${index};${landed}">
       <span class="step__mark"${who ? ` role="img" aria-label="${escape(who)}" title="${escape(who)}"` : ' aria-hidden="true"'}>
         ${agent ? agentIcon(agent, 16) : icons.terminal}
@@ -119,7 +130,11 @@ function road(steps, task) {
       </span>
       ${index < steps.length - 1 ? `<span class="step__arrow step__arrow--${step.arrow}${moved ? " step__arrow--changed" : ""}" style="${moved}" aria-hidden="true"></span>` : ""}
       ${timeSpent(step, task)}
-      <span class="step__label">${escape(t(step.label))}</span>
+      ${
+        begun(step)
+          ? `<button class="step__label" aria-expanded="${step === shown}" aria-controls="step-detail-${step.key}">${escape(t(step.label))}</button>`
+          : `<span class="step__label">${escape(t(step.label))}</span>`
+      }
       <span class="step__state">${escape(t(STEP_STATES[step.state]))}</span>
     </li>`;
   });
@@ -127,19 +142,20 @@ function road(steps, task) {
   return `<ol class="steps${age < ONCE ? " steps--opening" : ""}" style="--clock:-${Math.round(now % LOOP)}ms;--opened:-${Math.round(Math.min(age, ONCE))}ms">${marks.join("")}</ol>`;
 }
 
-/// Under the road: a step's session and what it found, when it has either.
-function stepSection(step, task) {
+/// Under the road: a step's session and what it found. The steps not shown
+/// are only hidden, so a comment typed on the plan outlives a look elsewhere.
+function stepSection(step, task, shown) {
+  if (!begun(step)) return "";
   const detail = stepDetail(step, task);
   const session = sessionButton(step.session);
-  if (!detail && !session) return "";
   return `
-    <section class="step-detail" data-step-detail="${step.key}">
+    <section class="step-detail" id="step-detail-${step.key}" data-step-detail="${step.key}"${step === shown ? "" : " hidden"}>
       <div class="step-detail__head">
         <h3 class="task-page__heading">${escape(t(step.label))}</h3>
         <span class="section__spacer"></span>
         ${session}
       </div>
-      ${detail}
+      ${detail || (session ? "" : `<p class="step-detail__empty">${escape(t(STEP_STATES[step.state]))}</p>`)}
     </section>`;
 }
 
@@ -164,6 +180,11 @@ export function taskPage() {
   const phase = phaseOf(task);
   const [, phaseName] = PHASES.find(([key]) => key === phase.phase);
   const steps = stepsOf(task, project).filter((step) => step.on);
+  if (opened.id !== task.id) {
+    opened = { id: task.id, at: performance.now() };
+    states = new Map();
+  }
+  const shown = shownStep(steps, opened.step);
   return `
     <div class="task-page" data-scroll="task-page" data-task-page="${escape(task.id)}">
       <div class="task-page__head">
@@ -187,8 +208,8 @@ export function taskPage() {
         ${prStrip(task)}
         ${syncNotice(task)}
       </div>
-      ${road(steps, task)}
-      ${steps.map((step) => stepSection(step, task)).join("")}
+      ${road(steps, task, shown)}
+      ${steps.map((step) => stepSection(step, task, shown)).join("")}
       ${
         task.details
           ? `<section class="task-page__section">

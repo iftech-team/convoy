@@ -520,8 +520,16 @@ try {
     ["builder"],
   );
   assert.equal(await page.locator('.tab-item--selected[data-tab-open="builder"]').getAttribute("aria-current"), "page");
-  await page.locator('.tab-item--selected[data-tab-open="builder"]').focus();
-  await page.keyboard.press("Home");
+  // The terminal takes the keyboard a frame after its tab opens, so the tab's
+  // focus and the key are one step.
+  await page.evaluate(() => {
+    const tab = document.querySelector('.tab-item--selected[data-tab-open="builder"]');
+    tab.focus();
+    tab.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true }));
+  });
+  // A render in between leaves the keyboard on the tab.
+  await page.evaluate(() => window.emitTauri("session:changed", "builder"));
+  await page.waitForTimeout(100);
   const firstTab = await page.evaluate(() => document.activeElement.dataset.tabOpen);
   assert.equal(firstTab, await page.locator(".tabbar__tabs .tab-item").first().getAttribute("data-tab-open"));
   await page.keyboard.press("Enter");
@@ -943,6 +951,21 @@ try {
   await page.locator('[data-task-scope="all"]').click();
   await page.locator('[data-task-card="task"] .card__project', { hasText: "Example" }).waitFor();
   await page.locator('[data-action="task-filters"]', { hasText: "All projects" }).waitFor();
+  await page.locator('[data-task-scope="project"]').click();
+  // Their order within a phase, kept on this machine.
+  await page.evaluate(() => window.mockTasks.push({ ...window.mockTasks[0], id: "urgent", title: "Urgent one", source: { tracker: "linear", key: "ENG-8", priority: "Urgent" } }));
+  await page.locator('[data-task-scope="all"]').click();
+  await page.locator('[data-task-card="urgent"]').waitFor();
+  const cardOrder = () => page.locator("[data-task-card]").evaluateAll((cards) => cards.map((card) => card.dataset.taskCard));
+  assert.deepEqual(await cardOrder(), ["task", "urgent"]);
+  await page.locator('[data-task-sort="priority"]').click();
+  await page.locator('[data-action="task-filters"]', { hasText: "Priority" }).waitFor();
+  assert.deepEqual(await cardOrder(), ["urgent", "task"]);
+  assert.equal(await page.evaluate(() => localStorage.getItem("convoy.taskSort")), "priority");
+  if (process.env.CONVOY_TEST_SHOTS) await page.screenshot({ path: `${process.env.CONVOY_TEST_SHOTS}/tasks-sort.png` });
+  await page.locator('[data-task-sort="queue"]').click();
+  await page.evaluate(() => window.mockTasks.pop());
+  await page.locator('[data-task-scope="all"]').click();
   await page.locator('[data-task-scope="project"]').click();
   await page.keyboard.press("Escape");
   // The list groups by status under a bar per group, one line per task with
@@ -1515,8 +1538,15 @@ try {
   // The task's page shows each check under Test, the failed one's output open.
   await page.locator('.task-row[data-task="synced"]').click();
   await page.locator('.task-page .step--failed[data-step="test"]').waitFor();
-  // The steps run left to right on one line.
-  const marks = await page.locator(".task-page .step__mark").evaluateAll((all) => all.map((mark) => mark.getBoundingClientRect()).map(({ x, y }) => ({ x, y })));
+  // The step where the task stands shows its details, the others on a click.
+  const details = page.locator(".task-page .step-detail:visible");
+  assert.deepEqual(await details.evaluateAll((all) => all.map((node) => node.dataset.stepDetail)), ["build"]);
+  await page.locator('.task-page .step[data-step="test"] .step__mark').click();
+  await page.locator('.task-page .step--shown[data-step="test"]').waitFor();
+  assert.deepEqual(await details.evaluateAll((all) => all.map((node) => node.dataset.stepDetail)), ["test"]);
+  // The steps run left to right on one line. By their centres, which stay
+  // put while the opening animation scales them.
+  const marks = await page.locator(".task-page .step__mark").evaluateAll((all) => all.map((mark) => mark.getBoundingClientRect()).map(({ x, y, width, height }) => ({ x: Math.round(x + width / 2), y: Math.round(y + height / 2) })));
   assert(marks.length > 1 && marks.every((mark, index) => !index || (mark.x > marks[index - 1].x && mark.y === marks[0].y)), "the steps are not in a row");
   await page.locator('.task-page [data-step-detail="test"] .qa-panel', { hasText: "QA failed" }).waitFor();
   if (shots) await page.screenshot({ path: `${shots}/task-page-qa.png` });
@@ -1544,6 +1574,7 @@ try {
   await page.locator('.task-page [data-action="task-qa-run"]').click();
   await page.locator(".task-page .qa-panel", { hasText: "QA passed" }).waitFor();
   // Its document under Document: the type tag apart from the name.
+  await page.locator('.task-page .step[data-step="document"] .step__label').click();
   const docLine = page.locator('.task-page [data-step-detail="document"] .qa-check__line').first();
   const [kindRight, nameLeft] = await docLine.evaluate((line) => [line.querySelector(".doc-kind").getBoundingClientRect().right, line.querySelector(".qa-check__command").getBoundingClientRect().left]);
   assert(nameLeft - kindRight >= 6, `the PDF tag touches the name (${nameLeft - kindRight}px)`);
@@ -1639,6 +1670,13 @@ try {
   await page.locator('.task-page [data-step-detail="plan"] .plan-text h1', { hasText: "Plan" }).waitFor();
   if (shots) await page.waitForTimeout(300), await page.screenshot({ path: `${shots}/plan-review.png` });
   await page.locator("#plan-comment").fill("Cover logout too.");
+  // A step not begun has nothing to open; a render keeps the comment, and
+  // the keyboard opens a step too.
+  await page.locator('.task-page .step[data-step="review"]').click();
+  assert.equal(await page.locator('.task-page .step[data-step="review"] button, .task-page [data-step-detail="review"]').count(), 0);
+  await page.locator('.task-page .step[data-step="plan"] .step__label').press("Enter");
+  await page.locator('.task-page [data-step-detail="plan"]').waitFor();
+  assert.equal(await page.locator("#plan-comment").inputValue(), "Cover logout too.");
   await page.locator('.task-page [data-action="plan-changes"]').click();
   await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "plan_request_changes" && c.args.comment === "Cover logout too."));
   await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "terminal_paste" && c.args.text === "Revise the plan: Cover logout too."));

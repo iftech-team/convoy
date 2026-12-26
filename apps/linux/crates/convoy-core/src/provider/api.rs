@@ -43,6 +43,12 @@ fn settings(provider: &str) -> Option<Vec<(&'static str, &'static str)>> {
             ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "786432"),
             // Nothing of Anthropic's own: no telemetry, no update checks.
             ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
+            // Auto mode's safety check runs on Anthropic's server, which the
+            // provider does not pass through: every action would ask. With
+            // this Claude Code puts the check to the provider's own model.
+            // ponytail: Claude Code drops this on 2027-02-16; accept-edits
+            // with its sandbox is the way to fewer questions after that.
+            ("CLAUDE_CODE_AUTO_MODE_SERVER", "0"),
         ]),
         _ => None,
     }
@@ -59,6 +65,7 @@ pub const FORWARDED: &[&str] = &[
     "CLAUDE_CODE_SUBAGENT_MODEL",
     "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+    "CLAUDE_CODE_AUTO_MODE_SERVER",
 ];
 
 /// The models a provider account offers, for the pickers. DeepSeek maps
@@ -248,6 +255,7 @@ mod tests {
                 "{line}"
             );
             assert!(!line.contains("sk-0123456789abcdef"), "{line}");
+            assert!(line.contains("CLAUDE_CODE_AUTO_MODE_SERVER=0"), "{line}");
         }
         remove_key(root.path(), "p1");
         assert!(environment("deepseek", root.path(), "p1").is_err());

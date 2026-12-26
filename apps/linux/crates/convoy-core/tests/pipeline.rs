@@ -488,6 +488,51 @@ fn a_reviewer_that_leaves_no_verdict_needs_attention() {
     assert_eq!(task(&workspace).status, TaskStatus::Review);
 }
 
+/// An agent that could not start has no exit to end its stage with.
+#[test]
+fn a_stage_whose_agent_never_started_does_not_run_for_ever() {
+    let (_fixture, mut workspace, _, id) = setup(ProjectPatch::default());
+    workspace.prepare_task(&id, None).unwrap();
+    let actions = pipeline::build_done(&mut workspace, &context(), &id, None).unwrap();
+    let reviewer = started(&actions).pop().unwrap();
+    let status = |workspace: &Workspace| task(workspace).review.unwrap().status;
+
+    // Just asked for: it may still be starting.
+    pipeline::poll(&mut workspace, &context()).unwrap();
+    assert_eq!(status(&workspace), ReviewStatus::Reviewing);
+
+    let change = |workspace: &mut Workspace, started: bool| {
+        let reviewer = reviewer.clone();
+        workspace
+            .update(move |state| {
+                let session = state.sessions.iter_mut().find(|s| s.id == reviewer);
+                let session = session.unwrap();
+                session.created_at = Some("2026-01-01T00:00:00.000Z".into());
+                session.started = started;
+                Ok(())
+            })
+            .unwrap();
+    };
+    // Long ago, but it did start: its own exit decides.
+    change(&mut workspace, true);
+    pipeline::poll(&mut workspace, &context()).unwrap();
+    assert_eq!(status(&workspace), ReviewStatus::Reviewing);
+
+    change(&mut workspace, false);
+    let actions = pipeline::poll(&mut workspace, &context()).unwrap();
+    assert_eq!(status(&workspace), ReviewStatus::NoVerdict);
+    assert_eq!(task(&workspace).status, TaskStatus::Attention);
+    assert!(task(&workspace)
+        .last_error
+        .unwrap()
+        .contains("did not start"));
+    assert_eq!(actions.len(), 1);
+    // Said once.
+    assert!(pipeline::poll(&mut workspace, &context())
+        .unwrap()
+        .is_empty());
+}
+
 #[test]
 fn role_instructions_come_from_the_project_then_settings_then_built_in() {
     let (_fixture, mut workspace, project, _) = setup(ProjectPatch::default());

@@ -547,3 +547,26 @@ fn a_shortcut_can_be_unbound_but_not_shared() {
     );
     assert!(save(&mut workspace, &[("palette", "mod+k"), ("search", "mod+k")]).is_err());
 }
+
+#[test]
+fn an_opened_folder_is_trusted_by_antigravity_and_the_rest_of_its_settings_kept() {
+    use convoy_core::trust::approve_antigravity;
+    let fixture = fixture();
+    let file = fixture.path().join("antigravity-cli/settings.json");
+    assert!(
+        approve_antigravity(&file, "/work/a").unwrap(),
+        "no file yet"
+    );
+    std::fs::write(&file, r#"{"model":"m","trustedWorkspaces":["/work"]}"#).unwrap();
+    assert!(approve_antigravity(&file, "/work/a").unwrap());
+    assert!(!approve_antigravity(&file, "/work/a").unwrap(), "only once");
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(
+        saved,
+        serde_json::json!({ "model": "m", "trustedWorkspaces": ["/work", "/work/a"] })
+    );
+    std::fs::write(&file, "not json").unwrap();
+    assert!(!approve_antigravity(&file, "/work/a").unwrap());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "not json");
+}
