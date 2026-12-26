@@ -83,7 +83,7 @@ import {
   workbench,
 } from "./views.js";
 import { filesView, remoteMenu } from "./views-files.js";
-import { pageTask, taskPage } from "./views-task.js";
+import { leaveTaskPage, pageTask, taskPage, tickTimes } from "./views-task.js";
 import { settingsPage, settingsSectionOf } from "./views-settings.js";
 import { projectSettingsPage } from "./views-project.js";
 import { forgetIcon, onIconLoaded } from "./icons.js";
@@ -211,7 +211,9 @@ function content() {
     case "reviews":
       return reviewsView();
     case "tasks":
-      return pageTask() ? taskPage() : tasksView();
+      if (pageTask()) return taskPage();
+      leaveTaskPage();
+      return tasksView();
     case "docs":
       return docsView();
     case "automations":
@@ -1971,6 +1973,8 @@ function stepSession(step) {
 // --------------------------------------------------------------- handlers --
 
 app.addEventListener("click", async (event) => {
+  const anchor = event.target.closest("a[href]");
+  if (anchor) return terminal.openLink(event, anchor.getAttribute("href"));
   const target = event.target.closest(
     "[data-action],[data-project],[data-tab],[data-start],[data-stop],[data-open]," +
       "[data-set],[data-toggle],[data-dismiss],[data-quick],[data-files-view]," +
@@ -5889,6 +5893,7 @@ try {
   pullRequests.loadSummaries().then(render);
   loadActivity();
   setInterval(loadActivity, 5000);
+  setInterval(tickTimes, 1000);
   // What each running terminal shows is kept every few seconds.
   setInterval(() => {
     terminal.snapshotRunning();

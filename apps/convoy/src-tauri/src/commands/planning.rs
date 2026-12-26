@@ -66,6 +66,8 @@ pub struct TaskView {
     pub retries: u32,
     /// Who started its latest build: you, queue, retry or auto-retry.
     pub started_by: Option<String>,
+    /// How long each stage has worked, by its key.
+    pub times: std::collections::BTreeMap<String, convoy_core::stage_time::StageTime>,
     pub review: Option<convoy_core::pipeline::ReviewRun>,
     pub build_summary: Option<String>,
     pub plan_first: bool,
@@ -121,6 +123,7 @@ fn task_view(state: &convoy_core::model::State, task: &convoy_core::model::Task)
             .and_then(|project| project.task_retries)
             .unwrap_or(0),
         started_by: task.started_by.clone(),
+        times: task.times.clone(),
         review: task.review.clone(),
         build_summary: task.build_summary.clone(),
         plan_first: task.plan_first,

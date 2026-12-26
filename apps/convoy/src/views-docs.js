@@ -7,7 +7,7 @@
 import { icons } from "./icons.js";
 import { t } from "./i18n.js";
 import { button, escape, hint } from "./ui.js";
-import { markdown } from "./views-files.js";
+import { markdown } from "./markdown.js";
 import { state } from "./state.js";
 
 export const PROJECT_DOC = ".specdesk/PROJECT.md";

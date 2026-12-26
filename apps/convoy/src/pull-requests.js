@@ -84,7 +84,7 @@ export function prDialog(dialog) {
     const open = (pr?.threads ?? []).filter((thread) => !thread.resolved && !thread.outdated);
     const settled = (pr?.threads ?? []).length - open.length;
     body = `
-      ${view.error ? `<div class="qa-panel__findings">${escape(view.error)}</div>` : ""}
+      ${view.error ? `<div class="qa-panel__findings qa-panel__findings--raw">${escape(view.error)}</div>` : ""}
       <div class="pr-head">
         <span class="state__dot state__dot--${tone}"></span>
         <strong>${escape(t(words))}</strong>

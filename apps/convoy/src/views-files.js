@@ -7,6 +7,7 @@ import { anchorStyle } from "./views.js";
 
 import { icons } from "./icons.js";
 import { button, escape, empty } from "./ui.js";
+import { markdown } from "./markdown.js";
 import { language, t } from "./i18n.js";
 import { project, session, state } from "./state.js";
 import { annotate, annotateFile, commentBox, commentableLines, commentsBar } from "./review-comments.js";
@@ -310,48 +311,6 @@ export function highlight(text, language) {
       return `<span class="diff-line${kind ? ` diff-line--${kind}` : ""}">${escape(line)}</span>`;
     })
     .join("\n");
-}
-
-/// Basic Markdown, as in the other builds: headings, emphasis, code and list
-/// structure, nothing more.
-export function markdown(text) {
-  const inline = (value) =>
-    escape(value)
-      .replace(/`([^`]+)`/g, "<code>$1</code>")
-      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-      .replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>");
-
-  const out = [];
-  let inCode = false;
-  for (const line of String(text).split("\n")) {
-    if (line.startsWith("```")) {
-      out.push(inCode ? "</code></pre>" : '<pre class="md-code"><code>');
-      inCode = !inCode;
-      continue;
-    }
-    if (inCode) {
-      // A code block keeps its lines; the rest of the output is joined bare.
-      out.push(`${escape(line)}\n`);
-      continue;
-    }
-    const heading = /^(#{1,4})\s+(.*)$/.exec(line);
-    if (heading) {
-      const level = heading[1].length;
-      out.push(`<h${level}>${inline(heading[2])}</h${level}>`);
-      continue;
-    }
-    if (/^\s*[-*]\s+/.test(line)) {
-      out.push(`<li>${inline(line.replace(/^\s*[-*]\s+/, ""))}</li>`);
-      continue;
-    }
-    if (!line.trim()) {
-      out.push("<br />");
-      continue;
-    }
-    out.push(`<p>${inline(line)}</p>`);
-  }
-  if (inCode) out.push("</code></pre>");
-  return out.join("");
 }
 
 function commitBar(files) {

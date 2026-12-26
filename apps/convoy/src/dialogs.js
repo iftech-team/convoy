@@ -13,7 +13,7 @@ import {
   textInput,
   toggle,
 } from "./ui.js";
-import { markdown } from "./views-files.js";
+import { markdown } from "./markdown.js";
 import { TASK_MODES, agentName } from "./task-defaults.js";
 import { phaseLine, syncState, syncSummary } from "./views-planning.js";
 import { when } from "./views-history.js";
@@ -926,8 +926,8 @@ export function reviewPanel(task) {
         <span class="qa-panel__title">${escape(headline ? t(headline) : t("Fixing"))}</span>
         ${round}
       </div>
-      ${run?.findings ? `<div class="qa-panel__findings">${escape(run.findings)}</div>` : ""}
-      ${task.build_summary ? `<details><summary>${escape(t("What the builder reports"))}</summary><div class="qa-panel__findings">${escape(task.build_summary)}</div></details>` : ""}
+      ${run?.findings ? `<div class="qa-panel__findings">${markdown(run.findings)}</div>` : ""}
+      ${task.build_summary ? `<details><summary>${escape(t("What the builder reports"))}</summary><div class="qa-panel__findings">${markdown(task.build_summary)}</div></details>` : ""}
       <div class="qa-panel__actions">
         ${task.review_session_id ? button({ label: t("Open reviewer"), icon: "terminal", action: "review-open" }) : ""}
         ${canSkip ? button({ label: t("Skip review"), icon: "chevronRight", action: "review-skip", kind: "quiet" }) : ""}
@@ -954,7 +954,7 @@ export function publishPanel(task) {
         <span class="state__dot state__dot--${tone}"></span>
         <span class="qa-panel__title">${escape(t(headline))}</span>
       </div>
-      ${run?.error ? `<div class="qa-panel__findings">${escape(run.error)}</div>` : ""}
+      ${run?.error ? `<div class="qa-panel__findings qa-panel__findings--raw">${escape(run.error)}</div>` : ""}
       ${task.pr_title ? `<details><summary>${escape(task.pr_title)}</summary><div class="plan-text docs__render">${markdown(task.pr_body ?? "")}</div></details>` : ""}
       <div class="qa-panel__actions">
         ${task.pr_url ? button({ label: t("Open pull request"), icon: "open", data: { "task-pr": task.id } }) : ""}
@@ -1040,7 +1040,7 @@ export function qaPanel(task) {
         <span class="qa-panel__title">${escape(t(headline))}</span>
       </div>
       ${checks ? `<ul class="qa-panel__checks">${checks}</ul>` : ""}
-      ${run.findings ? `<div class="qa-panel__findings">${escape(run.findings)}</div>` : ""}
+      ${run.findings ? `<div class="qa-panel__findings">${markdown(run.findings)}</div>` : ""}
       ${actions ? `<div class="qa-panel__actions">${actions}</div>` : ""}
     </section>`;
 }

@@ -18,10 +18,10 @@ import { clipboardText } from "./osc52.js";
 
 const terminals = new Map();
 
-/// A link clicked in a terminal opens in the default browser. xterm's own
+/// A link clicked in a terminal or in Markdown opens in the default browser. xterm's own
 /// handlers would ask with window.confirm, which the dialog plugin turns into
 /// a command the window is not allowed, or navigate the webview away.
-function openLink(event, uri) {
+export function openLink(event, uri) {
   event?.preventDefault?.();
   if (!/^(https?|mailto):/i.test(uri)) return;
   invoke("plugin:opener|open_url", { url: uri }).catch(() => toast(t("Could not open the link")));

@@ -801,6 +801,9 @@ pub struct Task {
     /// `auto-retry`. Shown as why its agent runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_by: Option<String>,
+    /// How long each stage has worked ([`crate::stage_time`]).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub times: std::collections::BTreeMap<String, crate::stage_time::StageTime>,
     /// The run its builder reports on: the completion file it writes is
     /// named after it ([`crate::stage`]). Cleared once that is read.
     #[serde(rename = "stageRun", default, skip_serializing_if = "Option::is_none")]

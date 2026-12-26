@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PHASES, PHASE_LABELS, STEP_STATES, dropStatus, movable, prNumber, taskPhase, taskSteps } from "../../src/phase.js";
+import { PHASES, PHASE_LABELS, STEP_STATES, dropStatus, movable, prNumber, stepTime, taskPhase, taskSteps } from "../../src/phase.js";
 import { untranslated } from "./helpers.mjs";
 
 const task = (status, extra = {}) => ({ id: "t", status, round: 0, max_rounds: 2, session_id: "builder", ...extra });
@@ -144,6 +144,24 @@ test("a task's steps: which it uses, how far each got, which is current", () => 
   );
   assert.deepEqual(states(full), { plan: "passed", build: "passed", review: "passed", test: "passed", publish: "passed", document: "passed" });
   // The plan waits for you, and that step is the current one.
+  // The arrows: done behind where the task stands, its state there, idle ahead.
+  const arrows = (task, project) => taskSteps(task, project).map((step) => step.arrow).join(" ");
+  assert.equal(arrows(task("queued")), "done idle idle idle idle idle");
+  assert.equal(arrows(task("queued", { plan_first: true })), "idle idle idle idle idle idle");
+  assert.equal(arrows(task("building")), "done active idle idle idle idle");
+  assert.equal(arrows(task("review", { review: { status: "reviewing" } })), "done done active idle idle idle");
+  // Being fixed after a failed check: that failure lies ahead again.
+  assert.equal(arrows(task("building", { round: 1, qa: { status: "failed" } })), "done active idle idle idle idle");
+  assert.equal(arrows(task("attention", { qa: { status: "failed" } })), "done done done failed idle idle");
+  assert.equal(arrows(task("done", { pr_url: "https://github.com/a/b/pull/1" })), "done done done done idle idle");
+  // Each step's agent: the task's own, the project's reviewer or the other
+  // agent, and the QA agent, or none where only commands run.
+  const agents = (task, project) => Object.fromEntries(taskSteps(task, project).map((step) => [step.key, step.agent]));
+  assert.deepEqual(agents(task("queued", { agent: "claude" })), { plan: "claude", build: "claude", review: "codex", test: null, publish: "claude", document: "claude" });
+  assert.deepEqual(agents(task("queued", { agent: "acp:gemini", mode: "push" }), { review_agent: "deepseek", qa_agent: "codex" }), {
+    plan: "acp:gemini", build: "acp:gemini", review: "deepseek", test: "codex", publish: null, document: "acp:gemini",
+  });
+  assert.equal(agents(task("queued", { agent: "codex" })).review, "claude");
   const plan = taskSteps(task("plan_review", { plan_first: true, plan: { status: "waiting", session_id: "p" } }));
   assert.equal(plan[0].state, "you");
   assert.equal(plan.find((step) => step.current).key, "plan");
@@ -156,4 +174,16 @@ test("a task's steps: which it uses, how far each got, which is current", () => 
 
 test("every step state has its Russian", () => {
   assert.deepEqual(untranslated(Object.values(STEP_STATES)), []);
+});
+
+test("a step's time: earlier runs and the one at work", () => {
+  const now = Date.parse("2026-01-01T00:10:00Z");
+  const at = "2026-01-01T00:08:00Z";
+  assert.deepEqual(stepTime({ times: { build: { since: at, spent: 60 } } }, "build", now), { ms: 180000, since: now - 180000 });
+  assert.deepEqual(stepTime({ times: { build: { spent: 60 } } }, "build", now), { ms: 60000, since: null });
+  assert.equal(stepTime({ times: { build: { spent: 0 } } }, "build", now), null);
+  assert.equal(stepTime({}, "build", now), null);
+  // A task from before times were kept: its run says.
+  assert.deepEqual(stepTime({ qa: { started: at, finished: "2026-01-01T00:09:00Z" } }, "test", now), { ms: 60000, since: null });
+  assert.equal(stepTime({ qa: { started: at } }, "test", now), null);
 });
