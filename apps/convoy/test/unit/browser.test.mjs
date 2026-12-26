@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { address, consoleNote, elementNote, keyPress } from "../../src/browser-input.js";
+import { address, consoleNote, elementNote, fillsWindow, keyPress } from "../../src/browser-input.js";
+
+test("a page that fills its window was given no size, with a window frame or without", () => {
+  assert.ok(fillsWindow(1283, 1283));
+  assert.ok(fillsWindow(1267, 1283), "Windows");
+  for (const width of [390, 768, 1000, 1024, 1280, 1366, 1920]) assert.ok(!fillsWindow(width, 1283), String(width));
+});
 
 test("what is typed into the address field opens a page or searches", () => {
   for (const [typed, url] of [

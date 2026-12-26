@@ -8,7 +8,7 @@
 
 import { Channel } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { address, consoleNote, elementNote, keyPress, MAC } from "./browser-input.js";
+import { address, consoleNote, elementNote, fillsWindow, keyPress, MAC } from "./browser-input.js";
 import { anySession, attempt, call, state, toast } from "./state.js";
 import { invoke } from "./transport.js";
 import { icons } from "./icons.js";
@@ -320,6 +320,9 @@ export function installBrowser({ render, savePref, share, only = null }) {
   }
 
   function letGo(id) {
+    // Said outright: Chrome on Windows and Linux leaves the page the size this
+    // connection gave it, which its new window would take for an agent's.
+    if (ours.has(id)) send("Emulation.clearDeviceMetricsOverride", {}, sessions.get(id));
     send("Target.detachFromTarget", { sessionId: sessions.get(id) }, null);
     for (const known of [sessions, ours, theirs]) known.delete(id);
   }
@@ -340,9 +343,8 @@ export function installBrowser({ render, savePref, share, only = null }) {
     if (!width || !visible || id !== active || (laidOut && performance.now() - laidOut < 900)) return;
     const has = (known) => known && Math.abs(width - known[0]) < 2 && Math.abs(height - known[1]) < 2;
     if (has(theirs.get(id) ?? ours.get(id))) return;
-    // As wide as its window (1283, see convoy-core browser.rs): nobody gives
-    // the page a size.
-    if (width === across) withdraw();
+    // Nobody gives the page a size.
+    if (fillsWindow(width, across)) withdraw();
     else if (has(ours.get(id))) theirs.delete(id);
     else {
       theirs.set(id, [width, height]);

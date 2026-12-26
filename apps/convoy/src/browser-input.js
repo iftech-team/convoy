@@ -12,6 +12,15 @@ export function address(text) {
   return `https://www.google.com/search?q=${encodeURIComponent(value)}`;
 }
 
+/// Whether a page `width` wide, in a window `across` wide, was given no size: it
+/// fills the window. On Windows that has a frame on both sides, 16 pixels in all
+/// or near it. The window is 1283 wide (convoy-core browser.rs), so none of the
+/// widths this takes is one an agent would ask for.
+export function fillsWindow(width, across) {
+  const frame = across - width;
+  return frame === 0 || (frame >= 8 && frame <= 24);
+}
+
 export const MAC = /Mac/.test(globalThis.navigator?.platform ?? "");
 /// Chrome without a window has no menu, so on macOS it does not know these.
 const MAC_COMMANDS = {
