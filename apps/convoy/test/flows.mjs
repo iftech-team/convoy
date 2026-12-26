@@ -1530,8 +1530,15 @@ try {
   // The task's page shows each check under Test, the failed one's output open.
   await page.locator('.task-row[data-task="synced"]').click();
   await page.locator('.task-page .step--failed[data-step="test"]').waitFor();
-  // The steps run left to right on one line.
-  const marks = await page.locator(".task-page .step__mark").evaluateAll((all) => all.map((mark) => mark.getBoundingClientRect()).map(({ x, y }) => ({ x, y })));
+  // The step where the task stands shows its details, the others on a click.
+  const details = page.locator(".task-page .step-detail:visible");
+  assert.deepEqual(await details.evaluateAll((all) => all.map((node) => node.dataset.stepDetail)), ["build"]);
+  await page.locator('.task-page .step[data-step="test"] .step__mark').click();
+  await page.locator('.task-page .step--shown[data-step="test"]').waitFor();
+  assert.deepEqual(await details.evaluateAll((all) => all.map((node) => node.dataset.stepDetail)), ["test"]);
+  // The steps run left to right on one line. By their centres, which stay
+  // put while the opening animation scales them.
+  const marks = await page.locator(".task-page .step__mark").evaluateAll((all) => all.map((mark) => mark.getBoundingClientRect()).map(({ x, y, width, height }) => ({ x: Math.round(x + width / 2), y: Math.round(y + height / 2) })));
   assert(marks.length > 1 && marks.every((mark, index) => !index || (mark.x > marks[index - 1].x && mark.y === marks[0].y)), "the steps are not in a row");
   await page.locator('.task-page [data-step-detail="test"] .qa-panel', { hasText: "QA failed" }).waitFor();
   if (shots) await page.screenshot({ path: `${shots}/task-page-qa.png` });
@@ -1559,6 +1566,7 @@ try {
   await page.locator('.task-page [data-action="task-qa-run"]').click();
   await page.locator(".task-page .qa-panel", { hasText: "QA passed" }).waitFor();
   // Its document under Document: the type tag apart from the name.
+  await page.locator('.task-page .step[data-step="document"] .step__label').click();
   const docLine = page.locator('.task-page [data-step-detail="document"] .qa-check__line').first();
   const [kindRight, nameLeft] = await docLine.evaluate((line) => [line.querySelector(".doc-kind").getBoundingClientRect().right, line.querySelector(".qa-check__command").getBoundingClientRect().left]);
   assert(nameLeft - kindRight >= 6, `the PDF tag touches the name (${nameLeft - kindRight}px)`);
@@ -1654,6 +1662,13 @@ try {
   await page.locator('.task-page [data-step-detail="plan"] .plan-text h1', { hasText: "Plan" }).waitFor();
   if (shots) await page.waitForTimeout(300), await page.screenshot({ path: `${shots}/plan-review.png` });
   await page.locator("#plan-comment").fill("Cover logout too.");
+  // A step not begun has nothing to open; a render keeps the comment, and
+  // the keyboard opens a step too.
+  await page.locator('.task-page .step[data-step="review"]').click();
+  assert.equal(await page.locator('.task-page .step[data-step="review"] button, .task-page [data-step-detail="review"]').count(), 0);
+  await page.locator('.task-page .step[data-step="plan"] .step__label').press("Enter");
+  await page.locator('.task-page [data-step-detail="plan"]').waitFor();
+  assert.equal(await page.locator("#plan-comment").inputValue(), "Cover logout too.");
   await page.locator('.task-page [data-action="plan-changes"]').click();
   await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "plan_request_changes" && c.args.comment === "Cover logout too."));
   await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "terminal_paste" && c.args.text === "Revise the plan: Cover logout too."));

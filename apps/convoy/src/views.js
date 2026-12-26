@@ -343,6 +343,10 @@ export function contextMenu(menu) {
       state.projects.find((entry) => entry.id === task.project_id)?.qa
         ? item(t("Test now"), "task-qa", { icon: "checkCircle", enabled: !building && !["checking", "testing"].includes(task.qa?.status) })
         : "",
+      // The first publish: after it, the Publish step on the task's page has it.
+      task.mode !== "none" && !task.publish_run && !task.pr_url && ["review", "testing", "attention"].includes(task.status)
+        ? item(t("Publish now"), "task-publish", { icon: "open", enabled: !building })
+        : "",
       ["testing", "review", "pr", "done", "attention"].includes(task.status) && task.docs_run?.status !== "writing"
         ? item(task.docs?.length ? t("Write the document again") : t("Write the document"), "task-docs", { icon: "doc" })
         : "",
