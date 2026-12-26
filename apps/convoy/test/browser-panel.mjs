@@ -63,6 +63,8 @@ export async function browserPanel(page) {
     await page.locator("#browser-address").press("Enter");
     const title = (text) => page.locator('.browser__tab[aria-selected="true"]', { hasText: text }).waitFor();
     await title("Fixture");
+    // Chrome's first page is used, not left beside another.
+    assert.equal(await page.locator(".browser__tab").count(), 1);
     const screen = page.locator(".browser__screen");
     const click = (y) => screen.click({ position: { x: 60, y } });
     // What the page holds, read by a client of its own, as an agent would.

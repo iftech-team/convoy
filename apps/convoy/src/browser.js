@@ -219,6 +219,9 @@ export function installBrowser({ render, savePref, share, only = null }) {
     await send("Target.setDiscoverTargets", { discover: true }, null);
     if (!only) send("Browser.setDownloadBehavior", { behavior: "default", eventsEnabled: true }, null);
     if (only) return pages.has(only) ? select(only) : getCurrentWindow().close();
+    // Chrome that has only just started may still be opening its first page: one
+    // made here as well would stay behind as an empty tab.
+    for (let tries = 0; !pages.size && socket && tries < 20; tries++) await new Promise((resolve) => setTimeout(resolve, 100));
     if (!pages.size) await send("Target.createTarget", { url: "about:blank" }, null);
     ready = true;
     if (!active) await select(last());
