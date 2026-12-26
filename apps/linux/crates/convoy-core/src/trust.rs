@@ -35,9 +35,48 @@ pub fn approve(agent: Agent, directory: &Path, env: &BTreeMap<String, String>) {
                 .unwrap_or_else(|| home.join(".codex"));
             approve_codex(&dir.join("config.toml"), &folder)
         }
-        // ACP agents ask through the protocol, if at all.
+        // Known by its definition, not its kind: see [`approve_acp`].
         Agent::Acp => return,
     };
+}
+
+/// As [`approve`], for an ACP agent. Antigravity's terminal is the one known
+/// to ask; the rest ask through the protocol, if at all.
+pub fn approve_acp(agent: &crate::provider::acp_agents::AcpAgentDef, directory: &Path) {
+    if agent.registry.as_deref() == Some("antigravity-acp") {
+        let home = crate::storage::home(crate::Platform::current());
+        let _ = approve_antigravity(
+            &home.join(".gemini/antigravity-cli/settings.json"),
+            &directory.to_string_lossy(),
+        );
+    }
+}
+
+/// Antigravity lists the exact folders in `settings.json`:
+/// `trustedWorkspaces = ["<path>", …]`. A folder inside one is not covered.
+pub fn approve_antigravity(file: &Path, directory: &str) -> std::io::Result<bool> {
+    let mut root: Map<String, Value> = match std::fs::read_to_string(file) {
+        Ok(text) => match serde_json::from_str(&text) {
+            Ok(Value::Object(map)) => map,
+            // Something Convoy does not understand: leave it alone.
+            _ => return Ok(false),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Map::new(),
+        Err(error) => return Err(error),
+    };
+    let Some(trusted) = root
+        .entry("trustedWorkspaces")
+        .or_insert_with(|| Value::Array(Vec::new()))
+        .as_array_mut()
+    else {
+        return Ok(false);
+    };
+    if trusted.iter().any(|known| known == directory) {
+        return Ok(false);
+    }
+    trusted.push(directory.into());
+    write_atomically(file, &serde_json::to_string_pretty(&Value::Object(root))?)?;
+    Ok(true)
 }
 
 /// Claude keeps per-project state in `.claude.json`:

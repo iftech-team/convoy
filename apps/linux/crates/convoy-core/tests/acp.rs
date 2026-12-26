@@ -219,3 +219,84 @@ fn deepseek_fills_every_role_as_claude_on_its_account() {
     let review = convoy_core::review::handoff(&workspace, &builder, String::new()).unwrap();
     assert_eq!(review.profile_id, None);
 }
+
+/// A chat whose agent died before opening a conversation (no sign-in, no
+/// answer) was started, yet has nothing to reopen: it gets its brief again
+/// rather than an empty conversation.
+#[cfg(unix)]
+#[test]
+fn a_chat_that_never_opened_starts_with_its_brief_again() {
+    use convoy_core::session::{plan_chat_launch, plan_launch};
+    let fixture = fixture();
+    let (mut workspace, project) = fixture.with_project();
+    // Nothing is marked trusted in the user's own Antigravity.
+    workspace
+        .save_settings(convoy_core::workspace::SettingsPatch {
+            auto_trust: Some(false),
+            ..Default::default()
+        })
+        .unwrap();
+    let mut input = common::new_session(&project, Agent::Acp, "Review");
+    input.acp_agent = Some("antigravity".into());
+    input.prompt = "Review it.".into();
+    workspace.add_session(input).unwrap();
+    let id = workspace.state().sessions[0].id.clone();
+    let storage = convoy_core::Storage::new(fixture.path().join("state"));
+    let app = std::path::Path::new("/bin/convoy");
+
+    let first = plan_launch(&workspace, &storage, &id, app).unwrap();
+    convoy_core::session::mark_started(&mut workspace, &first).unwrap();
+    // Ran in a terminal, its id never learnt: the latest conversation.
+    let terminal = plan_launch(&workspace, &storage, &id, app).unwrap();
+    assert!(terminal.resume);
+    assert!(terminal.spec.args[1].ends_with("'agy' '--continue'"));
+
+    // Ran as a chat that never opened.
+    let record = convoy_core::chat::history::acp_file(&storage.acp_chats(), &id);
+    std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+    std::fs::write(&record, "").unwrap();
+    let chat = plan_chat_launch(&workspace, &storage, &id, app).unwrap();
+    assert_eq!(chat.first_prompt.as_deref(), Some("Review it."));
+    let terminal = plan_launch(&workspace, &storage, &id, app).unwrap();
+    assert!(terminal.spec.args[1].ends_with("'agy' '--prompt-interactive' 'Review it.'"));
+
+    // Once a conversation opened, that one is resumed.
+    convoy_core::session::record_provider_id(&mut workspace, &id, "c-1").unwrap();
+    let chat = plan_chat_launch(&workspace, &storage, &id, app).unwrap();
+    assert_eq!(chat.first_prompt, None);
+    let terminal = plan_launch(&workspace, &storage, &id, app).unwrap();
+    assert!(terminal.spec.args[1].ends_with("'agy' '--conversation' 'c-1'"));
+}
+
+/// Most agents of the registry speak ACP and have no terminal of their own.
+#[cfg(unix)]
+#[test]
+fn an_agent_without_a_terminal_starts_as_a_chat() {
+    use convoy_core::session::{plan_chat_launch, plan_launch};
+    let fixture = fixture();
+    let (mut workspace, project) = fixture.with_project();
+    let mut agent = convoy_core::provider::acp_agents::builtins().remove(1);
+    agent.id = "pi-acp".into();
+    agent.registry = Some("pi-acp".into());
+    agent.command = "npx".into();
+    agent.args = vec!["-y".into(), "pi-acp".into()];
+    agent.tui_command = None;
+    workspace
+        .update(move |state| {
+            state.settings.acp_agents.push(agent);
+            Ok(())
+        })
+        .unwrap();
+    let mut input = common::new_session(&project, Agent::Acp, "QA");
+    input.acp_agent = Some("pi-acp".into());
+    input.prompt = "Test it.".into();
+    workspace.add_session(input).unwrap();
+    let id = workspace.state().sessions[0].id.clone();
+    let storage = convoy_core::Storage::new(fixture.path().join("state"));
+    let app = std::path::Path::new("/bin/convoy");
+
+    let chat = plan_chat_launch(&workspace, &storage, &id, app).unwrap();
+    assert!(chat.launch.spec.args[1].ends_with("'npx' '-y' 'pi-acp'"));
+    assert_eq!(chat.first_prompt.as_deref(), Some("Test it."));
+    assert!(plan_launch(&workspace, &storage, &id, app).is_err());
+}
