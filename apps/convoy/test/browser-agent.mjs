@@ -188,5 +188,11 @@ try {
   chrome.kill();
   await gone;
   site.close();
-  rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  // Chrome's other processes may write there a moment longer; a temporary
+  // folder left behind is no failure.
+  try {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch (error) {
+    console.warn(`left behind: ${error.message}`);
+  }
 }
