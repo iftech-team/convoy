@@ -904,7 +904,7 @@ fn the_overview_shows_sessions_and_tasks_and_narrows_to_a_project() {
     assert!(seen.running);
     assert_eq!(seen.state.as_deref(), Some("waiting"));
     assert_eq!(seen.agent, "codex");
-    assert_eq!(seen.folder, dir.path());
+    assert_eq!(seen.folder, dir.path().canonicalize().unwrap());
     assert_eq!(all.tasks.len(), 1);
     assert_eq!(all.tasks[0].status, "queued");
     assert_eq!(all.tasks[0].session.as_deref(), Some(builder.as_str()));
