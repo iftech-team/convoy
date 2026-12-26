@@ -85,7 +85,7 @@ pub fn run() {
         .first()
         .is_some_and(|value| value == convoy_core::peers::mcp::FLAG)
     {
-        std::process::exit(convoy_core::peers::mcp::run_stdio());
+        std::process::exit(convoy_core::peers::mcp::run_stdio(&arguments[1..]));
     }
     // An agent's browser is this binary too, as an MCP server on stdio.
     if let [mode, profile, session, rest @ ..] = arguments.as_slice() {

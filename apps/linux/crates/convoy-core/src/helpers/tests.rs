@@ -600,7 +600,13 @@ fn the_command_line_talks_to_whoever_answers() {
     let tools = crate::peers::mcp::Session {
         context: cli::Context::from_env(&env).unwrap(),
         timing: timing.clone(),
+        told: Some("Your task.".into()),
     };
+    assert_eq!(
+        crate::mcp::Forward::instructions(&tools),
+        "Your task.",
+        "an agent's brief replaces the general words"
+    );
     let input = [
         serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
         serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "where_am_i"}}),

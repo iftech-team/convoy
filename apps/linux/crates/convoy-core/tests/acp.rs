@@ -301,21 +301,34 @@ fn an_agent_without_a_terminal_starts_as_a_chat() {
     assert!(plan_launch(&workspace, &storage, &id, app).is_err());
 }
 
-/// With the browser setting on, a terminal gets the browser too, without the
-/// user's own configuration of either agent being touched.
+/// A terminal is handed the browser, Convoy's own server and what the agent is
+/// told, without the user's own configuration of either agent being touched and
+/// with the session's secret in no command line and no file others can read.
 #[cfg(unix)]
 #[test]
-fn a_terminal_is_handed_the_browser() {
-    use convoy_core::session::plan_launch;
+fn a_terminal_is_handed_what_a_chat_is() {
+    use convoy_core::helpers::{ManagerLaunch, ENV_TOKEN};
+    use convoy_core::session::plan_launch_with;
+    use std::os::unix::fs::PermissionsExt;
+    let launch = ManagerLaunch {
+        token: "secret-token".into(),
+        bin: "/opt/convoy/convoy".into(),
+        requests: "/tmp/requests".into(),
+    };
     for name in ["opencode", "antigravity"] {
         let fixture = fixture();
         let (mut workspace, project) = fixture.with_project();
-        workspace
-            .save_settings(convoy_core::workspace::SettingsPatch {
-                auto_trust: Some(false),
-                ..Default::default()
-            })
-            .unwrap();
+        let set = |workspace: &mut convoy_core::Workspace, browser, connect| {
+            workspace
+                .save_settings(convoy_core::workspace::SettingsPatch {
+                    auto_trust: Some(false),
+                    agent_browser: Some(browser),
+                    connect_sessions: Some(connect),
+                    ..Default::default()
+                })
+                .unwrap();
+        };
+        set(&mut workspace, false, false);
         let mut input = common::new_session(&project, Agent::Acp, "Look");
         input.acp_agent = Some(name.into());
         input.prompt = "Look at it.".into();
@@ -323,51 +336,62 @@ fn a_terminal_is_handed_the_browser() {
         let id = workspace.state().sessions[0].id.clone();
         let storage = convoy_core::Storage::new(fixture.path().join("state"));
         let app = std::path::Path::new("/bin/convoy");
-        let command = |workspace: &convoy_core::Workspace| {
-            plan_launch(workspace, &storage, &id, app)
-                .unwrap()
-                .spec
-                .args[1]
-                .clone()
+        let plan = |workspace: &convoy_core::Workspace| {
+            plan_launch_with(workspace, &storage, &id, app, Some(&launch)).unwrap()
         };
         let folder = storage.telemetry().join(format!("{id}.antigravity"));
+        let read = |file: std::path::PathBuf| -> String {
+            let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{}", file.display());
+            std::fs::read_to_string(file).unwrap()
+        };
 
-        let bare = command(&workspace);
-        assert!(!bare.contains("--browser"), "{bare}");
-        assert!(!bare.contains("--standalone") && !folder.exists(), "{bare}");
+        let bare = plan(&workspace).spec.args[1].clone();
+        for part in ["--browser", "--session-mcp", "--standalone", "--add-dir"] {
+            assert!(!bare.contains(part), "{bare}");
+        }
 
-        workspace
-            .save_settings(convoy_core::workspace::SettingsPatch {
-                agent_browser: Some(true),
-                ..Default::default()
-            })
-            .unwrap();
-        let with = command(&workspace);
+        set(&mut workspace, true, true);
+        let with = plan(&workspace);
+        let command = &with.spec.args[1];
+        assert_eq!(with.env[ENV_TOKEN], "secret-token");
+        assert!(!command.contains("secret-token"), "{command}");
         let profile = storage.root().join("browser");
-        let args = serde_json::json!(["--browser", profile, id]);
         if name == "opencode" {
-            let config = serde_json::json!({ "mcp": { "convoy-browser": {
-                "type": "local",
-                "command": ["/bin/convoy", "--browser", profile, id],
-                "enabled": true,
-            } } });
+            let told = storage.telemetry().join(format!("{id}.opencode.md"));
+            let config = serde_json::json!({ "mcp": {
+                "convoy": {
+                    "type": "local",
+                    "command": ["/opt/convoy/convoy", "--session-mcp", told],
+                    "enabled": true,
+                    "timeout": 180_000,
+                },
+                "convoy-browser": {
+                    "type": "local",
+                    "command": ["/bin/convoy", "--browser", profile, id],
+                    "enabled": true,
+                },
+            } });
             let variable = format!("'OPENCODE_CONFIG_CONTENT={config}'");
-            assert!(with.contains(&variable), "{with}");
-            assert!(with.ends_with("'opencode' '--prompt' 'Look at it.'"));
+            assert!(command.contains(&variable), "{command}");
+            assert!(command.ends_with("'opencode' '--prompt' 'Look at it.'"));
+            assert!(read(told).starts_with("## Convoy\n"));
         } else {
             let start = format!(
                 "'agy' '--add-dir' '{}' '--prompt-interactive'",
                 folder.display()
             );
-            assert!(with.contains(&start), "{with}");
-            let plugin = folder.join(".agents/plugins/convoy-browser");
-            let read = |file| -> serde_json::Value {
-                serde_json::from_str(&std::fs::read_to_string(plugin.join(file)).unwrap()).unwrap()
-            };
-            assert_eq!(read("plugin.json")["name"], "convoy-browser");
-            let server = &read("mcp_config.json")["mcpServers"]["convoy-browser"];
-            assert_eq!(server["command"], "/bin/convoy");
-            assert_eq!(server["args"], args);
+            assert!(command.contains(&start), "{command}");
+            let plugin = folder.join(".agents/plugins/convoy");
+            assert!(read(plugin.join("rules/AGENTS.md")).starts_with("## Convoy\n"));
+            assert!(read(plugin.join("plugin.json")).contains("\"name\":\"convoy\""));
+            let config: serde_json::Value =
+                serde_json::from_str(&read(plugin.join("mcp_config.json"))).unwrap();
+            let servers = &config["mcpServers"];
+            assert_eq!(servers["convoy"]["args"][0], "--session-mcp");
+            assert_eq!(servers["convoy"]["env"][ENV_TOKEN], "secret-token");
+            let args = serde_json::json!(["--browser", profile, id]);
+            assert_eq!(servers["convoy-browser"]["args"], args);
         }
     }
 }
@@ -384,6 +408,10 @@ fn only_an_opencode_with_a_shared_server_is_told_to_run_alone() {
         command: "/bin/convoy".into(),
         args: Vec::new(),
         allowed: &[],
+    };
+    let handed = acp_agents::Handed {
+        browser: Some(&server),
+        ..Default::default()
     };
     let agents = acp_agents::builtins();
     let agent = agents.iter().find(|agent| agent.id == "opencode").unwrap();
@@ -403,7 +431,7 @@ fn only_an_opencode_with_a_shared_server_is_told_to_run_alone() {
         ];
         let mut env = Default::default();
         let argv =
-            acp_agents::with_browser(agent, argv, &server, fixture.path(), "s", &mut env).unwrap();
+            acp_agents::hand_over(agent, argv, handed, fixture.path(), "s", &mut env).unwrap();
         let output = std::process::Command::new(&argv[0])
             .args(&argv[1..])
             .output()

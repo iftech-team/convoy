@@ -346,49 +346,106 @@ pub fn terminal_command(
 /// Version 1 has no such flag, and no shared server either.
 const OPENCODE_ALONE: &str = r#"case "$("$0" --version 2>/dev/null)" in 1.*) exec "$0" "$@";; esac; exec "$0" --standalone "$@""#;
 
-/// `argv` of a terminal, with the browser handed to an agent known to take a
-/// server at its start: opencode in a variable, Antigravity as a plugin in a
-/// folder of Convoy's, written under `root`. Neither touches the user's own
-/// configuration. Any other agent gets it in a chat only.
-pub fn with_browser(
+/// What a session is given beside its command: Convoy's own server, the
+/// browser, and what it is told.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Handed<'a> {
+    pub own: Option<&'a crate::provider::mcp::SessionServer>,
+    pub browser: Option<&'a crate::provider::mcp::LocalServer>,
+    pub instructions: Option<&'a str>,
+}
+
+/// Whether [`hand_over`] knows how to reach this agent in a terminal. Any
+/// other gets what a session is given in a chat only.
+pub fn takes_in_terminal(agent: &AcpAgentDef) -> bool {
+    match agent.registry.as_deref() {
+        // A configuration the user gave this agent the same way is theirs.
+        Some("opencode") => !agent.env.contains_key("OPENCODE_CONFIG_CONTENT"),
+        Some("antigravity-acp") => true,
+        _ => false,
+    }
+}
+
+/// `argv` of a terminal, with `handed` given at its start: to opencode in a
+/// variable, to Antigravity as a plugin in a folder of Convoy's. Files go under
+/// `root`; neither agent's own configuration is touched.
+pub fn hand_over(
     agent: &AcpAgentDef,
     mut argv: Vec<String>,
-    server: &crate::provider::mcp::LocalServer,
+    handed: Handed<'_>,
     root: &std::path::Path,
     session_id: &str,
     env: &mut BTreeMap<String, String>,
 ) -> Result<Vec<String>> {
-    match agent.registry.as_deref() {
-        // A configuration the user gave this agent the same way is theirs.
-        Some("opencode") if !env.contains_key("OPENCODE_CONFIG_CONTENT") => {
-            let command: Vec<&String> = std::iter::once(&server.command)
-                .chain(&server.args)
-                .collect();
-            let config = serde_json::json!({ "mcp": { &server.name: {
-                "type": "local", "command": command, "enabled": true,
-            } } });
-            env.insert("OPENCODE_CONFIG_CONTENT".into(), config.to_string());
-            let alone = ["sh", "-c", OPENCODE_ALONE].map(str::to_string);
-            argv.splice(0..0, alone);
-        }
-        Some("antigravity-acp") => {
-            let folder = root.join(format!("{session_id}.antigravity"));
-            let plugin = folder.join(".agents/plugins").join(&server.name);
-            std::fs::create_dir_all(&plugin)?;
-            let manifest = serde_json::json!({
-                "name": server.name, "version": "1.0.0",
-                "description": "The browser beside this session in Convoy",
-            });
-            let servers = serde_json::json!({ "mcpServers": { &server.name: {
-                "command": server.command, "args": server.args,
-            } } });
-            std::fs::write(plugin.join("plugin.json"), manifest.to_string())?;
-            std::fs::write(plugin.join("mcp_config.json"), servers.to_string())?;
-            let folder = folder.to_string_lossy().into_owned();
-            argv.splice(1..1, ["--add-dir".to_string(), folder]);
-        }
-        _ => {}
+    use serde_json::{json, Map};
+    let nothing = handed.own.is_none() && handed.browser.is_none() && handed.instructions.is_none();
+    if nothing || !takes_in_terminal(agent) {
+        return Ok(argv);
     }
+    // They hold a session's secret or its task.
+    let write = |file: &std::path::Path, text: &str| -> Result<()> {
+        use std::io::Write;
+        Ok(crate::fs::create_private(file)?.write_all(text.as_bytes())?)
+    };
+    let mut servers = Map::new();
+    if agent.registry.as_deref() == Some("opencode") {
+        // The variable is on a command line for a moment, so the secret is not
+        // in it: opencode starts a server with its own environment. It takes
+        // instructions from a server, and version 2 from nowhere else.
+        if let Some(own) = handed.own {
+            let mut command = vec![own.command.clone()];
+            command.extend(own.args.iter().cloned());
+            if let Some(text) = handed.instructions {
+                std::fs::create_dir_all(root)?;
+                let file = root.join(format!("{session_id}.opencode.md"));
+                write(&file, text)?;
+                command.push(file.to_string_lossy().into_owned());
+            }
+            let server = json!({
+                "type": "local", "command": command, "enabled": true,
+                "timeout": crate::peers::mcp::TOOL_TIMEOUT * 1000,
+            });
+            servers.insert(own.name.clone(), server);
+        }
+        if let Some(browser) = handed.browser {
+            let command: Vec<_> = std::iter::once(&browser.command)
+                .chain(&browser.args)
+                .collect();
+            let server = json!({ "type": "local", "command": command, "enabled": true });
+            servers.insert(browser.name.clone(), server);
+        }
+        if servers.is_empty() {
+            return Ok(argv);
+        }
+        let config = json!({ "mcp": servers });
+        env.insert("OPENCODE_CONFIG_CONTENT".into(), config.to_string());
+        argv.splice(0..0, ["sh", "-c", OPENCODE_ALONE].map(str::to_string));
+        return Ok(argv);
+    }
+    if let Some(own) = handed.own {
+        let env: BTreeMap<_, _> = own.env.iter().cloned().collect();
+        let server = json!({ "command": own.command, "args": own.args, "env": env });
+        servers.insert(own.name.clone(), server);
+    }
+    if let Some(browser) = handed.browser {
+        let server = json!({ "command": browser.command, "args": browser.args });
+        servers.insert(browser.name.clone(), server);
+    }
+    let folder = root.join(format!("{session_id}.antigravity"));
+    let plugin = folder.join(".agents/plugins/convoy");
+    std::fs::create_dir_all(plugin.join("rules"))?;
+    let manifest = json!({
+        "name": "convoy", "version": "1.0.0",
+        "description": "What Convoy gives this session",
+    });
+    write(&plugin.join("plugin.json"), &manifest.to_string())?;
+    let config = json!({ "mcpServers": servers }).to_string();
+    write(&plugin.join("mcp_config.json"), &config)?;
+    // Written when empty too: an earlier start may have left one.
+    let rules = plugin.join("rules/AGENTS.md");
+    write(&rules, handed.instructions.unwrap_or_default())?;
+    let folder = folder.to_string_lossy().into_owned();
+    argv.splice(1..1, ["--add-dir".to_string(), folder]);
     Ok(argv)
 }
 

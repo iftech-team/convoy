@@ -138,7 +138,13 @@ off. There is nothing to choose per session (`convoy-core::peers`).
   `list_sessions`, `read_session`, `message_session`, `request_review`,
   `start_helper`, `wait_for_helpers`, `create_task`. The server speaks for one
   session, with a secret made at each launch; it reaches that session's project
-  only. An ACP agent in a terminal takes no servers, so it gets none of this.
+  only.
+- **In a terminal** an ACP agent is given servers only where Convoy knows how
+  (`acp_agents::hand_over`). opencode takes them in `OPENCODE_CONFIG_CONTENT`, run
+  with `--standalone` because its shared background server would not see that,
+  and is told its place by the `convoy` server. Antigravity takes them, and a
+  rule with its place, as a plugin in a folder of Convoy's added with
+  `--add-dir`. Any other ACP agent has all of this in chat only.
 - **Messages** say which session sent them, and that an agent is speaking. A
   running agent gets one at once, but never while it waits for you, nor over a
   line you have half typed: a terminal gets Enter only once it has shown the
@@ -177,11 +183,8 @@ A QA session is not asked about the browser on sites of this computer
 Settings → Agents → Browser lets the agents drive the same pages. Every session
 launched afterwards gets an MCP server, `convoy-browser`: this binary run as
 `--browser <profile> <session>`, which starts a pinned `chrome-devtools-mcp` through `npx`
-(`convoy-core::browser`). An ACP agent gets it in chat. In a terminal opencode
-gets it in `OPENCODE_CONFIG_CONTENT`, run with `--standalone` because its shared
-background server would not see that, and Antigravity as a plugin in a folder of
-Convoy's added with `--add-dir`; any other ACP agent has it in chat only
-(`acp_agents::with_browser`).
+(`convoy-core::browser`). An ACP agent gets it in chat, and opencode and
+Antigravity in a terminal too (see Sessions together).
 
 While an agent works in it, your clicks and typing are off, until a minute after
 its last call or the end of its turn. "Stop" over the page gives you control and stops every
