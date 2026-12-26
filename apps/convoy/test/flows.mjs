@@ -537,11 +537,17 @@ try {
   await page.keyboard.press(`${primary}+Digit0`);
   await page.locator(".toast", { hasText: "Terminal text 13 pt" }).waitFor();
   // Anywhere else they zoom the whole window, and ⌘0 brings it back.
-  await page.evaluate(() => document.activeElement?.blur());
-  await page.keyboard.press(`${primary}+Equal`);
+  // A render in between gives the terminal the keyboard back, so leaving it
+  // and the key are one step.
+  const zoomWindow = (code) =>
+    page.evaluate(([code, meta]) => {
+      document.activeElement?.blur();
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { code, metaKey: meta, ctrlKey: !meta, bubbles: true, cancelable: true }));
+    }, [code, primary === "Meta"]);
+  await zoomWindow("Equal");
   await page.locator(".toast", { hasText: "Interface zoom 110%" }).waitFor();
   assert.equal(await page.evaluate(() => localStorage.getItem("convoy.zoom.ui")), "1.1");
-  await page.keyboard.press(`${primary}+Digit0`);
+  await zoomWindow("Digit0");
   await page.locator(".toast", { hasText: "Interface zoom 100%" }).waitFor();
   assert.equal(await page.evaluate(() => localStorage.getItem("convoy.zoom.ui")), null);
   // ⌘E lists open terminals most recent first, the one on screen last.

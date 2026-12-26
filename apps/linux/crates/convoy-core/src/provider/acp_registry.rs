@@ -335,9 +335,10 @@ mod tests {
         );
 
         let opencode = definition(&agents[2], root).unwrap();
+        // As paths: Windows joins with a backslash.
         assert_eq!(
-            opencode.command,
-            "/data/acp-agents/bin/opencode/2.4.1/./opencode"
+            Path::new(&opencode.command),
+            Path::new("/data/acp-agents/bin/opencode/2.4.1/./opencode")
         );
         assert_eq!(opencode.args, vec!["acp"]);
         let install = opencode.binary.unwrap();

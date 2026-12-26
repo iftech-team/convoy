@@ -428,6 +428,9 @@ mod tests {
             ("GIT_COMMITTER_EMAIL", "t@t"),
         ];
         git.run(dir.path(), &["init", "-q", "-b", "main"]).unwrap();
+        // Git for Windows turns line ends into CRLF unless told not to.
+        git.run(dir.path(), &["config", "core.autocrlf", "false"])
+            .unwrap();
         fs::write(dir.path().join(".gitignore"), ".env\n").unwrap();
         fs::write(dir.path().join("a.txt"), "one\n").unwrap();
         git.run(dir.path(), &["add", "-A"]).unwrap();
