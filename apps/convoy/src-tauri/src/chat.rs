@@ -319,9 +319,12 @@ impl Chats {
         }
 
         let errors = Arc::new(Mutex::new(String::new()));
+        // Closes when stderr has been read to its end.
+        let (errors_done, errors_read) = mpsc::channel::<()>();
         if let Some(mut stderr) = stderr {
             let errors = Arc::clone(&errors);
             std::thread::spawn(move || {
+                let _done = errors_done;
                 let mut buffer = [0u8; 4096];
                 loop {
                     match stderr.read(&mut buffer) {
@@ -344,9 +347,13 @@ impl Chats {
         let id = id.to_string();
         std::thread::spawn(move || {
             let code = child.wait().map(|status| exit_code(&status)).unwrap_or(1);
-            // What the agent printed last is still worth showing. A tool it
-            // left running may hold stdout open, so this is not waited out.
+            // What the agent printed last, and why it died, is still worth
+            // showing. A tool it left running may hold the pipes open, so
+            // this is not waited out.
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
             let _ = reading.recv_timeout(Duration::from_secs(2));
+            let _ = errors_read
+                .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()));
             let how = chats.take(&id, code);
             let ready = handle
                 .driver
