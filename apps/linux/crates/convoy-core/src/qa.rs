@@ -409,8 +409,14 @@ pub fn brief(workspace: &Workspace, task_id: &str, verdict: &Path) -> Result<Str
     let project = workspace.project(&task.project_id)?;
     let instructions = crate::roles::brief(workspace.settings(), project, crate::model::Role::Qa);
     let context = crate::pipeline::task_context(workspace, task)?;
+    // An ACP agent in a terminal has none, so it is told "if".
+    let browser = if workspace.settings().agent_browser {
+        "If the change shows in a user interface and you have the convoy-browser tools, open it there and check it as a user would, the console and failed requests included. Start the app yourself if it is not running.\n"
+    } else {
+        ""
+    };
     let prompt = format!(
-        "You are QA for this task. {instructions}\n\
+        "You are QA for this task. {instructions}\n{browser}\
          Do not edit, commit or push anything.\n\n\
          ## Task\n{}\n\n{}\n{pr}{checks}{}{context}\n\
          {}\n\

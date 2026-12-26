@@ -655,7 +655,8 @@ export function reviewsView() {
 
 // -------------------------------------------------------------- workbench --
 
-export function workbench() {
+/// `beside` is the browser's panel, when it is open.
+export function workbench(beside = "") {
   const current = session();
   if (!current) return "";
   const git = state.settings.git_status === false ? null : state.git;
@@ -690,6 +691,7 @@ export function workbench() {
                 disabled: current.archived,
               })
         }
+        ${isRemote ? "" : button({ icon: "browser", action: "browser", kind: "quiet", title: t("Browser") })}
         ${current.worktree_removed ? "" : button({ icon: "preview", action: "preview", kind: "quiet", title: t("Preview…") })}
         ${current.worktree_removed ? "" : button({ icon: "history", action: "checkpoints", kind: "quiet", title: t("Checkpoints…") })}
         ${button({ icon: "bolt", action: "quick-menu", kind: "quiet", title: t("Quick commands") })}
@@ -709,7 +711,7 @@ export function workbench() {
             : ""
       }
       ${state.find ? findBar() : ""}
-      ${
+      <div class="workbench__body">${
         state.layout > 1
           ? panesView()
           : view === "chat"
@@ -717,7 +719,7 @@ export function workbench() {
             : shownAsTranscript(current)
               ? '<div class="chat-slot chat-slot--readonly" id="chat-host"></div>'
               : '<div class="term" id="terminal-host"></div>'
-      }
+      }${beside}</div>
     </div>`;
 }
 

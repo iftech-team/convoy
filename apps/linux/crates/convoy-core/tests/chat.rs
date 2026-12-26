@@ -614,6 +614,86 @@ fn real_agents_chat_approve_and_finish_a_turn() {
     }
 }
 
+/// The agents' browser is this binary, started by the agent: only when the
+/// setting is on, and in each agent's own way of naming such a server.
+#[cfg(unix)]
+#[test]
+fn the_browser_setting_hands_every_launch_the_browser() {
+    use convoy_core::session::plan_launch;
+
+    let exe = std::path::Path::new("/bin/convoy");
+    for agent in [Agent::Claude, Agent::Codex] {
+        let (fixture, mut workspace, id) = prepared(agent, false);
+        let storage = Storage::new(fixture.path().join("state"));
+        let bare = plan_launch(&workspace, &storage, &id, exe).unwrap();
+        assert!(bare.mcp_flags.is_empty() && bare.browser.is_none());
+
+        workspace
+            .save_settings(SettingsPatch {
+                agent_browser: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let profile = storage
+            .root()
+            .join("browser")
+            .to_string_lossy()
+            .into_owned();
+        let terminal = plan_launch(&workspace, &storage, &id, exe).unwrap();
+        let chat = plan_chat_launch(&workspace, &storage, &id, exe).unwrap();
+        for plan in [&terminal, &chat.launch] {
+            match agent {
+                Agent::Claude => {
+                    let text = std::fs::read_to_string(&plan.mcp_flags[1]).unwrap();
+                    let config: Value = serde_json::from_str(&text).unwrap();
+                    assert_eq!(
+                        config["mcpServers"]["convoy-browser"],
+                        serde_json::json!({"type": "stdio", "command": "/bin/convoy", "args": ["--browser", profile, id]})
+                    );
+                }
+                _ => {
+                    let args = format!(
+                        "mcp_servers.convoy-browser.args=[\"--browser\", {profile:?}, {id:?}]"
+                    );
+                    assert!(plan.mcp_flags.contains(&args), "{:?}", plan.mcp_flags);
+                    assert!(plan.spec.args[1].contains(&args), "{}", plan.spec.args[1]);
+                }
+            }
+        }
+        // QA is not asked about it, on this computer's sites; nor held to
+        // them when it skips every question.
+        for yolo in [false, true] {
+            workspace
+                .save_settings(SettingsPatch {
+                    yolo_claude: Some(yolo),
+                    yolo_codex: Some(yolo),
+                    ..Default::default()
+                })
+                .unwrap();
+            workspace
+                .update(|state| {
+                    state.sessions[0].qa_of = Some("t".into());
+                    Ok(())
+                })
+                .unwrap();
+            let qa = plan_launch(&workspace, &storage, &id, exe).unwrap();
+            let local = qa.browser.unwrap().args.last().unwrap() == "local";
+            let allowed = match agent {
+                Agent::Claude => "--allowedTools=mcp__convoy-browser__browser_control,",
+                _ => "mcp_servers.convoy-browser.tools={ browser_control = { approval_mode = \"approve\" }, ",
+            };
+            let flags = qa.mcp_flags.join(" ");
+            assert_eq!((local, flags.contains(allowed)), (!yolo, !yolo), "{flags}");
+            assert!(!flags.contains("allow_site"), "{flags}");
+        }
+        // An ACP agent takes it in its session request.
+        let servers =
+            convoy_core::provider::acp_agents::mcp_servers(&[], terminal.browser.as_ref());
+        assert_eq!(servers[0]["name"], "convoy-browser");
+        assert_eq!(servers[0]["args"][1], profile.as_str());
+    }
+}
+
 /// A saved Peshbar connection reaches every launch as an MCP server: Claude
 /// through an owner-only `--mcp-config` file, Codex through `-c` overrides
 /// and an environment variable. The token is never on the command line.

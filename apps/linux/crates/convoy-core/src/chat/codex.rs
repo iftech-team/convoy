@@ -109,6 +109,8 @@ struct Pending {
     id: Value,
     available: Vec<Value>,
     amendment: Option<Value>,
+    /// Asked as an MCP question, which is answered in that protocol's words.
+    elicitation: bool,
 }
 
 /// The client side of one app-server conversation.
@@ -308,6 +310,22 @@ impl CodexClient {
         let Some(pending) = self.pending.remove(request) else {
             bail!("This request was already answered.")
         };
+        let resolved = ChatEvent::ApprovalResolved {
+            request: request.to_string(),
+        };
+        if pending.elicitation {
+            let allowed = decision != Decision::Deny;
+            let mut result = json!({
+                "action": if allowed { "accept" } else { "decline" },
+                "content": allowed.then(|| json!({})),
+            });
+            if decision == Decision::Always {
+                // For this tool. Its "always" would write the user's config.
+                result["_meta"] = json!({ "persist": "session" });
+            }
+            let answer = json!({ "id": pending.id, "result": result });
+            return Ok((answer.to_string(), resolved));
+        }
         let offered = |name: &str| {
             pending.available.is_empty()
                 || pending
@@ -328,9 +346,7 @@ impl CodexClient {
         };
         Ok((
             json!({ "id": pending.id, "result": { "decision": decision } }).to_string(),
-            ChatEvent::ApprovalResolved {
-                request: request.to_string(),
-            },
+            resolved,
         ))
     }
 
@@ -453,7 +469,29 @@ impl CodexClient {
             .cloned()
             .unwrap_or_default();
         let reason = params.get("reason").and_then(Value::as_str).unwrap_or("");
+        // A tool of an MCP server, such as the browser. Such a server's own
+        // questions come the same way and are refused below.
+        let elicitation = method == "mcpServer/elicitation/request"
+            && params.pointer("/_meta/codex_approval_kind") == Some(&json!("mcp_tool_call"));
         let (kind, title, detail) = match method {
+            _ if elicitation => {
+                let name = |pointer| params.pointer(pointer).and_then(Value::as_str);
+                (
+                    ApprovalKind::Tool,
+                    format!(
+                        "{}: {}",
+                        name("/serverName").unwrap_or("MCP"),
+                        name("/_meta/tool_name").unwrap_or("tool")
+                    ),
+                    clip_head(
+                        &params
+                            .pointer("/_meta/tool_params")
+                            .and_then(|input| serde_json::to_string_pretty(input).ok())
+                            .unwrap_or_default(),
+                        DETAIL_LIMIT,
+                    ),
+                )
+            }
             "item/commandExecution/requestApproval" => {
                 let command = command_text(params);
                 let detail = if reason.is_empty() {
@@ -486,17 +524,25 @@ impl CodexClient {
             }
         };
         let amendment = params.get("proposedExecpolicyAmendment").cloned();
-        let always = available.is_empty()
-            || available.iter().any(|choice| {
-                choice.as_str() == Some("acceptForSession")
-                    || choice.get("acceptWithExecpolicyAmendment").is_some()
-            });
+        let always = if elicitation {
+            params
+                .pointer("/_meta/persist")
+                .and_then(Value::as_array)
+                .is_some_and(|scopes| scopes.contains(&json!("session")))
+        } else {
+            available.is_empty()
+                || available.iter().any(|choice| {
+                    choice.as_str() == Some("acceptForSession")
+                        || choice.get("acceptWithExecpolicyAmendment").is_some()
+                })
+        };
         self.pending.insert(
             request.clone(),
             Pending {
                 id: id.clone(),
                 available,
                 amendment,
+                elicitation,
             },
         );
         events.push(ChatEvent::Approval {
@@ -1052,6 +1098,58 @@ mod tests {
         let (line, _) = codex.answer("8", Decision::Always).unwrap();
         assert!(line.contains("\"acceptForSession\""));
         assert!(codex.answer("8", Decision::Always).is_err());
+    }
+
+    /// As Codex 0.178 asks before a tool of an MCP server.
+    #[test]
+    fn an_mcp_tool_is_asked_about_and_answered_in_its_own_words() {
+        let ask = |id: i64, meta: Value| {
+            json!({ "id": id, "method": "mcpServer/elicitation/request", "params": {
+                "threadId": "t", "serverName": "convoy-browser", "mode": "form", "_meta": meta,
+                "message": "Allow?", "requestedSchema": { "type": "object", "properties": {} }
+            } })
+            .to_string()
+        };
+        let tool = json!({
+            "codex_approval_kind": "mcp_tool_call", "persist": ["session", "always"],
+            "tool_name": "allow_site", "tool_params": { "url": "https://example.com" }
+        });
+        let mut codex = client();
+        for (id, decision, result) in [
+            (
+                0,
+                Decision::Allow,
+                json!({ "action": "accept", "content": {} }),
+            ),
+            (
+                1,
+                Decision::Deny,
+                json!({ "action": "decline", "content": null }),
+            ),
+            (
+                2,
+                Decision::Always,
+                json!({ "action": "accept", "content": {}, "_meta": { "persist": "session" } }),
+            ),
+        ] {
+            let events = codex.feed(&ask(id, tool.clone()));
+            assert!(
+                matches!(
+                    &events[0],
+                    ChatEvent::Approval { kind: ApprovalKind::Tool, title, detail, always: true, .. }
+                        if title == "convoy-browser: allow_site" && detail.contains("example.com")
+                ),
+                "{events:?}"
+            );
+            let (line, _) = codex.answer(&id.to_string(), decision).unwrap();
+            let answer: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(answer, json!({ "id": id, "result": result }));
+        }
+
+        // A server's own form has nowhere to be filled in.
+        codex.take_outgoing();
+        assert!(codex.feed(&ask(3, json!({}))).is_empty());
+        assert!(codex.take_outgoing()[0].contains("Not supported"));
     }
 
     #[test]

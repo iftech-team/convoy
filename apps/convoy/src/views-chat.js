@@ -888,6 +888,12 @@ export function insertDraft(id, text, { replace = false } = {}) {
   if (host.root.isConnected) input.focus();
 }
 
+/// A picture put into a chat's composer, not sent.
+export function addImage(id, image) {
+  chatOf(id).images.push(image);
+  refresh(id);
+}
+
 /// Sends text as the user would, from a quick command.
 export async function sendText(id, text) {
   const host = hostFor(id);

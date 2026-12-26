@@ -1,0 +1,444 @@
+/* The browser beside a session (browser.js). */
+
+.workbench__body {
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workbench__body > :first-child {
+  min-width: 0;
+}
+
+.browser-dock {
+  position: relative;
+  flex: none;
+  /* The session keeps a usable width in a narrow window. */
+  max-width: calc(100% - 280px);
+  border-left: 1px solid var(--border);
+}
+
+/* Over the session, which keeps its size and goes on underneath. */
+.browser-dock--wide {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-sticky);
+  /* Over the width dragged, which is set on the element. */
+  width: auto !important;
+  max-width: none;
+  border-left: 0;
+}
+
+.browser-dock--wide .browser-dock__grip {
+  display: none;
+}
+
+.browser-window {
+  height: 100vh;
+}
+
+.browser-dock__grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 6px;
+  z-index: var(--z-sticky);
+  cursor: col-resize;
+}
+
+.browser-dock__grip:hover {
+  background: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.browser-dock__host,
+.browser {
+  height: 100%;
+}
+
+.browser {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.browser__top,
+.browser__bar,
+.browser__note {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: var(--space-1-5) var(--space-2-5);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.browser__top[hidden],
+.browser__control[hidden],
+.browser__note[hidden],
+.browser__status[hidden] {
+  display: none;
+}
+
+.browser__control {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  padding: var(--space-1-5) var(--space-2-5);
+  border-top: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.browser__control,
+.browser__note {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.browser__control > span,
+.browser__note > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.browser__tabs {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.browser__tab {
+  display: flex;
+  align-items: center;
+  flex: 0 1 180px;
+  min-width: 72px;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+}
+
+.browser__tab:hover,
+.browser__tab[aria-selected="true"] {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.browser__tab button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.browser__tab-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  overflow: hidden;
+}
+
+.browser__tab-title :is(img, svg) {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.browser__tab-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browser__tab-close {
+  display: grid;
+  place-items: center;
+  padding: var(--space-1);
+}
+
+.browser__where {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.browser__where:focus-within {
+  border-color: var(--accent);
+}
+
+.browser__where .browser__address {
+  border: 0;
+  background: transparent;
+  outline: none;
+}
+
+/* Until it is typed in, the address is shown by the element over it. */
+.browser:not(.browser--blank) .browser__address:not(:focus) {
+  color: transparent;
+}
+
+.browser__address:focus ~ .browser__shown {
+  display: none;
+}
+
+.browser__shown {
+  position: absolute;
+  inset: 0 36px;
+  align-content: center;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-base);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.browser__shown b {
+  color: var(--text);
+  font-weight: inherit;
+}
+
+.browser__address,
+.browser__prompt {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-base);
+}
+
+.browser__screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  /* A page without a background of its own is white. */
+  background: var(--page);
+}
+
+.browser__sheet {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  margin: auto;
+}
+
+/* A device's size leaves room around the page. */
+.browser__sheet[style*="width"] {
+  position: absolute;
+  inset: 0;
+}
+
+.browser__screen:has(.browser__sheet[style*="width"]) {
+  background: var(--bg-subtle);
+}
+
+.browser--picking .browser__sheet {
+  cursor: crosshair;
+}
+
+.browser__mark {
+  position: absolute;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  pointer-events: none;
+}
+
+.browser__bar [aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.browser__comment {
+  position: absolute;
+  z-index: var(--z-raised);
+  width: min(320px, calc(100% - 16px));
+  padding: var(--space-2-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-overlay);
+  cursor: default;
+}
+
+.browser__comment textarea {
+  width: 100%;
+  resize: none;
+}
+
+.browser__comment-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.browser__more {
+  position: absolute;
+  right: var(--space-2-5);
+  left: auto;
+  z-index: var(--z-flyout);
+  max-height: calc(100% - 100px);
+  overflow-y: auto;
+}
+
+.browser__more [aria-checked="true"] {
+  color: var(--accent);
+  font-weight: var(--weight-semibold);
+}
+
+.browser__group {
+  padding: var(--space-2) var(--space-2-5) var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.browser__zoom {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.browser__zoom b {
+  min-width: 44px;
+  color: var(--text);
+  text-align: center;
+}
+
+.browser__frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: top left;
+  user-select: none;
+}
+
+.browser__frame:not([src]) {
+  visibility: hidden;
+}
+
+/* Takes the keyboard for the page; never seen. */
+.browser__keys {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  resize: none;
+  pointer-events: none;
+}
+
+.browser__screen:has(.browser__keys:focus-visible) {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.browser__status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-2-5);
+  padding: var(--space-4);
+  background: var(--bg);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.browser__menu {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  max-height: 60%;
+  overflow-y: auto;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  box-shadow: var(--shadow-overlay);
+}
+
+.browser__menu button {
+  flex: none;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-base);
+  text-align: left;
+}
+
+.browser__menu button:is(:hover, :focus-visible, [aria-selected="true"]) {
+  background: var(--bg-hover);
+}
+
+.browser__menu button:disabled {
+  color: var(--text-faint);
+}
+
+/* An agent works in the page: the user only watches. */
+.browser--locked .browser__screen {
+  cursor: not-allowed;
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.browser__stop {
+  position: absolute;
+  bottom: var(--space-4);
+  left: 50%;
+  transform: translateX(-50%);
+  height: 40px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-lg);
+  box-shadow: var(--shadow-overlay);
+  cursor: pointer;
+}
+
+/* The icon's square fills less than half of it. */
+.browser__stop svg {
+  width: 30px;
+  height: 30px;
+  margin: 0 calc(-1 * var(--space-2));
+}
+
+.browser__stop[hidden] {
+  display: none;
+}
+
+/* Nothing covers the button that stops an agent. */
+body:has(.browser--locked) .toasts {
+  bottom: calc(var(--status-height) + 72px);
+}

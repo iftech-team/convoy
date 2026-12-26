@@ -29,6 +29,17 @@ pub struct McpServer {
     pub workspace: Option<String>,
 }
 
+/// A server the agent starts itself and talks to on stdin and stdout, such
+/// as the browser ([`crate::browser`]). It holds no secret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalServer {
+    pub name: String,
+    pub command: String,
+    pub args: Vec<String>,
+    /// Its tools the agent uses without asking.
+    pub allowed: &'static [&'static str],
+}
+
 impl McpServer {
     /// The headers beside the token: the workspace, when there is one.
     fn headers(&self) -> Vec<(&'static str, String)> {
@@ -107,7 +118,7 @@ pub fn config_path(root: &Path, session_id: &str) -> PathBuf {
     root.join(format!("{session_id}.mcp.json"))
 }
 
-/// What a launch adds for `servers`: Claude gets `--mcp-config` with an
+/// What a launch adds for `servers` and `local`: Claude gets `--mcp-config` with an
 /// owner-only file written under `root`; Codex gets `-c mcp_servers.…` and the
 /// tokens in `env`. Nothing when there are no servers, and a stale Claude
 /// file from an earlier launch is removed then. The tools of Convoy's own
@@ -117,11 +128,12 @@ pub fn flags(
     agent: Agent,
     servers: &[McpServer],
     own: Option<&SessionServer>,
+    local: Option<&LocalServer>,
     root: &Path,
     session_id: &str,
     env: &mut BTreeMap<String, String>,
 ) -> Result<Vec<String>> {
-    if servers.is_empty() && own.is_none() {
+    if servers.is_empty() && own.is_none() && local.is_none() {
         if agent == Agent::Claude {
             let _ = std::fs::remove_file(config_path(root, session_id));
         }
@@ -155,15 +167,29 @@ pub fn flags(
                     json!({ "type": "stdio", "command": own.command, "args": own.args, "env": env }),
                 );
             }
+            if let Some(server) = local {
+                entries.insert(
+                    server.name.clone(),
+                    json!({ "type": "stdio", "command": server.command, "args": server.args }),
+                );
+            }
             std::fs::create_dir_all(root)?;
             let file = config_path(root, session_id);
             let mut handle = crate::fs::create_private(&file)?;
             handle
                 .write_all(serde_json::to_string(&json!({ "mcpServers": entries }))?.as_bytes())?;
             let mut flags = vec!["--mcp-config".into(), file.to_string_lossy().into_owned()];
-            if let Some(own) = own {
+            let allowed: Vec<String> = own
+                .iter()
+                .map(|own| format!("mcp__{}", own.name))
+                .chain(local.iter().flat_map(|server| {
+                    let tool = |tool: &&str| format!("mcp__{}__{tool}", server.name);
+                    server.allowed.iter().map(tool)
+                }))
+                .collect();
+            if !allowed.is_empty() {
                 // One argument: the flag takes a list and would go on.
-                flags.push(format!("--allowedTools=mcp__{}", own.name));
+                flags.push(format!("--allowedTools={}", allowed.join(",")));
             }
             Ok(flags)
         }
@@ -217,6 +243,28 @@ pub fn flags(
                         .collect();
                     flags.push("-c".into());
                     flags.push(format!("{key}.http_headers={{ {} }}", table.join(", ")));
+                }
+            }
+            if let Some(server) = local {
+                let key = format!("mcp_servers.{}", toml_key(&server.name));
+                let args: Vec<String> = server.args.iter().map(|arg| toml_string(arg)).collect();
+                for setting in [
+                    format!("{key}.command={}", toml_string(&server.command)),
+                    format!("{key}.args=[{}]", args.join(", ")),
+                    // Its first start downloads it; Codex waits 10 seconds.
+                    format!("{key}.startup_timeout_sec=60"),
+                ] {
+                    flags.push("-c".into());
+                    flags.push(setting);
+                }
+                if !server.allowed.is_empty() {
+                    let tools: Vec<String> = server
+                        .allowed
+                        .iter()
+                        .map(|tool| format!("{tool} = {{ approval_mode = \"approve\" }}"))
+                        .collect();
+                    flags.push("-c".into());
+                    flags.push(format!("{key}.tools={{ {} }}", tools.join(", ")));
                 }
             }
             Ok(flags)
@@ -302,7 +350,16 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let servers = servers(&[peshbar("a", None, TrackerAuth::ApiKey, "1|secret")], None);
         let mut env = BTreeMap::new();
-        let flags = flags(Agent::Claude, &servers, None, root.path(), "s1", &mut env).unwrap();
+        let flags = flags(
+            Agent::Claude,
+            &servers,
+            None,
+            None,
+            root.path(),
+            "s1",
+            &mut env,
+        )
+        .unwrap();
 
         let file = config_path(root.path(), "s1");
         assert_eq!(
@@ -338,7 +395,16 @@ mod tests {
     }
 
     fn flags_for_none(root: &Path) -> Vec<String> {
-        flags(Agent::Claude, &[], None, root, "s1", &mut BTreeMap::new()).unwrap()
+        flags(
+            Agent::Claude,
+            &[],
+            None,
+            None,
+            root,
+            "s1",
+            &mut BTreeMap::new(),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -346,7 +412,16 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let servers = servers(&[peshbar("a", None, TrackerAuth::ApiKey, "1|secret")], None);
         let mut env = BTreeMap::new();
-        let flags = flags(Agent::Codex, &servers, None, root.path(), "s1", &mut env).unwrap();
+        let flags = flags(
+            Agent::Codex,
+            &servers,
+            None,
+            None,
+            root.path(),
+            "s1",
+            &mut env,
+        )
+        .unwrap();
 
         assert_eq!(
             flags,
@@ -405,6 +480,7 @@ mod tests {
             Agent::Claude,
             &servers,
             None,
+            None,
             root.path(),
             "s1",
             &mut BTreeMap::new(),
@@ -425,6 +501,7 @@ mod tests {
         let codex = flags(
             Agent::Codex,
             &servers,
+            None,
             None,
             root.path(),
             "s2",

@@ -9,6 +9,7 @@
 pub mod accounts;
 pub mod ansi;
 pub mod automations;
+pub mod browser;
 pub mod budget;
 pub mod chat;
 pub mod cleanup;

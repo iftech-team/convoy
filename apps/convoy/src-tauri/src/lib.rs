@@ -6,6 +6,7 @@
 //! core and a web view — commands in, events out.
 
 mod automations;
+mod browser;
 mod budget;
 mod chat;
 mod cleanup;
@@ -86,6 +87,13 @@ pub fn run() {
     {
         std::process::exit(convoy_core::peers::mcp::run_stdio());
     }
+    // An agent's browser is this binary too, as an MCP server on stdio.
+    if let [mode, profile, session, rest @ ..] = arguments.as_slice() {
+        if mode == "--browser" {
+            let profile = std::path::Path::new(profile);
+            std::process::exit(convoy_core::browser::run_stdio(profile, session, rest));
+        }
+    }
     // A manager's agent starts, waits for and reads its helpers this way.
     // It needs the running app, but never a window of its own.
     if arguments.first().is_some_and(|value| value == "--session") {
@@ -109,6 +117,10 @@ pub fn run() {
         // is ⌘Q, which asks first (below). Elsewhere closing the window
         // quits, so it asks first when agents are running.
         .on_window_event(|window, event| {
+            // A page in a window of its own does not outlive Convoy's.
+            if matches!(event, tauri::WindowEvent::Destroyed) && window.label() == "main" {
+                browser::close_windows(window.app_handle());
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 // A window on another host just closes.
                 if window.label() != "main" {
@@ -132,6 +144,7 @@ pub fn run() {
         .manage(commands::Workspace::new())
         .manage(tasks::Trackers::default())
         .manage(preview::Previews::default())
+        .manage(browser::Browser::default())
         .manage(commands::Repositories::default())
         .manage(power::KeepAwake::default())
         .manage(monitor::Reports::default())
@@ -231,6 +244,10 @@ pub fn run() {
             preview::preview_status,
             preview::preview_start,
             preview::preview_stop,
+            browser::browser_open,
+            browser::browser_send,
+            browser::browser_control,
+            browser::browser_window,
             mcp::mcp_status,
             mcp::mcp_decide,
             mcp::mcp_forget,
@@ -402,8 +419,11 @@ pub fn run() {
                     }
                 }
             }
-            // The apps started for preview go with Convoy.
-            tauri::RunEvent::Exit => preview::stop_all(app),
+            // The apps started for preview go with Convoy, and its browser.
+            tauri::RunEvent::Exit => {
+                preview::stop_all(app);
+                browser::close(app);
+            }
             // The Dock icon clicked while the window is hidden.
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => {

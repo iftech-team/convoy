@@ -8,7 +8,7 @@ import { presetPatch } from "./presets.js";
 import { sessionLabel } from "./session-state.js";
 import { icons } from "./icons.js";
 import { getVersion } from "@tauri-apps/api/app";
-import { emitLocal, invoke, isRemote, listen, remoteName } from "./transport.js";
+import { emitLocal, emitTo, invoke, isRemote, listen, listenLocal, remoteName } from "./transport.js";
 import { open as openDialogNative, save as saveDialogNative } from "@tauri-apps/plugin-dialog";
 import {
   applyTheme,
@@ -62,7 +62,7 @@ import { chooseTheme } from "./themes.js";
 import { applyMonoFont, chooseMonoFont, setCustomMonoFont } from "./fonts.js";
 import { dialogView, effortLevels, sweepChoices, sweepGroups, sweepProject, sweepVisible } from "./dialogs.js";
 import * as terminal from "./terminal.js";
-import { answer, chatEvent, chatExited, chatSnapshot, chatText, dropFiles, historyChanged, insertDraft, mountChat, reloadHistories, rememberScroll, syncApprovals, sendText, shownAsTranscript, viewOf, waitingFor } from "./views-chat.js";
+import { addImage, answer, chatEvent, chatExited, chatSnapshot, chatText, dropFiles, historyChanged, insertDraft, mountChat, reloadHistories, rememberScroll, syncApprovals, sendText, shownAsTranscript, viewOf, waitingFor } from "./views-chat.js";
 import { inboxItems } from "./views-inbox.js";
 import {
   header,
@@ -107,6 +107,7 @@ import { installMcp } from "./mcp-connect.js";
 import { installHandoff } from "./handoff.js";
 import { cleanedLabel, installCleanup } from "./cleanup.js";
 import { installPreview } from "./preview.js";
+import { installBrowser } from "./browser.js";
 import { listening, toggleDictation } from "./voice.js";
 import { commentFrom, commentsMessage } from "./review-comments.js";
 import { commentTarget } from "./views-files.js";
@@ -137,6 +138,11 @@ const handoff = installHandoff({
   openModal: (dialog) => openModal(dialog),
   openSession: (id) => openSession(id),
   loadWorkspace: () => loadWorkspace(),
+});
+const browser = installBrowser({
+  render: () => render(),
+  savePref: (patch) => savePref(patch),
+  share: (what) => shareFromBrowser(what),
 });
 const cleanup = installCleanup({
   render: () => render(),
@@ -214,7 +220,7 @@ function content() {
     </div>`;
   }
   if (state.page === "project" && state.projectDraft) return projectSettingsPage();
-  if (state.sessionId) return workbench();
+  if (state.sessionId) return workbench(browser.dock());
   switch (state.tab) {
     case "reviews":
       return reviewsView();
@@ -852,6 +858,7 @@ function render() {
     sidebarAnimCleanup = null;
   }
 
+  const browsing = browser.holdsFocus();
   replacing = true;
   try {
     app.innerHTML =
@@ -934,6 +941,8 @@ function render() {
       place(state.sessionId, "");
     }
   }
+
+  browser.mount(browsing);
 
   // Typing re-renders, so the caret goes back where it was.
   if (caret && refocus(caret, position)) {
@@ -1651,6 +1660,7 @@ const ACTIONS = {
     await dialog.run(path);
   },
   "run-diagnostics": runDiagnostics,
+  browser: () => browser.toggle(),
   "reveal-worktrees": () => call("path_reveal", { path: state.worktrees }),
   "reset-shortcuts": () => savePref({ shortcuts: {} }),
   limits: () => (state.menu?.kind === "limits" ? closeDialog() : openLimits()),
@@ -5839,6 +5849,35 @@ function dropPaths(paths, x, y) {
   return true;
 }
 window.convoyDrop = dropPaths;
+
+/// A picture and words from the browser, into the message being written to the
+/// session on screen. Nothing is sent: the user adds to it and sends it. Answers
+/// why it could not, or null.
+async function shareFromBrowser({ text, image }) {
+  const id = state.sessionId;
+  const item = id && anySession(id);
+  if (item && viewOf(item) === "chat") {
+    if (image) addImage(id, image);
+    if (text) insertDraft(id, text);
+    return null;
+  }
+  if (!item || !isRunning(id)) return "Start the session first, then add to its message.";
+  if (image) {
+    // An agent in a terminal takes a picture as the path to its file, and only
+    // when that is pasted by itself.
+    const saved = await attempt("attachment_save", { id, name: image.name, data: image.data });
+    if (!saved.ok) return saved.error;
+    terminal.insert(id, `${shellQuote(saved.value)} `);
+  }
+  if (text) terminal.insert(id, text);
+  return null;
+}
+
+/// The same from a page in a window of its own, which has no session.
+listenLocal("browser:share", async ({ payload }) => {
+  const refused = await shareFromBrowser(payload.what);
+  emitTo(payload.from, "browser:shared", { id: payload.id, refused }).catch(() => {});
+});
 
 async function wireFileDrop() {
   try {

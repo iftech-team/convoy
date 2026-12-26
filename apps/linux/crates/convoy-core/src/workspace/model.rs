@@ -1008,6 +1008,9 @@ pub struct Settings {
     /// and can write to them; see [`crate::peers`].
     #[serde(rename = "connectSessions", default = "yes")]
     pub connect_sessions: bool,
+    /// Give every session the agents' browser ([`crate::browser`]).
+    #[serde(rename = "agentBrowser", default)]
+    pub agent_browser: bool,
     /// Claude's per-session status hooks (working / waiting / done).
     #[serde(rename = "statusHooks", default = "yes")]
     pub status_hooks: bool,
@@ -1175,6 +1178,7 @@ impl Default for Settings {
             notification_sound: default_sound(),
             auto_trust: true,
             connect_sessions: true,
+            agent_browser: false,
             status_hooks: true,
             git_status: true,
             git_poll_seconds: default_git_poll(),

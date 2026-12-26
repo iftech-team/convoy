@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "test:ui": "node test/flows.mjs && node test/remote-window.mjs",
+    "test:ui": "node test/flows.mjs && node test/remote-window.mjs && node test/browser-agent.mjs",
     "test:unit": "node --test \"test/unit/*.test.mjs\""
   },
   "dependencies": {

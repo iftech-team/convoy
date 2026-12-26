@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "browser",
+  "description": "A window with one page of the browser in it: it names itself after the page, closes itself, and opens the page's address in the user's own browser.",
+  "windows": ["browser-*"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-set-title",
+    "core:window:allow-close",
+    "opener:default"
+  ]
+}
