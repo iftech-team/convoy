@@ -9,7 +9,7 @@
 // redrawn. The conversation itself is state (`state.chats`), fed by the
 // backend's `chat:event`s.
 
-import { call, changed, done, ensureModels, isRunning, loadWorkspace, anySession, rememberChoice, state, toast } from "./state.js";
+import { call, changed, chatOffered, done, ensureModels, isRunning, loadWorkspace, anySession, rememberChoice, state, toast } from "./state.js";
 import { EFFORT_NAMES } from "./dialogs.js";
 import { escape } from "./ui.js";
 import { t } from "./i18n.js";
@@ -28,10 +28,10 @@ import { missingConversation, onOtherTab, thinOutput } from "./terminal.js";
 
 export const VIEWS = ["chat", "terminal"];
 
-/// How a session is shown: its own choice, else the Settings default, else
-/// the terminal.
+/// How a session is shown: as the backend says, which knows the chat's switch
+/// and what runs where; else the Settings default, else the terminal.
 export function viewOf(item) {
-  const view = item?.view ?? state.settings.default_view;
+  const view = item?.view ?? (chatOffered() ? state.settings.default_view : "terminal");
   return view === "chat" ? "chat" : "terminal";
 }
 
@@ -39,10 +39,11 @@ export function viewOf(item) {
 /// window, or its saved output. Only when there is next to nothing to show
 /// (see `thinOutput`) does its conversation, read from the agent's own
 /// transcript, stand in. A conversation the agent could not find keeps the
-/// terminal and its warning.
+/// terminal and its warning, and so does every session with the chat off.
 export function shownAsTranscript(item) {
   return (
     !!item &&
+    chatOffered() &&
     viewOf(item) === "terminal" &&
     !!item.started &&
     !isRunning(item.id) &&

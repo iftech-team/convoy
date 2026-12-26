@@ -663,8 +663,12 @@ impl Session {
     }
 
     /// `chat` or `terminal`: the session's own choice when it made a valid
-    /// one, otherwise the settings default.
+    /// one, otherwise the settings default. With the chat turned off, only an
+    /// ACP agent, which may have no terminal of its own, still has one.
     pub fn shown_as<'a>(&'a self, settings: &'a Settings) -> &'a str {
+        if !settings.chat_view && self.agent != Agent::Acp {
+            return "terminal";
+        }
         self.view
             .as_deref()
             .filter(|view| VIEWS.contains(view))
@@ -1038,6 +1042,10 @@ pub struct Settings {
     /// Paths copied into every new worktree, one per line, before the project's.
     #[serde(rename = "worktreeShared", default)]
     pub worktree_shared: String,
+    /// Offer the chat as a second way to show a session. Off, Claude Code and
+    /// Codex always open in the terminal, whatever a session chose before.
+    #[serde(rename = "chatView", default)]
+    pub chat_view: bool,
     /// How new sessions are shown: `chat` or `terminal`.
     #[serde(rename = "defaultView", default = "default_view")]
     pub default_view: String,
@@ -1170,6 +1178,7 @@ impl Default for Settings {
             sidebar_side: default_sidebar_side(),
             worktree_setup: String::new(),
             worktree_shared: String::new(),
+            chat_view: false,
             default_view: default_view(),
             unknown: Map::new(),
         }

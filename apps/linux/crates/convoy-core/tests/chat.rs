@@ -266,6 +266,15 @@ fn the_view_defaults_to_terminal_and_each_session_can_choose() {
 
     workspace.set_session_view(&id, "chat").unwrap();
     assert!(workspace.set_session_view(&id, "split").is_err());
+    // The chat is off until it is turned on: the choice is kept, not followed.
+    assert!(!settings.chat_view);
+    let mut session = workspace.session(&id).unwrap().clone();
+    assert_eq!(session.shown_as(&settings), "terminal");
+    let mut with_chat = settings.clone();
+    with_chat.chat_view = true;
+    assert_eq!(session.shown_as(&with_chat), "chat");
+    session.agent = Agent::Acp;
+    assert_eq!(session.shown_as(&settings), "chat");
     workspace
         .save_settings(SettingsPatch {
             default_view: Some("chat".into()),

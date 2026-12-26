@@ -907,6 +907,7 @@ mod tests {
                 // Nothing outside the fixture is touched.
                 auto_trust: Some(false),
                 status_hooks: Some(false),
+                chat_view: Some(true),
                 ..Default::default()
             })
             .unwrap();
@@ -1429,6 +1430,7 @@ mod tests {
             core.save_settings(SettingsPatch {
                 auto_trust: Some(false),
                 status_hooks: Some(false),
+                chat_view: Some(true),
                 claude_usage: Some(false),
                 ..Default::default()
             })
@@ -1599,6 +1601,7 @@ mod tests {
                 auto_trust: Some(false),
                 // The hooks would run this test binary.
                 status_hooks: Some(false),
+                chat_view: Some(true),
                 claude_usage: Some(false),
                 yolo_claude: Some(true),
                 yolo_codex: Some(true),

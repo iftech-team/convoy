@@ -17,7 +17,7 @@ import { markdown } from "./markdown.js";
 import { TASK_MODES, agentName } from "./task-defaults.js";
 import { phaseLine, syncState, syncSummary } from "./views-planning.js";
 import { when } from "./views-history.js";
-import { isRunning, phaseOf, sessionState, state, project, session } from "./state.js";
+import { chatOffered, isRunning, phaseOf, sessionState, state, project, session } from "./state.js";
 import { sessionLabel } from "./session-state.js";
 import { agentIcon, icons } from "./icons.js";
 import { t } from "./i18n.js";
@@ -202,12 +202,17 @@ function newSession(dialog) {
         select("draft-project", state.projects.map((item) => [item.id, item.title]), dialog.projectId),
       )}
       ${field(t("Name (optional)"), textInput("draft-title", dialog.title, t("Leave empty to name it after the first message")))}
-      ${field(
-        t("Open in"),
-        hasTerminal(dialog.agent)
-          ? choice("view", [["chat", t("Chat")], ["terminal", t("Terminal")]], dialog.view ?? "terminal")
-          : choice("view", [["chat", t("Chat")]], "chat"),
-      )}
+      ${
+        // With the chat off only an ACP agent has a choice to make.
+        chatOffered() || isAcp(dialog.agent)
+          ? field(
+              t("Open in"),
+              hasTerminal(dialog.agent)
+                ? choice("view", [["chat", t("Chat")], ["terminal", t("Terminal")]], dialog.view ?? "terminal")
+                : choice("view", [["chat", t("Chat")]], "chat"),
+            )
+          : ""
+      }
       ${worktree}
       ${skillPicker(dialog.skills ?? [], dialog.agent, dialog.projectId)}
       <div class="sheet-box sheet-box--manager">

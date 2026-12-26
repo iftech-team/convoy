@@ -451,6 +451,8 @@ export default {
     "Chat": "Чат",
     "Show the session as": "Показывать сессию как",
     "Open in": "Открывать в",
+    "Show sessions as a chat": "Показывать сессии чатом",
+    "Adds a Chat view beside the agent's own terminal. Off, Claude Code and Codex always open in the terminal.": "Добавляет вид «Чат» рядом с собственным терминалом агента. Если выключено, Claude Code и Codex всегда открываются в терминале.",
     "New sessions open in": "Новые сессии открываются в",
     "Chat shows replies, tool calls, file changes and approvals as cards. Terminal runs the agent's own screen. Each session can switch later.": "Чат показывает ответы, вызовы инструментов, изменения файлов и запросы разрешений карточками. Терминал показывает собственный экран агента. Каждую сессию можно переключить позже.",
     "Switch to {view}?": "Переключить в режим «{view}»?",

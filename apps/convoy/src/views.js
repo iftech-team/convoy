@@ -16,7 +16,7 @@ import {
 } from "./ui.js";
 import { language, t } from "./i18n.js";
 import { agentName } from "./task-defaults.js";
-import { activeAccount, anySession, currentTab, isProjectTab, isRunning, phaseOf, PINNED, project, PROJECT_TAB, session, sessionState, state, tabsGrouped, tabsVertical, visibleSessions } from "./state.js";
+import { activeAccount, anySession, chatOffered, currentTab, isProjectTab, isRunning, phaseOf, PINNED, project, PROJECT_TAB, session, sessionState, state, tabsGrouped, tabsVertical, visibleSessions } from "./state.js";
 import { groupTabs, visibleTabs } from "./tab-groups.js";
 import { sessionLabel, sessionTone, sleptBy } from "./session-state.js";
 import { stageIndex } from "./stages.js";
@@ -678,7 +678,7 @@ export function workbench() {
         }
         ${view === "terminal" ? helpersButton(current.id) : ""}
         ${view === "terminal" ? skillsChip(current.id) : ""}
-        ${viewToggle(view)}
+        ${chatOffered() || view === "chat" ? viewToggle(view) : ""}
         ${spendLabel(current.id) ? `<button type="button" class="bar-spend" data-action="usage-page" title="${escape(spendDetail(current.id))}">${escape(spendLabel(current.id))}</button>` : ""}
         ${
           current.running
