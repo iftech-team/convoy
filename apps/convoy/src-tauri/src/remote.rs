@@ -63,6 +63,7 @@ const LOCAL_ONLY: &[&str] = &[
     "task_doc_open",
     "task_doc_reveal",
     "clipboard_write",
+    "image_read",
     "keep_awake",
     "macos_import_preview",
     "macos_import_run",

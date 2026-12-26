@@ -324,6 +324,7 @@ try {
       if (cmd === "keep_awake") return args.wanted;
       if (["terminal_resize", "terminal_write", "terminal_paste"].includes(cmd)) return null;
       if (cmd === "clipboard_write") return true;
+      if (cmd === "image_read") return args.path.endsWith(".png") ? { media_type: "image/png", data: "iVBORw0KGgo=" } : null;
       // Automations: kept here as the backend keeps them; the times are an
       // hour, a day and two days on, whatever the schedule.
       window.automations ??= [];
@@ -2385,6 +2386,23 @@ try {
   await chat.locator(".composer__send").waitFor();
   // The composer keeps what is typed through a redraw, and Enter sends.
   const composer = chat.locator("#chat-input-chatty");
+  // Images dropped onto the chat or pasted are attached; another file's path
+  // is typed. Neither is sent.
+  const box = await chat.locator(".chat__composer").boundingBox();
+  await page.evaluate(([x, y]) => window.convoyDrop(["/tmp/shot.png", "/work/notes.md"], x, y), [box.x + 40, box.y + 20]);
+  await chat.locator("[data-chat-unattach]").waitFor();
+  assert.equal(await composer.inputValue(), "/work/notes.md ");
+  await composer.evaluate((input) => {
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array([137, 80, 78, 71])], "pasted.png", { type: "image/png" }));
+    input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await page.waitForFunction(() => document.querySelectorAll("[data-chat-unattach]").length === 2);
+  if (shots) await page.screenshot({ path: `${shots}/chat-images.png` });
+  await chat.locator("[data-chat-unattach]").first().click();
+  await chat.locator("[data-chat-unattach]").first().click();
+  await chat.locator("[data-chat-unattach]").waitFor({ state: "detached" });
+  assert.ok(!(await page.evaluate(() => window.checkCalls.some((c) => c.cmd === "chat_send"))), "attaching sends nothing");
   // A key pasted into a message is warned about before it goes.
   await composer.fill("deploy with ghp_0123456789abcdefghijABCDEFGHIJ12");
   await composer.press("Enter");

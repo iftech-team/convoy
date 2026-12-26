@@ -3,9 +3,9 @@
 // tested without a window.
 
 /// Commands that stay on this machine even in a window opened on another host:
-/// what the app does on its own (`remote_*`, the plugins) and the clipboard,
-/// which is the one of whoever is looking at this window.
-export const LOCAL_COMMANDS = new Set(["clipboard_write"]);
+/// what the app does on its own (`remote_*`, the plugins), and the clipboard and
+/// a dropped image, which are those of whoever is looking at this window.
+export const LOCAL_COMMANDS = new Set(["clipboard_write", "image_read"]);
 
 /// The host's own browser is no use to a person at another machine: these ask
 /// the host for the link and open it here.

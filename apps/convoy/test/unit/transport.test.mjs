@@ -50,10 +50,11 @@ test("what belongs to this machine stays on it", async () => {
   const own = backend();
   const transport = makeTransport({ host: "h1", ...own });
   await transport.invoke("clipboard_write", { text: "x" });
+  await transport.invoke("image_read", { path: "/a.png" });
   await transport.invoke("plugin:opener|open_url", { url: "https://a.b" });
   await transport.invoke("remote_status");
   await transport.invoke("remote_open_host", { host: "h2" });
-  assert.deepEqual(own.calls.map(([command]) => command), ["clipboard_write", "plugin:opener|open_url", "remote_status", "remote_open_host"]);
+  assert.deepEqual(own.calls.map(([command]) => command), ["clipboard_write", "image_read", "plugin:opener|open_url", "remote_status", "remote_open_host"]);
   // The host's agents' states are the host's to say.
   assert.equal(staysLocal("remote_agent_states"), false);
   for (const command of ["remote_queues", "remote_queue_start", "remote_queue_stop"]) assert.equal(staysLocal(command), false, command);

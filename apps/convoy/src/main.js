@@ -62,7 +62,7 @@ import { chooseTheme } from "./themes.js";
 import { applyMonoFont, chooseMonoFont, setCustomMonoFont } from "./fonts.js";
 import { dialogView, effortLevels, sweepChoices, sweepGroups, sweepProject, sweepVisible } from "./dialogs.js";
 import * as terminal from "./terminal.js";
-import { addImage, answer, chatEvent, chatExited, chatSnapshot, chatText, historyChanged, insertDraft, mountChat, reloadHistories, rememberScroll, syncApprovals, sendText, shownAsTranscript, viewOf, waitingFor } from "./views-chat.js";
+import { addImage, answer, chatEvent, chatExited, chatSnapshot, chatText, dropFiles, historyChanged, insertDraft, mountChat, reloadHistories, rememberScroll, syncApprovals, sendText, shownAsTranscript, viewOf, waitingFor } from "./views-chat.js";
 import { inboxItems } from "./views-inbox.js";
 import {
   header,
@@ -5832,10 +5832,11 @@ function terminalAt(x, y) {
 /// Files dropped onto a terminal are typed into it as quoted paths, as the
 /// macOS app does, without pressing Enter.
 function dropPaths(paths, x, y) {
-  // Onto a chat: the paths go into its message box, for the agent to read.
+  const typed = (list) => `${list.map(shellQuote).join(" ")} `;
+  // Onto a chat: images are attached, other paths go into its message box.
   const chat = document.elementFromPoint(x, y)?.closest("[data-chat]");
   if (chat && paths?.length) {
-    insertDraft(chat.dataset.chat, `${paths.map(shellQuote).join(" ")} `);
+    dropFiles(chat.dataset.chat, paths, typed);
     return true;
   }
   const id = terminalAt(x, y);
@@ -5844,7 +5845,7 @@ function dropPaths(paths, x, y) {
     toast(t("Start the session to drop files into it."));
     return false;
   }
-  terminal.insert(id, `${paths.map(shellQuote).join(" ")} `);
+  terminal.insert(id, typed(paths));
   return true;
 }
 window.convoyDrop = dropPaths;
