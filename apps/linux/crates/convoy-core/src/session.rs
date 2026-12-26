@@ -48,6 +48,8 @@ pub struct LaunchPlan {
     /// Convoy's own server for this session, when it is connected to the
     /// others. Already in `mcp_flags`.
     pub own_server: Option<crate::provider::mcp::SessionServer>,
+    /// The agents' browser, when the user turned it on, for an ACP agent too.
+    pub browser: Option<crate::provider::mcp::LocalServer>,
 }
 
 /// Why a session's process is no longer running.
@@ -195,15 +197,28 @@ fn prepare_launch(
         .ok()
         .and_then(|links| links.get(&session.project_id).cloned());
     let mcp_servers = crate::provider::mcp::servers(&connections, link.as_ref());
+    // QA tests the project on this computer, and nobody may be there to answer.
+    // One that skips every question is not held to local sites either.
+    let settings = workspace.settings();
+    let local = session.qa_of.is_some()
+        && match session.agent {
+            Agent::Claude => !settings.yolo_claude,
+            Agent::Codex => !settings.yolo_codex,
+            // It has no list of allowed tools to give.
+            Agent::Acp => false,
+        };
+    let browser = settings
+        .agent_browser
+        .then(|| crate::browser::server(executable, storage.root(), &session.id, local));
     let mcp_flags = crate::provider::mcp::flags(
         session.agent,
         &mcp_servers,
         own_server.as_ref(),
+        browser.as_ref(),
         &storage.telemetry(),
         &session.id,
         &mut account.env,
     )?;
-    let settings = workspace.settings();
     if session.agent == Agent::Acp {
         // Its own command, from its definition. Nothing of Claude's or
         // Codex's applies: no hooks, knowledge or flags.
@@ -254,6 +269,7 @@ fn prepare_launch(
             mcp_flags,
             mcp_servers,
             own_server,
+            browser,
         });
     }
     let settings_file = match session.agent {
@@ -309,6 +325,7 @@ fn prepare_launch(
         mcp_flags,
         mcp_servers,
         own_server,
+        browser,
     })
 }
 
@@ -427,6 +444,7 @@ pub fn plan_chat_launch_with(
                         .map(|server| server.acp())
                         .chain(crate::provider::acp_agents::mcp_servers(
                             &launch.mcp_servers,
+                            launch.browser.as_ref(),
                         ))
                         .collect(),
                     instructions: launch.instructions.clone(),

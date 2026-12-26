@@ -401,8 +401,12 @@ pub fn shell_spec(
     LaunchSpec { file, args }
 }
 
-/// Convoy's MCP servers in ACP's shape: HTTP servers with their headers.
-pub fn mcp_servers(servers: &[crate::provider::mcp::McpServer]) -> Vec<serde_json::Value> {
+/// Convoy's MCP servers in ACP's shape: HTTP servers with their headers, and
+/// the one the agent starts itself.
+pub fn mcp_servers(
+    servers: &[crate::provider::mcp::McpServer],
+    local: Option<&crate::provider::mcp::LocalServer>,
+) -> Vec<serde_json::Value> {
     servers
         .iter()
         .map(|server| {
@@ -415,6 +419,9 @@ pub fn mcp_servers(servers: &[crate::provider::mcp::McpServer]) -> Vec<serde_jso
             }
             serde_json::json!({ "type": "http", "name": server.name, "url": server.url, "headers": headers })
         })
+        .chain(local.map(|server| {
+            serde_json::json!({ "name": server.name, "command": server.command, "args": server.args, "env": [] })
+        }))
         .collect()
 }
 

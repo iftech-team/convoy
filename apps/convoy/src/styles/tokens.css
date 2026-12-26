@@ -68,6 +68,8 @@
   --scrim: rgba(24, 24, 27, 0.35);
   /* Stays white in every theme: a QR code must be dark on light to scan. */
   --qr-light: #ffffff;
+  /* Behind a web page in the browser, in either theme. */
+  --page: #ffffff;
 
   /* Corners. Nested surfaces take the next step down, so the curves stay
    * concentric: a control inside a card is one step rounder than its gap. */

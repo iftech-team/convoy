@@ -1,6 +1,7 @@
 import { chromium, webkit } from "playwright";
 import { createServer } from "vite";
 import assert from "node:assert/strict";
+import { browserPanel } from "./browser-panel.mjs";
 
 // Real DOM, mocked IPC: native PTY and persistence are tested by cargo test.
 const server = await createServer({ server: { host: "127.0.0.1", port: 1421, strictPort: true } });
@@ -49,6 +50,7 @@ try {
     window.__TAURI_INTERNALS__ = { metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } }, transformCallback: (callback) => { const id = callbacks.size + 1; callbacks.set(id, callback); return id; }, invoke: async (cmd, args) => {
       calls.push({ cmd, args });
       window.savedSettings ??= { theme: "light", default_view: "terminal", default_agent: "claude", font_size: 13, scrollback: 10000, claude_usage: false, notifications: false, keep_awake: "off", hibernate_minutes: 0, shortcuts: {} };
+      if (cmd.startsWith("browser_")) return window.browserHost(cmd, args);
       if (cmd === "settings_read") return { ...window.savedSettings, storage: "/fixture" };
       if (cmd === "settings_save") { window.savedSettings = { ...args.input }; return null; }
       // Sessions with a view of their own (the chat flow's) run and stop for real.
@@ -1842,6 +1844,10 @@ try {
   await page.waitForFunction(() => window.savedSettings.default_view === "chat");
   await page.locator('[data-pref-set="default_view"][data-value="terminal"]').click();
   await page.waitForFunction(() => window.savedSettings.default_view === "terminal");
+  await page.locator('[data-pref-toggle="agent_browser"]').click();
+  await page.waitForFunction(() => window.savedSettings.agent_browser === true);
+  await page.locator('[data-pref-toggle="agent_browser"]').click();
+  await page.waitForFunction(() => window.savedSettings.agent_browser === false);
   // Old names still land: Setup is part of Get started now.
   await page.evaluate(() => document.querySelector('[data-settings-section="Agents"]').setAttribute("data-settings-section", "Setup"));
   await page.locator('[data-settings-section="Setup"]').click();
@@ -3192,6 +3198,10 @@ try {
   await page.locator(".toast", { hasText: "Handed over" }).waitFor();
   const handed = await page.evaluate(() => window.checkCalls.find((c) => c.cmd === "session_handoff").args);
   assert.deepEqual([handed.agent, handed.note], ["codex", "Finish the tests."]);
+  await page.locator('[data-action="session-view"][data-view="chat"]').click();
+  await page.locator(".modal").getByRole("button", { name: "Switch" }).click();
+  await page.locator(".composer__input").waitFor();
+  await browserPanel(page);
 
   assert.equal(await page.locator(".toast--error").count(), 0);
   assert.deepEqual(await page.evaluate(() => [...window.unkeptScrollers]), [], "scrollers that lose their place on a re-render");

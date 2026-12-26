@@ -55,6 +55,10 @@ const LOCAL_ONLY: &[&str] = &[
     "update_install",
     "update_check",
     "path_reveal",
+    "browser_open",
+    "browser_send",
+    "browser_control",
+    "browser_window",
     "files_open",
     "task_doc_open",
     "task_doc_reveal",
@@ -1196,6 +1200,14 @@ pub fn remote_publish_state(id: String, state: String, remote: State<'_, Arc<Rem
             name: "agent:state".into(),
             payload: json!({ "id": id, "state": state }),
         });
+    }
+}
+
+impl Remote {
+    /// Whether this session's agent said its turn is over, or asks something.
+    pub fn at_rest(&self, id: &str) -> bool {
+        let states = self.agent_states.lock().unwrap();
+        matches!(states.get(id).map(String::as_str), Some("done" | "waiting"))
     }
 }
 

@@ -19,5 +19,12 @@ fn main() -> glib::ExitCode {
         }
         return glib::ExitCode::SUCCESS;
     }
+    // An agent's browser is this binary too, as an MCP server on stdio.
+    if let [mode, profile, session, rest @ ..] = arguments.as_slice() {
+        if mode == "--browser" {
+            let profile = Path::new(profile);
+            std::process::exit(convoy_core::browser::run_stdio(profile, session, rest));
+        }
+    }
     convoy_gtk::run()
 }

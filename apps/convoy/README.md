@@ -149,6 +149,48 @@ off. There is nothing to choose per session (`convoy-core::peers`).
 - A **supervisor**, chosen in the New session sheet, also follows every other
   project, runs queues and marks tasks done.
 
+## The browser
+
+The window icon in a session's bar opens a browser beside it. It is a Chrome (or
+Chromium, or Edge) that runs without a window of its own, with its own profile
+(`browser` in the data folder): `src/browser.js` draws the frames it sends over
+its DevTools socket and passes the mouse and keyboard back. All sessions share
+it, and it ends with Convoy. A tab can move to a window of its own
+(`browser.html`, the same panel with one page) and comes back when that closes.
+
+The camera puts a screenshot into the message being written to the session's
+agent. The pointer picks an element, or an area by dragging, to comment on: the
+comment goes there with the element's selector and a picture of the place. The
+menu has the whole page as a picture, the console's errors, page sizes, colours
+and zoom. Nothing is sent until you send the message.
+
+The agents' tools are `chrome-devtools-mcp`, at a pinned version, with fixes put
+in as Node loads it (`convoy-core/src/browser/server-fixes.mjs`): editing keys on
+macOS, failed navigation reported as failed, a page's text kept inside its
+quotes, geolocation, a size for one tab, downloads. `test/browser-agent.mjs`
+checks them against a real Chrome; run it before raising the version.
+
+A QA session is not asked about the browser on sites of this computer
+(`localhost`, `*.localhost`, `*.test`). For any other site its agent calls
+`allow_site`, which is asked about, once a site.
+
+Settings → Agents → Browser lets the agents drive the same pages. Every session
+launched afterwards gets an MCP server, `convoy-browser`: this binary run as
+`--browser <profile> <session>`, which starts a pinned `chrome-devtools-mcp` through `npx`
+(`convoy-core::browser`). An ACP agent gets it in chat only.
+
+While an agent works in it, your clicks and typing are off, until a minute after
+its last call or the end of its turn. "Stop" over the page gives you control and stops every
+agent until you give it back. An agent decides the same with the tool
+`browser_control`: it hands the browser over for a sign-in or a CAPTCHA, takes
+it back, or lets you both in. It cannot take back what you took yourself
+(`convoy-core::browser::control`).
+
+While that Chrome runs, any program of yours can drive it through its local
+port, so keep important accounts out of it. Chrome says it is headless, and a
+site may refuse to sign you in for that. File pickers do not work in the panel
+yet. Downloads go to your Downloads folder.
+
 ## Remote access
 
 Settings → Remote access joins the app to a Convoy Remote server

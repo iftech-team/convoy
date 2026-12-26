@@ -520,6 +520,7 @@ pub struct SettingsView {
     pub notification_sound: String,
     pub auto_trust: bool,
     pub connect_sessions: bool,
+    pub agent_browser: bool,
     pub status_hooks: bool,
     pub git_status: bool,
     pub git_poll_seconds: i64,
@@ -586,6 +587,7 @@ pub fn settings_read(workspace: State<'_, Workspace>) -> Result<SettingsView, St
             notification_sound: settings.notification_sound.clone(),
             auto_trust: settings.auto_trust,
             connect_sessions: settings.connect_sessions,
+            agent_browser: settings.agent_browser,
             status_hooks: settings.status_hooks,
             git_status: settings.git_status,
             git_poll_seconds: settings.git_poll_seconds,
@@ -644,7 +646,10 @@ pub struct SettingsInput {
     #[serde(default)]
     pub auto_trust: Option<bool>,
     #[serde(default)]
+    pub agent_browser: Option<bool>,
+    #[serde(default)]
     pub connect_sessions: Option<bool>,
+    #[serde(default)]
     pub status_hooks: Option<bool>,
     #[serde(default)]
     pub git_status: Option<bool>,
@@ -723,6 +728,7 @@ pub fn settings_save(input: SettingsInput, workspace: State<'_, Workspace>) -> R
                 notification_sound: input.notification_sound,
                 auto_trust: input.auto_trust,
                 connect_sessions: input.connect_sessions,
+                agent_browser: input.agent_browser,
                 status_hooks: input.status_hooks,
                 git_status: input.git_status,
                 git_poll_seconds: input.git_poll_seconds,
