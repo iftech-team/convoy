@@ -156,6 +156,10 @@ export function terminalFor(id) {
   return entry;
 }
 
+/// The keyboard is moving along the tabs, on one not opened yet: a render
+/// meanwhile must not take it to the session on screen.
+export const onOtherTab = () => !!document.activeElement?.matches(".tab-item:not(.tab-item--selected)");
+
 export function mount(id, slotSelector = "#terminal-host") {
   const slot = document.querySelector(slotSelector);
   if (!slot) return;
@@ -170,7 +174,7 @@ export function mount(id, slotSelector = "#terminal-host") {
     // A field outside the terminal keeps its caret — the find bar above all.
     const active = document.activeElement;
     const typing = active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) && !active.closest(".xterm");
-    if (!state.dialog && !state.menu && state.sessionId === id && !typing) entry.terminal.focus();
+    if (!state.dialog && !state.menu && state.sessionId === id && !typing && !onOtherTab()) entry.terminal.focus();
   });
 }
 

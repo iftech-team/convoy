@@ -520,8 +520,16 @@ try {
     ["builder"],
   );
   assert.equal(await page.locator('.tab-item--selected[data-tab-open="builder"]').getAttribute("aria-current"), "page");
-  await page.locator('.tab-item--selected[data-tab-open="builder"]').focus();
-  await page.keyboard.press("Home");
+  // The terminal takes the keyboard a frame after its tab opens, so the tab's
+  // focus and the key are one step.
+  await page.evaluate(() => {
+    const tab = document.querySelector('.tab-item--selected[data-tab-open="builder"]');
+    tab.focus();
+    tab.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true }));
+  });
+  // A render in between leaves the keyboard on the tab.
+  await page.evaluate(() => window.emitTauri("session:changed", "builder"));
+  await page.waitForTimeout(100);
   const firstTab = await page.evaluate(() => document.activeElement.dataset.tabOpen);
   assert.equal(firstTab, await page.locator(".tabbar__tabs .tab-item").first().getAttribute("data-tab-open"));
   await page.keyboard.press("Enter");

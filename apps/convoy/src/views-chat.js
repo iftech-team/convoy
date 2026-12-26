@@ -22,7 +22,7 @@ import { skillsChip } from "./views-skills.js";
 import { findKeys } from "./secrets.js";
 import { listening } from "./voice.js";
 import { agentName } from "./task-defaults.js";
-import { missingConversation, thinOutput } from "./terminal.js";
+import { missingConversation, onOtherTab, thinOutput } from "./terminal.js";
 
 // ------------------------------------------------------------------ views --
 
@@ -990,6 +990,6 @@ export function mountChat(id, slotSelector = "#chat-host") {
   requestAnimationFrame(() => {
     const active = document.activeElement;
     const typing = active && active !== document.body && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
-    if (!state.dialog && !state.menu && state.sessionId === id && !typing && !host.input.disabled) host.input.focus();
+    if (!state.dialog && !state.menu && state.sessionId === id && !typing && !onOtherTab() && !host.input.disabled) host.input.focus();
   });
 }
