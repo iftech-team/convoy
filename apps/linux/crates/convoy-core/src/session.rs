@@ -114,7 +114,7 @@ fn prepare_launch(
     manager: Option<&ManagerLaunch>,
     chat: bool,
 ) -> Result<LaunchPlan> {
-    let session = workspace.session(id)?.clone();
+    let mut session = workspace.session(id)?.clone();
     ensure!(
         !session.is_archived() && !session.worktree_removed(),
         "This session is archived or its worktree was removed."
@@ -148,6 +148,11 @@ fn prepare_launch(
     }
 
     let mut account = prepare_account(workspace, storage, &session)?;
+    if nothing_said(&session, &account.home, &directory) {
+        // Opened anew; what waited for it to resume is its first message.
+        session.started = false;
+        session.prompt = session.resume_prompt.take().unwrap_or_default();
+    }
     for key in helpers::ENV_KEYS {
         account.env.remove(key);
     }
@@ -438,7 +443,7 @@ pub fn plan_chat_launch_with(
             crate::Platform::current(),
         )?;
     }
-    let first_prompt = if launch.resume {
+    let first_prompt = if launch.resume || session.started && session.prompt.trim().is_empty() {
         session
             .resume_prompt
             .clone()
@@ -451,6 +456,23 @@ pub fn plan_chat_launch_with(
         driver,
         first_prompt,
     })
+}
+
+/// Whether a session was opened without a first message and nothing was ever
+/// sent in it. Claude Code and Codex save a conversation only once it has a
+/// message, and refuse to resume one they never saved. One with a first
+/// message is not judged here: it was sent, so a missing file means the
+/// conversation was deleted, and sending it again would repeat its work.
+fn nothing_said(session: &crate::model::Session, home: &Path, directory: &Path) -> bool {
+    use crate::chat::history::{claude_file, codex_file};
+    if !session.started || !session.prompt.trim().is_empty() || session.provider_id.is_empty() {
+        return false;
+    }
+    match session.agent {
+        Agent::Claude => claude_file(home, directory, &session.provider_id).is_none(),
+        Agent::Codex => codex_file(home, &session.provider_id).is_none(),
+        Agent::Acp => false,
+    }
 }
 
 const OUTDATED_BRIEF: &str =
@@ -485,12 +507,18 @@ pub fn prepare_account(
 pub fn mark_started(workspace: &mut Workspace, plan: &LaunchPlan) -> Result<()> {
     let id = plan.session_id.clone();
     let home = plan.account_home.clone();
+    let resume = plan.resume;
     workspace.update(move |state| {
         let Some(session) = state.sessions.iter_mut().find(|session| session.id == id) else {
             bail!("Session not found.")
         };
         session.started = true;
         session.agent_home = Some(home);
+        // Codex names each new thread itself: an id from one that was never
+        // saved would keep the new one from being recorded.
+        if !resume && session.agent == Agent::Codex {
+            session.provider_id.clear();
+        }
         // Handed to the agent by this launch.
         session.resume_prompt = None;
         let task_id = session.task_id.clone();

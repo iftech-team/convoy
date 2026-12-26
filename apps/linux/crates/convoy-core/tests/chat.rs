@@ -67,6 +67,85 @@ fn a_claude_chat_launch_keeps_the_terminal_launch_and_adds_json_pipes() {
     assert!(matches!(plan.driver, Driver::Claude(_)));
 }
 
+/// Opened without a message, then switched to the other view: the agent has
+/// saved nothing to resume, so it opens anew.
+#[cfg(unix)]
+#[test]
+fn a_session_nothing_was_said_in_opens_anew_instead_of_resuming() {
+    let executable = std::path::Path::new("/bin/convoy");
+    for (agent, id, file) in [
+        (
+            Agent::Claude,
+            "11111111-2222-4333-8444-555555555555",
+            "projects/elsewhere/11111111-2222-4333-8444-555555555555.jsonl",
+        ),
+        (
+            Agent::Codex,
+            "01a2b28d-c6fd-7c41-981c-4af170fff2c1",
+            "sessions/2026/12/26/rollout-2026-12-26T18-32-47-01a2b28d-c6fd-7c41-981c-4af170fff2c1.jsonl",
+        ),
+    ] {
+        let (fixture, mut workspace, session) = prepared(agent, false);
+        let storage = Storage::new(fixture.path().join("state"));
+        let home = fixture.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let edit = |workspace: &mut convoy_core::Workspace, prompt: &str, waiting: Option<&str>| {
+            let (home, prompt) = (home.clone(), prompt.to_string());
+            let waiting = waiting.map(str::to_string);
+            workspace
+                .update(move |state| {
+                    let session = &mut state.sessions[0];
+                    session.started = true;
+                    session.agent_home = Some(home);
+                    session.provider_id = id.into();
+                    session.prompt = prompt;
+                    session.resume_prompt = waiting;
+                    Ok(())
+                })
+                .unwrap();
+        };
+        let chat = |workspace: &convoy_core::Workspace| {
+            plan_chat_launch(workspace, &storage, &session, executable).unwrap()
+        };
+        let terminal = |workspace: &convoy_core::Workspace| {
+            convoy_core::session::plan_launch(workspace, &storage, &session, executable).unwrap()
+        };
+
+        edit(&mut workspace, "", None);
+        let plan = chat(&workspace);
+        assert!(!plan.launch.resume);
+        assert_eq!(plan.first_prompt, None);
+        let command = terminal(&workspace).spec.args[1].clone();
+        assert!(!command.contains("resume"), "{command}");
+
+        // A message that waited for it is its first one, in either view.
+        edit(&mut workspace, "", Some("Hello from another session"));
+        let plan = chat(&workspace);
+        assert_eq!(plan.first_prompt.as_deref(), Some("Hello from another session"));
+        let command = terminal(&workspace).spec.args[1].clone();
+        assert!(command.contains("Hello from another session"), "{command}");
+
+        // Codex names the new thread itself; Claude keeps the id it is given.
+        convoy_core::session::mark_started(&mut workspace, &plan.launch).unwrap();
+        let recorded = &workspace.session(&session).unwrap().provider_id;
+        assert_eq!(recorded, if agent == Agent::Codex { "" } else { id });
+
+        // A first message was sent once and is never sent again.
+        edit(&mut workspace, "Delete the old rows", None);
+        let plan = chat(&workspace);
+        assert!(plan.launch.resume);
+        assert_eq!(plan.first_prompt, None);
+
+        // With a saved conversation it resumes.
+        edit(&mut workspace, "", None);
+        let file = home.join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "{}\n").unwrap();
+        assert!(chat(&workspace).launch.resume);
+        assert!(terminal(&workspace).resume);
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_codex_chat_launch_runs_the_app_server_and_opens_the_thread_with_the_choices() {
