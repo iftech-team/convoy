@@ -127,8 +127,16 @@ fn only_the_secret_a_manager_was_launched_with_gets_through() {
     assert!(!tokens_match("abc", "ab"));
     assert!(!tokens_match("", ""));
 
-    // No longer a manager: the secret alone is not enough.
+    // Not a manager: enough while sessions are connected, not once that is
+    // turned off.
     workspace.set_session_manager(&id, false).unwrap();
+    assert!(authorize(&workspace, &tokens, &ok).is_ok());
+    workspace
+        .save_settings(crate::workspace::SettingsPatch {
+            connect_sessions: Some(false),
+            ..Default::default()
+        })
+        .unwrap();
     assert!(authorize(&workspace, &tokens, &ok).is_err());
     workspace.set_session_manager(&id, true).unwrap();
     tokens.revoke(&id);
@@ -435,7 +443,7 @@ fn the_command_line_parses_and_fails_clearly() {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let code = cli::run(&args("list"), &|_| None, &mut out, &mut err);
     assert_eq!(code, 2);
-    assert!(String::from_utf8_lossy(&err).contains("manager session"));
+    assert!(String::from_utf8_lossy(&err).contains("Convoy session"));
 
     // Convoy not running: fails at once, exit 3.
     let requests = dir.path().join("requests");
@@ -520,7 +528,14 @@ fn the_command_line_talks_to_whoever_answers() {
                         Command::Send { id, text } if id == "s2" && text == "go" => {
                             Response::value(serde_json::json!({}))
                         }
-                        Command::Resume { .. }
+                        Command::Place => Response::value(serde_json::json!({ "part": "builder" })),
+                        Command::Message { id, text, wake } => {
+                            Response::value(serde_json::json!(format!("{id} {text} {wake}")))
+                        }
+                        Command::Peers
+                        | Command::Task { .. }
+                        | Command::Review
+                        | Command::Resume { .. }
                         | Command::Send { .. }
                         | Command::Queue { .. }
                         | Command::Done { .. }
@@ -580,6 +595,44 @@ fn the_command_line_talks_to_whoever_answers() {
         run("queue start p"),
         (1, String::new(), "convoy: Refused.\n".into())
     );
+
+    // The session's tools send the same requests.
+    let tools = crate::peers::mcp::Session {
+        context: cli::Context::from_env(&env).unwrap(),
+        timing: timing.clone(),
+    };
+    let input = [
+        serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+        serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "where_am_i"}}),
+        serde_json::json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "message_session", "arguments": {"session_id": "s2", "text": "hi", "wake": true}}}),
+        serde_json::json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "request_review", "arguments": {}}}),
+        serde_json::json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "wait_for_helpers", "arguments": {"ids": ["h1"]}}}),
+        serde_json::json!({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "list_projects"}}),
+    ]
+    .map(|message| message.to_string())
+    .join("\n");
+    let mut replied = Vec::new();
+    crate::mcp::serve(input.as_bytes(), &mut replied, &tools).unwrap();
+    let replies: Vec<Value> = String::from_utf8(replied)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(replies[0]["result"]["tools"].as_array().unwrap().len(), 8);
+    let said = |at: usize| {
+        replies[at]["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+    };
+    assert!(said(1).contains("builder"));
+    assert_eq!(said(2), "s2 hi true");
+    assert_eq!(replies[3]["result"]["isError"], true);
+    assert!(said(4).contains("answer of h1"), "{}", said(4));
+    assert_eq!(
+        replies[5]["error"]["code"], -32602,
+        "the outside server's tools are not here"
+    );
+
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     app.join().unwrap();
 }

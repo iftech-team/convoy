@@ -95,7 +95,7 @@ fn admit_and_answer<R: Runtime>(app: &AppHandle<R>, root: &Path, call: Call) -> 
 }
 
 /// The agent a project starts with when none is named.
-fn default_agent(workspace: &Workspace, project_id: &str) -> Result<String, String> {
+pub(crate) fn default_agent(workspace: &Workspace, project_id: &str) -> Result<String, String> {
     workspace.act(|core| {
         let project = core.project(project_id)?;
         Ok(match (&project.default_agent, &project.default_acp_agent) {

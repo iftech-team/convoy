@@ -26,6 +26,7 @@ pub mod macos_import;
 pub mod mcp;
 pub mod monitor;
 pub mod patterns;
+pub mod peers;
 pub mod pipeline;
 pub mod plan;
 pub mod planning;

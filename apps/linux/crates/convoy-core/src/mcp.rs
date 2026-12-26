@@ -154,8 +154,20 @@ pub fn tools() -> Value {
     ])
 }
 
+const INSTRUCTIONS: &str = "Convoy runs coding agents (Claude Code, Codex, ACP agents) in sessions and works through tasks. Use these tools to see what runs, start sessions, send them messages, add tasks and start the queue. The first call is refused until the person allows this client in Convoy's window.";
+
 /// How a tool call reaches the app.
 pub trait Forward {
+    /// The tools it offers.
+    fn tools(&self) -> Value {
+        tools()
+    }
+
+    /// What a client is told of the server.
+    fn instructions(&self) -> &'static str {
+        INSTRUCTIONS
+    }
+
     fn call(&self, client: &str, tool: &str, args: Value) -> std::result::Result<Value, String>;
 }
 
@@ -226,18 +238,19 @@ pub fn answer(message: &Value, client: &mut String, forward: &dyn Forward) -> Op
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": false}},
                 "serverInfo": {"name": "convoy", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": "Convoy runs coding agents (Claude Code, Codex, ACP agents) in sessions and works through tasks. Use these tools to see what runs, start sessions, send them messages, add tasks and start the queue. The first call is refused until the person allows this client in Convoy's window.",
+                "instructions": forward.instructions(),
             })
         }
         "ping" => json!({}),
-        "tools/list" => json!({"tools": tools()}),
+        "tools/list" => json!({"tools": forward.tools()}),
         "tools/call" => {
             let name = params
                 .get("name")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
-            let known = tools()
+            let known = forward
+                .tools()
                 .as_array()
                 .is_some_and(|list| list.iter().any(|tool| tool["name"] == name));
             if !known {

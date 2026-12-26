@@ -5,14 +5,21 @@
 //! second whether or not the window is open, and answers each with a result
 //! file. Helpers start as chats, so their events — and their approvals —
 //! reach the window like any other chat's.
+//!
+//! Any other session asks the same way for its place in Convoy and its
+//! project's other sessions (`convoy_core::peers`), and what it writes to one
+//! is carried from here.
 
 use convoy_core::helpers::{
     self, authorize, children, create_helper, finish_task, overview, own_helpers, plan_spawn,
     supervising, target, Command, Exit, HelperView, ManagerLaunch, Request, Response, Settled,
     Tokens, Tracker,
 };
-use convoy_core::model::ActivityKind;
+use convoy_core::model::{ActivityKind, PublishMode, Session};
+use convoy_core::peers::{self, Live, Mail, Mailbox};
+use convoy_core::planning::TaskInput;
 use serde_json::json;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -20,15 +27,20 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::chat::{is_running, Chats};
 use crate::commands::{Repositories, Workspace};
-use crate::pty::{Ended, Terminals};
+use crate::pty::{Ended, Submitted, Terminals};
 
 /// How often requests are looked for.
 const POLL: Duration = Duration::from_millis(500);
+/// How long a terminal may take to show a message typed into it.
+const ECHO: Duration = Duration::from_secs(3);
+/// When a message that could not be handed over is tried again.
+const RETRY_MS: u64 = 20_000;
 
 /// The secrets of running managers and what is known of their helpers.
 pub struct Helpers {
     tokens: Mutex<Tokens>,
     tracker: Mutex<Tracker>,
+    mailbox: Mutex<Mailbox>,
     /// The binary a manager runs: this one, re-entered in `--session` mode.
     bin: PathBuf,
 }
@@ -44,21 +56,23 @@ impl Helpers {
         Helpers {
             tokens: Mutex::new(Tokens::default()),
             tracker: Mutex::new(Tracker::default()),
+            mailbox: Mutex::new(Mailbox::default()),
             bin,
         }
     }
 
-    /// A fresh secret and what goes with it, for a session that is a
-    /// manager; nothing for any other.
+    /// A fresh secret and what goes with it, for a session that is connected
+    /// to the others or is a manager; nothing for any other.
     pub fn launch_for(&self, workspace: &Workspace, id: &str) -> Option<ManagerLaunch> {
-        let manager = workspace
+        let allowed = workspace
             .with(|core| {
-                Ok(core
-                    .session(id)
-                    .is_ok_and(|session| session.is_manager() && session.parent_id.is_none()))
+                Ok(core.session(id).is_ok_and(|session| {
+                    peers::connected(core, session)
+                        || (session.is_manager() && session.parent_id.is_none())
+                }))
             })
             .unwrap_or(false);
-        if !manager {
+        if !allowed {
             return None;
         }
         let token = self.tokens.lock().ok()?.issue(id);
@@ -245,22 +259,59 @@ pub fn handle<R: Runtime>(app: &AppHandle<R>, request: &Request) -> Response {
             })
             .and_then(|ids| ids.iter().map(|id| view(id)).collect::<Result<Vec<_>, _>>())
             .map(|list| json!(list)),
-        // A supervisor reads any session's answer; a manager its helpers'.
+        // A supervisor reads any session's answer; a connected session those
+        // of its project; a manager its helpers'.
         Command::Output { id } => workspace
             .act(|core| {
                 if caller.is_supervisor() {
                     target(core, &caller, id).map(|_| ())
+                } else if peers::connected(core, &caller) {
+                    peers::target(core, &caller, id).map(|_| ())
                 } else {
                     own_helpers(core, &caller.id, std::slice::from_ref(id))
                 }
             })
             .and_then(|_| output_of(&workspace, &helpers, id))
             .map(|text| json!({ "text": text })),
+        Command::Place => {
+            let states = states(app);
+            connected(&workspace, &caller).and_then(|_| {
+                workspace.act(|core| {
+                    let live = Live {
+                        running: &running,
+                        states: &states,
+                    };
+                    peers::place(core, &caller, &live).map(|place| json!(place))
+                })
+            })
+        }
+        Command::Peers => {
+            let states = states(app);
+            connected(&workspace, &caller).and_then(|_| {
+                workspace.act(|core| {
+                    let live = Live {
+                        running: &running,
+                        states: &states,
+                    };
+                    Ok(json!(peers::peers(core, &caller, &live)))
+                })
+            })
+        }
+        Command::Message { id, text, wake } => connected(&workspace, &caller)
+            .and_then(|_| {
+                message(
+                    app, &workspace, &helpers, &terminals, &chats, &caller, id, text, *wake,
+                )
+            })
+            .map(|said| json!(said)),
+        Command::Task { title, details } => connected(&workspace, &caller)
+            .and_then(|_| add_task(app, &workspace, &caller, title, details))
+            .map(|id| json!({ "id": id })),
+        Command::Review => connected(&workspace, &caller)
+            .and_then(|_| request_review(app, &workspace, &terminals, &chats, &caller))
+            .map(|id| json!({ "id": id, "note": "Its findings come to you as a message. Go on, or end your turn." })),
         Command::Overview { project } => {
-            let states = app
-                .try_state::<Arc<crate::remote::Remote>>()
-                .map(|remote| remote.states())
-                .unwrap_or_default();
+            let states = states(app);
             workspace
                 .act(|core| {
                     supervising(&caller)?;
@@ -334,8 +385,249 @@ pub fn handle<R: Runtime>(app: &AppHandle<R>, request: &Request) -> Response {
     }
 }
 
-/// Starts a stopped session again, the way the window would show it: in its
-/// terminal or as a chat.
+fn states<R: Runtime>(app: &AppHandle<R>) -> HashMap<String, String> {
+    app.try_state::<Arc<crate::remote::Remote>>()
+        .map(|remote| remote.states())
+        .unwrap_or_default()
+}
+
+/// A manager keeps its helpers when sessions are not connected, and gets
+/// none of the rest.
+fn connected(workspace: &Workspace, caller: &Session) -> Result<(), String> {
+    if workspace.with(|core| Ok(peers::connected(core, caller)))? {
+        Ok(())
+    } else {
+        Err("Sessions are not connected in Convoy's settings.".into())
+    }
+}
+
+/// Sends a message from one session to another, and says what became of it.
+#[allow(clippy::too_many_arguments)]
+fn message<R: Runtime>(
+    app: &AppHandle<R>,
+    workspace: &Workspace,
+    helpers: &Helpers,
+    terminals: &Arc<Terminals>,
+    chats: &Arc<Chats>,
+    caller: &Session,
+    id: &str,
+    text: &str,
+    wake: bool,
+) -> Result<String, String> {
+    let mail = workspace.act(|core| peers::compose(core, caller, id, text))?;
+    let mut mailbox = helpers
+        .mailbox
+        .lock()
+        .map_err(|_| "Convoy is busy.".to_string())?;
+    mailbox
+        .allow(&caller.id, helpers::now_ms())
+        .map_err(|error| error.to_string())?;
+    let said = if is_running(terminals, chats, id) {
+        mailbox.put(mail).map_err(|error| error.to_string())?;
+        "Sent. A running agent gets it now, or once it can take a message."
+    } else {
+        workspace.act(|core| peers::leave(core, &mail))?;
+        "That session is closed: it gets the message when it is next opened."
+    };
+    drop(mailbox);
+    let _ = workspace.act(|core| {
+        let title = core.session(id)?.title.clone();
+        core.record(
+            ActivityKind::Done,
+            &caller.id,
+            &format!("Wrote to session: {title}"),
+        )
+        .map(|_| ())
+    });
+    let _ = app.emit("session:changed", id.to_string());
+    if wake && !is_running(terminals, chats, id) {
+        reopen(app, workspace, helpers, terminals, chats, &caller.id, id)
+            .map_err(|error| format!("The message waits for it, but it did not open: {error}"))?;
+        return Ok("Opened, with your message.".into());
+    }
+    Ok(said.into())
+}
+
+/// Adds a task to the caller's project, for the project's own agent.
+fn add_task<R: Runtime>(
+    app: &AppHandle<R>,
+    workspace: &Workspace,
+    caller: &Session,
+    title: &str,
+    details: &str,
+) -> Result<String, String> {
+    let key = crate::mcp::default_agent(workspace, &caller.project_id)?;
+    let (agent, acp_agent, _) = crate::commands::agents::resolve(workspace, &key)?;
+    let details = format!(
+        "{}\n\nFound by the session “{}”.",
+        details.trim(),
+        caller.title
+    );
+    let id = workspace.act(|core| {
+        let project = convoy_core::project_file::effective(core.project(&caller.project_id)?);
+        let state = core.save_task(TaskInput {
+            id: None,
+            project_id: caller.project_id.clone(),
+            spec_id: None,
+            title: title.trim().to_string(),
+            details,
+            findings: String::new(),
+            agent,
+            acp_agent: acp_agent.clone(),
+            mode: match project.task_mode.as_deref() {
+                Some("pr") => PublishMode::Pr,
+                Some("push") => PublishMode::Push,
+                _ => PublishMode::None,
+            },
+            auto_review: project.review_auto.unwrap_or(true),
+            skills: None,
+        })?;
+        Ok(state
+            .tasks
+            .last()
+            .map(|task| task.id.clone())
+            .unwrap_or_default())
+    })?;
+    let _ = app.emit("session:changed", caller.id.clone());
+    Ok(id)
+}
+
+/// Starts the project's reviewer on the caller's work, told to send its
+/// findings back.
+fn request_review<R: Runtime>(
+    app: &AppHandle<R>,
+    workspace: &Workspace,
+    terminals: &Terminals,
+    chats: &Arc<Chats>,
+    caller: &Session,
+) -> Result<String, String> {
+    let alive = crate::chat::running_ids(terminals, chats);
+    let history = convoy_core::history::History::new(workspace.storage.history());
+    let input = workspace.act(|core| {
+        convoy_core::ensure!(
+            peers::may_delegate(core, caller),
+            "This session's own work is not something to review."
+        );
+        let (_, task) = peers::part(core, caller);
+        convoy_core::ensure!(
+            !task.is_some_and(|task| task.auto_review),
+            "Your task is reviewed by itself once you report the build done."
+        );
+        convoy_core::ensure!(
+            !core.state().sessions.iter().any(|session| {
+                session.review_of.as_deref() == Some(caller.id.as_str())
+                    && alive.contains(&session.id)
+            }),
+            "A reviewer is already on it."
+        );
+        let output = history.read(&caller.id).unwrap_or_default();
+        let brief = convoy_core::review::brief(core, &caller.id, &output)?;
+        let prompt = format!(
+            "The session you review asked for this. When you finish, send it your findings with message_session (session {}), numbered, each with where it is and how to reproduce it, or that you found none.\n\n{brief}",
+            caller.id
+        );
+        let prompt = convoy_core::json::head(&prompt, 32_000).to_string();
+        convoy_core::review::handoff(core, &caller.id, prompt)
+    })?;
+    let mut input = input;
+    input.skills = crate::skills::with_skills(&workspace.storage, |store| {
+        Ok(store.defaults(&caller.project_id, Some(input.agent)))
+    })?;
+    let id = workspace.act(|core| {
+        let state = core.add_session(input)?;
+        let id = state
+            .sessions
+            .last()
+            .map(|session| session.id.clone())
+            .unwrap_or_default();
+        core.set_session_view(&id, "chat")?;
+        Ok(id)
+    })?;
+    crate::chat::start_chat(app, &id, workspace, terminals, chats)?;
+    let _ = app.emit("session:changed", id.clone());
+    Ok(id)
+}
+
+/// Starts the thread that hands messages over. Apart from the one that
+/// answers requests: a terminal is watched for a moment to see that it took
+/// the text.
+pub fn start_post<R: Runtime>(app: AppHandle<R>) {
+    std::thread::Builder::new()
+        .name("convoy-post".into())
+        .spawn(move || loop {
+            post_once(&app);
+            std::thread::sleep(POLL);
+        })
+        .ok();
+}
+
+/// Hands over every message that can be now.
+pub fn post_once<R: Runtime>(app: &AppHandle<R>) {
+    let (Some(workspace), Some(helpers), Some(terminals), Some(chats)) = (
+        app.try_state::<Workspace>(),
+        app.try_state::<Helpers>(),
+        app.try_state::<Arc<Terminals>>(),
+        app.try_state::<Arc<Chats>>(),
+    ) else {
+        return;
+    };
+    let due = match helpers.mailbox.lock() {
+        Ok(mailbox) => mailbox.due(helpers::now_ms()),
+        Err(_) => return,
+    };
+    if due.is_empty() {
+        return;
+    }
+    let states = states(app);
+    for mail in due {
+        let over = hand_over(&workspace, &terminals, &chats, &states, &mail);
+        if let Ok(mut mailbox) = helpers.mailbox.lock() {
+            if over {
+                mailbox.remove(&mail.code);
+            } else {
+                mailbox.postpone(&mail.code, helpers::now_ms() + RETRY_MS);
+            }
+        }
+    }
+}
+
+/// Whether the message is off our hands. An agent that waits for the person
+/// is not written to: in a terminal, the text would answer its question.
+fn hand_over(
+    workspace: &Workspace,
+    terminals: &Terminals,
+    chats: &Chats,
+    states: &HashMap<String, String>,
+    mail: &Mail,
+) -> bool {
+    if chats.running(&mail.to) {
+        if chats.approvals().iter().any(|item| item.id == mail.to) {
+            return false;
+        }
+        return chats.send(&mail.to, &mail.text, &[]).is_ok();
+    }
+    if terminals.running(&mail.to) {
+        if states.get(&mail.to).map(String::as_str) == Some("waiting") {
+            return false;
+        }
+        let text = convoy_core::history::plain(&mail.text).replace('\r', "");
+        return matches!(
+            terminals.submit(&mail.to, &text, &mail.mark(), ECHO),
+            Ok(Submitted::Sent)
+        );
+    }
+    // It closed meanwhile. One that is gone or archived takes nothing.
+    let _ = workspace.act(|core| {
+        if core.session(&mail.to)?.is_archived() {
+            return Ok(());
+        }
+        peers::leave(core, mail)
+    });
+    true
+}
+
+/// Starts a stopped session again for a supervisor, the way the window would
+/// show it: in its terminal or as a chat.
 fn resume<R: Runtime>(
     app: &AppHandle<R>,
     workspace: &Workspace,
@@ -346,7 +638,7 @@ fn resume<R: Runtime>(
     id: &str,
 ) -> Result<(), String> {
     let alive = crate::chat::running_ids(terminals, chats);
-    let chat = workspace.act(|core| {
+    workspace.act(|core| {
         supervising(caller)?;
         let session = target(core, caller, id)?;
         // One of its own helpers counts against the limit, as a spawn does.
@@ -365,8 +657,22 @@ fn resume<R: Runtime>(
                 )));
             }
         }
-        Ok(session.shown_as(core.settings()) == "chat")
+        Ok(())
     })?;
+    reopen(app, workspace, helpers, terminals, chats, &caller.id, id)
+}
+
+/// Opens a closed session again for another one.
+fn reopen<R: Runtime>(
+    app: &AppHandle<R>,
+    workspace: &Workspace,
+    helpers: &Helpers,
+    terminals: &Arc<Terminals>,
+    chats: &Arc<Chats>,
+    by: &str,
+    id: &str,
+) -> Result<(), String> {
+    let chat = workspace.act(|core| Ok(core.session(id)?.shown_as(core.settings()) == "chat"))?;
     if is_running(terminals, chats, id) {
         return Err("This session is already running.".into());
     }
@@ -386,7 +692,7 @@ fn resume<R: Runtime>(
         )?;
     }
     let _ = workspace.act(|core| {
-        core.record(ActivityKind::Started, &caller.id, &format!("Resumed: {id}"))
+        core.record(ActivityKind::Started, by, &format!("Resumed: {id}"))
             .map(|_| ())
     });
     let _ = app.emit("session:changed", id.to_string());
@@ -430,7 +736,7 @@ fn output_of(workspace: &Workspace, helpers: &Helpers, id: &str) -> Result<Strin
         Some(text) => Some(text),
         None => from_transcript()?,
     };
-    text.ok_or_else(|| "This helper has not answered yet.".to_string())
+    text.ok_or_else(|| "This session has not answered yet.".to_string())
 }
 
 /// Creates the helper, gives it its worktree when asked, and starts it as a
@@ -661,7 +967,10 @@ mod tests {
         let world = world();
         let refused = ask(&world, "wrong", Command::List);
         assert!(!refused.ok);
-        assert!(refused.error.unwrap().contains("cannot start helpers"));
+        assert!(refused
+            .error
+            .unwrap()
+            .contains("does not know this session"));
 
         let spawned = ask(
             &world,
@@ -896,6 +1205,127 @@ mod tests {
         until("every stop", || chats.ids().is_empty());
     }
 
+    /// Sessions of one project reach each other without being marked for it:
+    /// a message to a closed one waits, or opens it; a running one is
+    /// written to, but not while it waits for the person; a review asked for
+    /// starts one reviewer.
+    #[test]
+    fn sessions_reach_each_other_by_default() {
+        let world = world();
+        *world.app.state::<FakeAgent>().0.lock().unwrap() = (
+            "/bin/sh".into(),
+            vec!["-c".into(), "exec cat > /dev/null".into()],
+        );
+        let workspace = world.app.state::<Workspace>();
+        let other = workspace
+            .act(|core| {
+                core.set_session_manager(&world.manager, false)?;
+                let project = core.state().projects[0].id.clone();
+                core.add_session(NewSession::new(project, Agent::Claude, "Web"))?;
+                let id = core.state().sessions.last().unwrap().id.clone();
+                core.set_session_view(&id, "chat")?;
+                Ok(id)
+            })
+            .unwrap();
+        let write = |text: &str, wake: bool| {
+            ask(
+                &world,
+                &world.token,
+                Command::Message {
+                    id: other.clone(),
+                    text: text.into(),
+                    wake,
+                },
+            )
+        };
+
+        let seen = ask(&world, &world.token, Command::Peers);
+        assert_eq!(seen.value[0]["title"], "Web", "{:?}", seen.error);
+        assert_eq!(seen.value[0]["state"], "not_started");
+        assert!(write("Hi", true).error.unwrap().contains("not started"));
+
+        // Started and closed: the message waits in its record.
+        workspace
+            .act(|core| {
+                let id = other.clone();
+                core.update(move |state| {
+                    let session = state.sessions.iter_mut().find(|s| s.id == id).unwrap();
+                    session.started = true;
+                    Ok(())
+                })
+                .map(|_| ())
+            })
+            .unwrap();
+        let waits = write("Which port?", false);
+        assert!(waits.value.as_str().unwrap().contains("next opened"));
+        let chats = world.app.state::<Arc<Chats>>();
+        assert!(!chats.running(&other));
+        let left = |id: &str| {
+            workspace
+                .act(|core| Ok(core.session(id)?.resume_prompt.clone()))
+                .unwrap()
+        };
+        assert!(left(&other).unwrap().contains("Which port?"));
+
+        // Woken: it starts with both, once.
+        let woken = write("And the host?", true);
+        assert!(woken.ok, "{:?}", woken.error);
+        assert!(chats.running(&other));
+        assert!(left(&other).is_none(), "handed over as it opened");
+
+        // Running: handed over by the post.
+        assert!(write("Thanks to you I know", false).ok);
+        let waiting = || {
+            let helpers = world.app.state::<Helpers>();
+            let mailbox = helpers.mailbox.lock().unwrap();
+            mailbox.due(u64::MAX).len()
+        };
+        assert_eq!(waiting(), 1);
+        post_once(world.app.handle());
+        assert_eq!(waiting(), 0);
+
+        let task = ask(
+            &world,
+            &world.token,
+            Command::Task {
+                title: "Rate limit".into(),
+                details: "The login has none.".into(),
+            },
+        );
+        assert!(task.ok, "{:?}", task.error);
+        let details = workspace
+            .act(|core| Ok(core.state().tasks[0].details.clone()))
+            .unwrap();
+        assert!(details.contains("Found by the session “Lead”"), "{details}");
+
+        let review = ask(&world, &world.token, Command::Review);
+        assert!(review.ok, "{:?}", review.error);
+        let reviewer = review.value["id"].as_str().unwrap().to_string();
+        let prompt = workspace
+            .act(|core| Ok(core.session(&reviewer)?.prompt.clone()))
+            .unwrap();
+        assert!(prompt.contains(&format!("message_session (session {})", world.manager)));
+        let again = ask(&world, &world.token, Command::Review);
+        assert!(again.error.unwrap().contains("already on it"));
+
+        // Turned off in Settings: nothing of it.
+        workspace
+            .act(|core| {
+                core.save_settings(SettingsPatch {
+                    connect_sessions: Some(false),
+                    ..Default::default()
+                })
+                .map(|_| ())
+            })
+            .unwrap();
+        assert!(!ask(&world, &world.token, Command::Peers).ok);
+
+        for id in chats.ids() {
+            chats.stop(&id);
+        }
+        until("every stop", || chats.ids().is_empty());
+    }
+
     /// The command line itself, in a thread of its own, against the poller:
     /// files out, files back, the exit codes it promises.
     #[test]
@@ -955,6 +1385,185 @@ mod tests {
         );
         done.store(true, std::sync::atomic::Ordering::Relaxed);
         poller.join().unwrap();
+    }
+
+    /// Two real agents of one project, neither marked in any way nor allowed
+    /// to skip approvals: the one in a chat finds the one in a terminal and
+    /// writes to it; that one gets the message typed in and answers with its
+    /// own tool. Spends a little of both subscriptions, so only when asked,
+    /// in a folder both agents already trust, with a clean environment:
+    ///
+    ///     cargo build && CONVOY_REAL_FOLDER=… cargo test real_sessions -- --ignored --nocapture --test-threads=1
+    #[test]
+    #[ignore = "talks to the real Claude Code and Codex"]
+    fn real_sessions_claude_writes_to_codex_in_a_terminal() {
+        real_exchange(Agent::Claude, Agent::Codex);
+    }
+
+    #[test]
+    #[ignore = "talks to the real Claude Code and Codex"]
+    fn real_sessions_codex_writes_to_claude_in_a_terminal() {
+        real_exchange(Agent::Codex, Agent::Claude);
+    }
+
+    fn real_exchange(asks: Agent, answers: Agent) {
+        use tauri::Listener;
+
+        let bin = std::env::current_exe()
+            .unwrap()
+            .ancestors()
+            .nth(2)
+            .unwrap()
+            .join("convoy-tauri");
+        assert!(bin.exists(), "run `cargo build` first: {}", bin.display());
+        let folder = std::env::var("CONVOY_REAL_FOLDER").expect("CONVOY_REAL_FOLDER");
+        // Codex's own default may be one the account does not have.
+        let model = |agent: Agent| match agent {
+            Agent::Codex => std::env::var("CONVOY_REAL_CODEX_MODEL").unwrap_or_default(),
+            _ => "sonnet".to_string(),
+        };
+        let root = tempfile::tempdir().unwrap();
+        let storage = Storage::new(root.path().join("state"));
+        let (chat, terminal) = {
+            let mut core = CoreWorkspace::load(storage.workspace_file()).unwrap();
+            core.save_settings(SettingsPatch {
+                auto_trust: Some(false),
+                status_hooks: Some(false),
+                claude_usage: Some(false),
+                ..Default::default()
+            })
+            .unwrap();
+            core.add_project(Path::new(&folder)).unwrap();
+            let project = core.state().projects[0].id.clone();
+            let mut input = NewSession::new(project.clone(), asks, "Asker");
+            input.prompt = "Do not read or change any file. Use the convoy tools: call where_am_i, then list_sessions, then message_session to the session titled Port keeper with the text: Which port do you keep? Please answer me with message_session. Then end your turn. When its answer comes, reply with exactly: PORT IS <number>.".into();
+            input.model = model(asks);
+            core.add_session(input).unwrap();
+            let chat = core.state().sessions[0].id.clone();
+            core.set_session_view(&chat, "chat").unwrap();
+            let mut input = NewSession::new(project, answers, "Port keeper");
+            input.prompt = "Do not read or change any file. Remember: you keep port 4173. If another session asks, answer it. Reply now with only: ready".into();
+            input.model = model(answers);
+            core.add_session(input).unwrap();
+            let terminal = core.state().sessions[1].id.clone();
+            core.set_session_view(&terminal, "terminal").unwrap();
+            (chat, terminal)
+        };
+
+        let app = tauri::test::mock_app();
+        app.manage(Workspace::at(storage.clone()));
+        app.manage(Arc::new(Terminals::new()));
+        app.manage(Arc::new(Chats::new()));
+        app.manage(Repositories::default());
+        app.manage(Helpers::with_bin(bin));
+        // What a terminal on screen answers by itself.
+        let screen = Arc::new(Mutex::new(String::new()));
+        {
+            let (handle, screen) = (app.handle().clone(), screen.clone());
+            app.handle().listen("terminal:data", move |event| {
+                let payload: serde_json::Value = serde_json::from_str(event.payload()).unwrap();
+                let data = payload["data"].as_str().unwrap_or_default();
+                let id = payload["id"].as_str().unwrap_or_default();
+                screen.lock().unwrap().push_str(data);
+                if data.contains("\x1b[6n") {
+                    let _ = handle.state::<Arc<Terminals>>().write(id, "\x1b[1;1R");
+                }
+            });
+        }
+        let said = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        {
+            let said = said.clone();
+            app.handle().listen("chat:event", move |event| {
+                let payload: serde_json::Value = serde_json::from_str(event.payload()).unwrap();
+                let event = payload["event"].clone();
+                if [
+                    "user",
+                    "tool",
+                    "tool_result",
+                    "text_done",
+                    "approval",
+                    "error",
+                ]
+                .contains(&event["type"].as_str().unwrap_or_default())
+                {
+                    println!("{}", convoy_core::json::head(&event.to_string(), 500));
+                    said.lock().unwrap().push(event);
+                }
+            });
+        }
+        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        poll_once(app.handle(), true);
+        let threads: Vec<_> = [poll as fn(&AppHandle<tauri::test::MockRuntime>), post_once]
+            .into_iter()
+            .map(|turn| {
+                let (app, done) = (app.handle().clone(), done.clone());
+                std::thread::spawn(move || {
+                    while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                        turn(&app);
+                        std::thread::sleep(Duration::from_millis(300));
+                    }
+                })
+            })
+            .collect();
+
+        let workspace = app.state::<Workspace>();
+        let terminals = app.state::<Arc<Terminals>>();
+        let chats = app.state::<Arc<Chats>>();
+        let helpers = app.state::<Helpers>();
+        crate::commands::session::start_terminal(
+            app.handle(),
+            &terminal,
+            140,
+            45,
+            &workspace,
+            &terminals,
+            &chats,
+            Some(&helpers),
+        )
+        .unwrap();
+        std::thread::sleep(Duration::from_secs(25));
+        crate::chat::start_chat(app.handle(), &chat, &workspace, &terminals, &chats).unwrap();
+
+        let started = Instant::now();
+        let answered = || {
+            said.lock().unwrap().iter().any(|event| {
+                event["type"] == "text_done"
+                    && event["text"]
+                        .as_str()
+                        .is_some_and(|text| text.contains("PORT IS 4173"))
+            })
+        };
+        while started.elapsed() < Duration::from_secs(240) && !answered() {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        let ok = answered();
+        let asked = said
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|event| event["type"] == "approval");
+        if !ok {
+            let screen = convoy_core::history::plain(&screen.lock().unwrap());
+            println!(
+                "--- terminal ---\n{}",
+                convoy_core::json::tail(&screen, 5_000)
+            );
+        }
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        terminals.stop(&terminal);
+        chats.stop(&chat);
+        until("both to stop", || {
+            !terminals.running(&terminal) && !chats.running(&chat)
+        });
+        assert!(ok, "the answer never came");
+        assert!(!asked, "Convoy's own tools need no approval");
+    }
+
+    fn poll(app: &AppHandle<tauri::test::MockRuntime>) {
+        poll_once(app, false);
     }
 
     /// The real thing, once: a Claude manager in a chat starts a Codex helper

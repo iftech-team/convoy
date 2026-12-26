@@ -358,7 +358,14 @@ pub fn queue_feedback(workspace: &mut Workspace, builder: &str, feedback: &str) 
             .iter_mut()
             .find(|session| session.id == builder)
         {
-            session.resume_prompt = Some(head(&feedback, 16_000).to_string());
+            let feedback = head(&feedback, 16_000);
+            // Messages other sessions left for it stay; older findings go.
+            session.resume_prompt = Some(match session.resume_prompt.take() {
+                Some(messages) if crate::peers::is_message(&messages) => {
+                    format!("{feedback}\n\n{messages}")
+                }
+                _ => feedback.to_string(),
+            });
         }
         Ok(())
     })?;

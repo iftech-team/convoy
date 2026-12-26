@@ -129,6 +129,7 @@ const ACTIVITY = [
   [/^Helper finished: (.*)$/s, "helper finished"],
   [/^Helper failed: (.*)$/s, "helper failed"],
   [/^Helper stopped: (.*)$/s, "helper stopped"],
+  [/^Wrote to session: (.*)$/s, "wrote to a session"],
 ];
 
 /// `[label, detail]` for a helper's activity row, or null for any other.

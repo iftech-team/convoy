@@ -75,6 +75,28 @@ pub enum Command {
     },
     /// The caller's helpers.
     List,
+    /// Where the caller itself stands: its part, its task's steps and what
+    /// they found. Any session may ask, as for the ones below, unless the
+    /// person turned that off ([`crate::peers`]).
+    Place,
+    /// The other sessions of the caller's project.
+    Peers,
+    /// Writes to another session of the project, as the caller.
+    Message {
+        id: String,
+        text: String,
+        /// Opens a closed session to read it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        wake: bool,
+    },
+    /// Adds a task to the caller's project, for the person to start.
+    Task {
+        title: String,
+        #[serde(default)]
+        details: String,
+    },
+    /// Starts a reviewer on the caller's own work.
+    Review,
     /// Every session and task of the workspace, or of one project, and where
     /// each stands. Supervisors only, as are the commands below.
     Overview {
@@ -518,8 +540,10 @@ impl Tokens {
     }
 }
 
-/// The caller, once its secret and its standing are checked. Only a manager
-/// launched by this app, holding the secret it was given, gets through.
+/// The caller, once its secret and its standing are checked. Only a session
+/// launched by this app, holding the secret it was given, gets through, and
+/// only one that is a manager or is connected to the others. What it may ask
+/// for is checked with each command.
 pub fn authorize<'a>(
     workspace: &'a Workspace,
     tokens: &Tokens,
@@ -527,12 +551,13 @@ pub fn authorize<'a>(
 ) -> Result<&'a Session> {
     ensure!(
         tokens.check(&request.session, &request.token),
-        "This session cannot start helpers. Start it from Convoy as a manager session."
+        "Convoy does not know this session. Start it from Convoy."
     );
     let session = workspace.session(&request.session)?;
     ensure!(
-        session.is_manager() && session.parent_id.is_none(),
-        "This session is not a manager."
+        (session.is_manager() && session.parent_id.is_none())
+            || crate::peers::connected(workspace, session),
+        "Sessions are not connected in Convoy's settings."
     );
     ensure!(!session.is_archived(), "This session is archived.");
     Ok(session)
@@ -631,8 +656,8 @@ pub fn plan_spawn(
     running: usize,
 ) -> Result<HelperPlan> {
     ensure!(
-        caller.is_manager() && caller.parent_id.is_none(),
-        "Only a manager session can start helpers."
+        crate::peers::may_delegate(workspace, caller),
+        "This session cannot start helpers: it is one itself, or it only checks another's work."
     );
     ensure!(
         running < MAX_RUNNING,
@@ -1065,7 +1090,8 @@ pub fn status_of(tracked: &Tracked) -> HelperStatus {
 // The manager's launch.
 // ---------------------------------------------------------------------------
 
-/// What a manager's agent is launched with on top of a session's usual.
+/// What an agent is launched with, on top of the usual, to reach Convoy: a
+/// manager's, and any session's that is connected to the others.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ManagerLaunch {
     pub token: String,

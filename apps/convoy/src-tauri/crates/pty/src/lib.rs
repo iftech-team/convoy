@@ -91,6 +91,67 @@ struct Session {
     pid: Option<u32>,
     stopping: bool,
     hibernating: bool,
+    /// What it printed since [`Terminals::submit`] began to watch, while one
+    /// does.
+    echo: Arc<Mutex<Option<String>>>,
+    /// The person typed something and has not sent it.
+    draft: bool,
+}
+
+/// How [`Terminals::submit`] went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Submitted {
+    Sent,
+    /// The person has a line half typed: nothing was written.
+    Draft,
+    /// The agent did not show the text, as when it asks a question instead
+    /// of taking input: Enter was not pressed.
+    NotTaken,
+}
+
+/// Printed text down to what it says: no escape sequences, no spaces, since
+/// a terminal draws a line in pieces and moves over the gaps.
+fn squeezed(text: &str) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            match chars.next() {
+                Some('[') => while chars.next().is_some_and(|c| !('@'..='~').contains(&c)) {},
+                Some(']') => {
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' {
+                            chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        } else if !c.is_whitespace() && !c.is_control() {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Whether what the person typed leaves a line unsent. `None` when it says
+/// nothing of it, such as an arrow key or the terminal's own replies.
+fn leaves_draft(data: &str) -> Option<bool> {
+    if let Some(pasted) = data.strip_prefix("\x1b[200~") {
+        return Some(!pasted.ends_with('\r'));
+    }
+    if data.starts_with('\x1b') {
+        return None;
+    }
+    // Enter sends the line; Ctrl-C and Ctrl-U clear it.
+    match data.rfind(['\r', '\x03', '\x15']) {
+        Some(at) => Some(data[at + 1..].chars().any(|c| !c.is_control())),
+        None => data.chars().any(|c| !c.is_control()).then_some(true),
+    }
 }
 
 #[derive(Default)]
@@ -241,6 +302,8 @@ impl Terminals {
         let session_id = id.to_string();
         let reading = Arc::clone(&sink);
         let reading_id = session_id.clone();
+        let echo: Arc<Mutex<Option<String>>> = Arc::default();
+        let watched = Arc::clone(&echo);
         std::thread::spawn(move || {
             let mut buffer = [0u8; 16 * 1024];
             let mut pending = Vec::new();
@@ -250,6 +313,11 @@ impl Terminals {
                     Ok(read) => {
                         let text = decode(&mut pending, &buffer[..read]);
                         if !text.is_empty() {
+                            if let Ok(mut watched) = watched.lock() {
+                                if let Some(seen) = watched.as_mut() {
+                                    seen.push_str(&text);
+                                }
+                            }
                             reading.data(&reading_id, &text);
                         }
                     }
@@ -286,6 +354,8 @@ impl Terminals {
                     pid,
                     stopping: false,
                     hibernating: false,
+                    echo,
+                    draft: false,
                 },
             );
         }
@@ -317,6 +387,81 @@ impl Terminals {
             .write_all(data.as_bytes())
             .map_err(|error| error.to_string())?;
         session.writer.flush().map_err(|error| error.to_string())
+    }
+
+    /// What the person types, which is remembered as a draft until sent.
+    pub fn type_in(&self, id: &str, data: &str) -> Result<(), String> {
+        if let Some(draft) = leaves_draft(data) {
+            if let Ok(mut sessions) = self.sessions.lock() {
+                if let Some(session) = sessions.get_mut(id) {
+                    session.draft = draft;
+                }
+            }
+        }
+        self.write(id, data)
+    }
+
+    /// Pastes `text` and sends it, for a message no person is there to
+    /// watch. Enter is pressed only once the agent has shown the text, by
+    /// the `mark` it starts with or as a collapsed paste: an agent that is
+    /// asking for an approval ignores a paste, and Enter there would answer
+    /// its question. Never over a line the person has half typed. Blocks for
+    /// up to `patience`.
+    pub fn submit(
+        &self,
+        id: &str,
+        text: &str,
+        mark: &str,
+        patience: std::time::Duration,
+    ) -> Result<Submitted, String> {
+        let echo = {
+            let sessions = self.sessions.lock().map_err(|_| "Terminal unavailable.")?;
+            let session = sessions
+                .get(id)
+                .ok_or("Start or resume the target session first.")?;
+            if session.draft {
+                return Ok(Submitted::Draft);
+            }
+            Arc::clone(&session.echo)
+        };
+        let watch = |on: bool| {
+            if let Ok(mut seen) = echo.lock() {
+                *seen = on.then(String::new);
+            }
+        };
+        let mark = squeezed(mark);
+        watch(true);
+        let written = self.write(id, &format!("\x1b[200~{text}\x1b[201~"));
+        if let Err(error) = written {
+            watch(false);
+            return Err(error);
+        }
+        let deadline = std::time::Instant::now() + patience;
+        let taken = loop {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let shown = echo
+                .lock()
+                .ok()
+                .and_then(|seen| seen.as_deref().map(squeezed))
+                .unwrap_or_default();
+            if [mark.as_str(), "[Pastedtext", "[PastedContent"]
+                .iter()
+                .any(|sign| shown.contains(sign))
+            {
+                break true;
+            }
+            if std::time::Instant::now() >= deadline {
+                break false;
+            }
+        };
+        watch(false);
+        if !taken {
+            return Ok(Submitted::NotTaken);
+        }
+        // A moment for the agent to settle the paste before Enter.
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        self.write(id, "\r")?;
+        Ok(Submitted::Sent)
     }
 
     pub fn resize(&self, id: &str, cols: u16, rows: u16) -> Result<(), String> {

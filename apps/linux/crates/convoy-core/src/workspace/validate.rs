@@ -267,6 +267,7 @@ pub fn validate_settings(settings: &Value) -> Result<()> {
         "notifyDone",
         "notifyWhenFocused",
         "autoTrust",
+        "connectSessions",
         "statusHooks",
         "gitStatus",
         "compactSidebar",

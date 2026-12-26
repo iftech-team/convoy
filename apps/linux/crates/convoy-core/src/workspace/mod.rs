@@ -192,6 +192,7 @@ pub struct SettingsPatch {
     pub notify_when_focused: Option<bool>,
     pub notification_sound: Option<String>,
     pub auto_trust: Option<bool>,
+    pub connect_sessions: Option<bool>,
     pub status_hooks: Option<bool>,
     pub git_status: Option<bool>,
     pub git_poll_seconds: Option<i64>,
@@ -1153,6 +1154,7 @@ impl Workspace {
                 .notification_sound
                 .unwrap_or(current.notification_sound),
             auto_trust: patch.auto_trust.unwrap_or(current.auto_trust),
+            connect_sessions: patch.connect_sessions.unwrap_or(current.connect_sessions),
             status_hooks: patch.status_hooks.unwrap_or(current.status_hooks),
             git_status: patch.git_status.unwrap_or(current.git_status),
             git_poll_seconds: patch.git_poll_seconds.unwrap_or(current.git_poll_seconds),

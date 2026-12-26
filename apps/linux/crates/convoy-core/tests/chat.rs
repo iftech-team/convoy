@@ -135,11 +135,52 @@ fn a_manager_launch_carries_its_secret_and_its_instructions() {
         let storage = Storage::new(fixture.path().join("state"));
         let exe = std::path::Path::new("/bin/convoy");
 
-        // Not a manager: the launch is told nothing, even when offered.
+        // With sessions not connected, one that is no manager is told
+        // nothing, even when offered.
+        connect(&mut workspace, false);
         let plain = plan_launch_with(&workspace, &storage, &id, exe, Some(&launch)).unwrap();
         assert!(!plain.env.contains_key(ENV_TOKEN));
         assert!(plain.instructions.is_none());
         assert!(!plain.spec.args[1].contains("--session spawn"));
+
+        assert!(plain.mcp_flags.is_empty());
+
+        // Connected, as sessions are unless turned off: its place and the
+        // tools, and none of a manager's commands.
+        connect(&mut workspace, true);
+        let plain = plan_launch_with(&workspace, &storage, &id, exe, Some(&launch)).unwrap();
+        assert_eq!(plain.env[ENV_TOKEN], "secret-token");
+        let told = plain.instructions.as_deref().unwrap();
+        assert!(told.starts_with("## Convoy\n"), "{told}");
+        assert!(!told.contains("--session spawn"));
+        let command = &plain.spec.args[1];
+        assert!(!command.contains("secret-token"), "{command}");
+        assert!(command
+            .trim_end()
+            .ends_with("'--' 'Fix the login redirect'"));
+        match agent {
+            Agent::Claude => {
+                assert!(
+                    command.contains("'--allowedTools=mcp__convoy'"),
+                    "{command}"
+                );
+                let file = plain.mcp_flags[1].clone();
+                let config: Value =
+                    serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+                let server = &config["mcpServers"]["convoy"];
+                assert_eq!(server["command"], "/opt/convoy/convoy");
+                assert_eq!(server["args"][0], "--session-mcp");
+                assert_eq!(server["env"][ENV_SESSION], id);
+            }
+            Agent::Codex => {
+                assert!(
+                    command.contains("mcp_servers.convoy.command=\"/opt/convoy/convoy\""),
+                    "{command}"
+                );
+                assert!(command.contains("mcp_servers.convoy.env_vars=[\"CONVOY_SESSION\""));
+            }
+            Agent::Acp => unreachable!(),
+        }
 
         workspace.set_session_manager(&id, true).unwrap();
         let terminal = plan_launch_with(&workspace, &storage, &id, exe, Some(&launch)).unwrap();
@@ -196,6 +237,16 @@ fn a_manager_launch_carries_its_secret_and_its_instructions() {
             Agent::Acp => unreachable!(),
         }
     }
+}
+
+#[cfg(unix)]
+fn connect(workspace: &mut convoy_core::Workspace, on: bool) {
+    workspace
+        .save_settings(convoy_core::workspace::SettingsPatch {
+            connect_sessions: Some(on),
+            ..Default::default()
+        })
+        .unwrap();
 }
 
 #[test]

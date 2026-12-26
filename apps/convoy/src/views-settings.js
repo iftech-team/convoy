@@ -25,7 +25,7 @@ export const SECTIONS = [
   ["Get started", "check", ["setup", "check", "diagnostics", "doctor", "missing", "install", "path", "login", "gh", "git", "node", "problem", "first", "start", "macos"]],
   ["General", "sliders", ["keep awake", "sleep", "sidebar", "sort", "compact", "tabs", "tab", "vertical", "horizontal", "group", "вкладки", "notifications", "notify", "sound", "waiting", "finished", "done", "focus", "version", "update", "updates", "about", "версия", "обновление"]],
   ["Appearance", "paint", ["theme", "dark", "light", "system", "language", "russian", "english", "язык", "русский", "terminal", "font", "size", "scrollback", "lines"]],
-  ["Agents", "sparkles", ["claude", "codex", "default agent", "chat", "terminal", "view", "yolo", "permissions", "skip", "review", "template", "brief", "hibernate", "idle", "sleep", "role", "roles", "planner", "builder", "qa", "documentation", "роль"]],
+  ["Agents", "sparkles", ["claude", "codex", "default agent", "chat", "terminal", "view", "yolo", "permissions", "skip", "review", "template", "brief", "hibernate", "idle", "sleep", "role", "roles", "planner", "builder", "qa", "documentation", "роль", "helpers", "messages", "sessions together", "помощники"]],
   ["Accounts", "person", ["account", "profile", "login", "sign in", "claude", "codex"]],
   ["Worktrees", "git", ["git", "branch", "worktree", "worktree default", "branch prefix", "new sessions", "setup", "shared", "location", "status", "changes"]],
   ["Integrations", "link", ["linear", "jira", "atlassian", "peshbar", "notion", "issues", "import", "api key", "token", "mcp", "integrations"]],
@@ -575,6 +575,16 @@ function agents(settings) {
         </div>`,
       ).join(""),
       t("Each role's instructions in every project, unless the project sets its own in Project settings → Roles. Empty uses the built-in text shown."),
+    )}
+    ${groupBox(
+      t("Sessions together"),
+      row(
+        t("Sessions know about each other"),
+        t("Each agent sees its project's other sessions, reads and writes to them, starts helpers, asks for a review, and knows what checks its task next and what the checks found."),
+        toggle("connect_sessions", settings.connect_sessions !== false, t("Sessions know about each other")),
+      ),
+      t("Applies when a session next starts. Messages between agents use your plan like any other turn."),
+      "helpers",
     )}
     ${groupBox(
       t("Hibernation"),

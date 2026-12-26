@@ -319,3 +319,73 @@ fn a_start_that_fails_does_not_keep_the_id() {
     assert!(terminals.running("broken"));
     terminals.stop("broken");
 }
+
+/// A message is sent only to an agent that shows it, and never over a line
+/// the person has half typed.
+#[cfg(unix)]
+#[test]
+fn a_message_is_sent_only_once_the_agent_shows_it() {
+    use convoy_pty::Submitted;
+
+    let start = |id: &str, script: &str| {
+        let terminals = Arc::new(Terminals::new());
+        let (sink, output, _endings) = Recorder::new(&terminals);
+        terminals
+            .start(
+                sink,
+                Launch {
+                    id,
+                    program: "/bin/sh",
+                    args: &["-c".into(), script.into()],
+                    cwd: root(),
+                    env: &environment(),
+                    cols: 80,
+                    rows: 24,
+                },
+            )
+            .unwrap();
+        let mut seen = String::new();
+        while !seen.contains("READY") {
+            seen.push_str(&output.recv_timeout(Duration::from_secs(10)).unwrap());
+        }
+        (terminals, output)
+    };
+    let submit = |terminals: &Terminals, id: &str| {
+        terminals
+            .submit(
+                id,
+                "[Convoy ab12] Hello",
+                "[Convoy ab12]",
+                Duration::from_millis(600),
+            )
+            .unwrap()
+    };
+
+    // A line editor: it echoes what it is given, and Enter ends the line.
+    let (terminals, output) = start(
+        "takes",
+        "printf 'READY\\n'; read line; printf 'GOT\\n'; sleep 5",
+    );
+    terminals.type_in("takes", "half a li").unwrap();
+    assert_eq!(submit(&terminals, "takes"), Submitted::Draft);
+    terminals.type_in("takes", "\u{15}").unwrap();
+    terminals.type_in("takes", "\u{1b}[A").unwrap();
+    assert_eq!(submit(&terminals, "takes"), Submitted::Sent);
+    let mut seen = String::new();
+    while !seen.contains("GOT") {
+        seen.push_str(&output.recv_timeout(Duration::from_secs(10)).unwrap());
+    }
+    terminals.stop("takes");
+
+    // Asking a question: the text is not shown, so Enter is not pressed.
+    let (terminals, output) = start(
+        "asks",
+        "stty -echo; printf 'READY\\n'; read line; printf 'APPROVED\\n'; sleep 5",
+    );
+    assert_eq!(submit(&terminals, "asks"), Submitted::NotTaken);
+    assert!(
+        output.recv_timeout(Duration::from_millis(300)).is_err(),
+        "the question was not answered"
+    );
+    terminals.stop("asks");
+}

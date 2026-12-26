@@ -78,6 +78,13 @@ pub fn run() {
     if arguments.first().is_some_and(|value| value == "--mcp") {
         std::process::exit(convoy_core::mcp::run_stdio());
     }
+    // Every agent Convoy starts runs this for the tools that reach Convoy.
+    if arguments
+        .first()
+        .is_some_and(|value| value == convoy_core::peers::mcp::FLAG)
+    {
+        std::process::exit(convoy_core::peers::mcp::run_stdio());
+    }
     // A manager's agent starts, waits for and reads its helpers this way.
     // It needs the running app, but never a window of its own.
     if arguments.first().is_some_and(|value| value == "--session") {
@@ -143,6 +150,7 @@ pub fn run() {
                 exceptions::install(folder);
             }
             helpers::start_poller(app.handle().clone());
+            helpers::start_post(app.handle().clone());
             mcp::start_poller(app.handle().clone());
             budget::start(app.handle().clone());
             automations::start_scheduler(app.handle().clone());

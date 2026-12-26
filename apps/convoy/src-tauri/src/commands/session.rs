@@ -471,7 +471,7 @@ pub fn terminal_write(
     data: String,
     terminals: State<'_, Arc<Terminals>>,
 ) -> Result<(), String> {
-    terminals.write(&id, &data)
+    terminals.type_in(&id, &data)
 }
 
 #[tauri::command]
@@ -497,7 +497,7 @@ pub fn terminal_paste(
         return Err("Start or resume the target session first.".into());
     }
     let payload = convoy_core::history::paste(&text, submit).map_err(|error| error.to_string())?;
-    terminals.write(&id, &payload)
+    terminals.type_in(&id, &payload)
 }
 
 /// A file sent from another device for the session's agent: kept in Convoy's
@@ -910,7 +910,7 @@ pub fn quick_command_send(
         return Err("Start or resume the target session first.".into());
     }
     let payload = convoy_core::history::paste(&text, submit).map_err(|error| error.to_string())?;
-    terminals.write(&session_id, &payload)
+    terminals.type_in(&session_id, &payload)
 }
 
 /// Branches, then origin's branches, then tags — each newest first — for the

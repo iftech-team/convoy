@@ -45,6 +45,9 @@ pub struct LaunchPlan {
     /// The same servers, for an ACP agent, which takes them in its session
     /// request instead of as flags.
     pub mcp_servers: Vec<crate::provider::mcp::McpServer>,
+    /// Convoy's own server for this session, when it is connected to the
+    /// others. Already in `mcp_flags`.
+    pub own_server: Option<crate::provider::mcp::SessionServer>,
 }
 
 /// Why a session's process is no longer running.
@@ -87,9 +90,10 @@ pub fn plan_launch(
     plan_launch_with(workspace, storage, id, executable, None)
 }
 
-/// As [`plan_launch`]. A manager session launched with `manager` gets the
-/// variables and instructions its helpers need; every other launch has those
-/// variables removed, so nothing inherits a manager's secret.
+/// As [`plan_launch`]. With `manager`, a session that is connected to the
+/// others gets Convoy's tools and is told its place among them, and one
+/// marked as a manager the commands for its helpers. Any other launch has the
+/// variables removed, so nothing inherits another session's secret.
 pub fn plan_launch_with(
     workspace: &Workspace,
     storage: &Storage,
@@ -134,9 +138,20 @@ pub fn plan_launch_with(
     for key in helpers::ENV_KEYS {
         account.env.remove(key);
     }
+    let connected = manager.filter(|_| crate::peers::connected(workspace, &session));
     let manager = manager.filter(|_| session.is_manager() && session.parent_id.is_none());
-    let managing = manager.map(|launch| {
+    if let Some(launch) = connected.or(manager) {
         account.env.extend(launch.env(&session.id));
+    }
+    let own_server = connected.map(|launch| crate::peers::mcp::server(launch, &session.id));
+    // An ACP agent takes the tools in its session request, which it has in a
+    // chat only.
+    let has_tools = session.agent != Agent::Acp || session.shown_as(workspace.settings()) == "chat";
+    let place = match connected.filter(|_| has_tools) {
+        Some(_) => Some(crate::peers::instructions(workspace, &session)?),
+        None => None,
+    };
+    let managing = manager.map(|_| {
         let platform = crate::Platform::current();
         let mut text = helpers::instructions(platform);
         if session.is_supervisor() {
@@ -146,8 +161,11 @@ pub fn plan_launch_with(
     });
     // One value: Claude takes one appended system prompt and Codex one set
     // of developer instructions; a second flag would replace the first.
-    let instructions =
-        crate::skills::combine(&[managing, crate::skills::for_session(storage, &session)?]);
+    let instructions = crate::skills::combine(&[
+        managing,
+        place,
+        crate::skills::for_session(storage, &session)?,
+    ]);
     // Tracker connections that come with an MCP server, only those this
     // project may use (a connection can belong to one project). A broken
     // integrations file must not stop sessions from starting.
@@ -162,6 +180,7 @@ pub fn plan_launch_with(
     let mcp_flags = crate::provider::mcp::flags(
         session.agent,
         &mcp_servers,
+        own_server.as_ref(),
         &storage.telemetry(),
         &session.id,
         &mut account.env,
@@ -203,6 +222,7 @@ pub fn plan_launch_with(
             instructions,
             mcp_flags,
             mcp_servers,
+            own_server,
         });
     }
     let settings_file = match session.agent {
@@ -257,6 +277,7 @@ pub fn plan_launch_with(
         instructions,
         mcp_flags,
         mcp_servers,
+        own_server,
     })
 }
 
@@ -379,7 +400,14 @@ pub fn plan_chat_launch_with(
                     resume: (launch.resume && !session.provider_id.is_empty())
                         .then(|| session.provider_id.clone()),
                     login_command: agent.login_command.clone(),
-                    mcp_servers: crate::provider::acp_agents::mcp_servers(&launch.mcp_servers),
+                    mcp_servers: launch
+                        .own_server
+                        .iter()
+                        .map(|server| server.acp())
+                        .chain(crate::provider::acp_agents::mcp_servers(
+                            &launch.mcp_servers,
+                        ))
+                        .collect(),
                     instructions: launch.instructions.clone(),
                 },
             ));

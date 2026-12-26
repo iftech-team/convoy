@@ -14,7 +14,7 @@ export const GLOSSARY = {
   publish: ["Publish", "What happens to finished work: nothing, a pull request, or a push of the branch."],
   waiting: ["Waiting tasks", "Tasks saved for later. Start them and Convoy runs them in order, as many at once as the project allows."],
   worktree: ["Worktree", "A separate copy of the project on its own git branch, so an agent's changes stay apart from yours until you merge them."],
-  helpers: ["Helper sessions", "A session that may start other agents in this project, give them parts of the work, wait for them and read their answers."],
+  helpers: ["Helper sessions", "Sessions another session started for parts of its work. It waits for them and reads their answers; at most 4 work at once."],
   yolo: ["Skip permission prompts (Yolo)", "The agent edits files and runs commands without asking first. Fast, but nothing stops a bad command."],
   sleep: ["Sleep", "Stops an idle agent to free memory. Opening the session again resumes the same conversation."],
   skills: ["Skills", "Instructions you write once and attach to sessions, tasks and automations."],

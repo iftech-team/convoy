@@ -212,14 +212,8 @@ function newSession(dialog) {
       ${skillPicker(dialog.skills ?? [], dialog.agent, dialog.projectId)}
       <div class="sheet-box sheet-box--manager">
         ${setting(
-          t("Can start helper sessions"),
-          t("The agent can hand work to other agents in this project from its shell, wait for them and read their answers. At most 4 run at once."),
-          toggle("manager", dialog.manager, t("Manager")),
-          "helpers",
-        )}
-        ${setting(
           t("Supervises the other sessions"),
-          t("The agent also sees every session and task in Convoy, starts a stopped one again, writes to a running one and starts or stops a project's queue."),
+          t("Every session already knows the others in its project. This one also follows every project, starts and stops their queues and marks tasks done."),
           toggle("supervisor", dialog.supervisor, t("Supervisor")),
         )}
       </div>

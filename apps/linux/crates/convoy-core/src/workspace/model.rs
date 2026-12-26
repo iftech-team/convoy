@@ -1000,6 +1000,10 @@ pub struct Settings {
     /// Mark a session's folder trusted for its agent before launch.
     #[serde(rename = "autoTrust", default = "yes")]
     pub auto_trust: bool,
+    /// Every session knows its project's others and its own task's steps,
+    /// and can write to them; see [`crate::peers`].
+    #[serde(rename = "connectSessions", default = "yes")]
+    pub connect_sessions: bool,
     /// Claude's per-session status hooks (working / waiting / done).
     #[serde(rename = "statusHooks", default = "yes")]
     pub status_hooks: bool,
@@ -1154,6 +1158,7 @@ impl Default for Settings {
             notify_when_focused: false,
             notification_sound: default_sound(),
             auto_trust: true,
+            connect_sessions: true,
             status_hooks: true,
             git_status: true,
             git_poll_seconds: default_git_poll(),

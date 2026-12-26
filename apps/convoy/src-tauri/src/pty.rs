@@ -12,7 +12,7 @@ use serde::Serialize;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
-pub use convoy_pty::{Ended, Launch, Terminals};
+pub use convoy_pty::{Ended, Launch, Submitted, Terminals};
 
 #[derive(Clone, Serialize)]
 pub struct Output {

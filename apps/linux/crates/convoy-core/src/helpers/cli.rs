@@ -107,7 +107,7 @@ impl Context {
         let (Some(session), Some(token)) = (value(ENV_SESSION), value(ENV_TOKEN)) else {
             return Err(fail(
                 2,
-                "Run this from a Convoy manager session: CONVOY_SESSION and CONVOY_TOKEN are not set.",
+                "Run this from a Convoy session: CONVOY_SESSION and CONVOY_TOKEN are not set.",
             ));
         };
         let requests = value(ENV_REQUESTS)

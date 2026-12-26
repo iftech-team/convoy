@@ -3542,7 +3542,7 @@ async function createSession() {
       const [, agent, provider_id] = item.key.split(":");
       return { agent, provider_id, title: item.title };
     }),
-    manager: !!draft.manager || !!draft.supervisor,
+    manager: !!draft.supervisor,
     supervisor: !!draft.supervisor,
     skills: draft.skills ?? null,
   });

@@ -2505,19 +2505,19 @@ try {
   assert.deepEqual(keys.filter((key) => !(key in ru)), [], "untranslated inbox strings");
 
   // ------------------------------------------------------------ helpers --
-  // A manager is chosen in the New session sheet; the helpers it starts from
-  // its shell nest under it in the sidebar, show as live cards in its chat,
+  // Any session can start helpers, with nothing to choose for it in the New
+  // session sheet; a supervisor is chosen there. Helpers nest under it in the sidebar, show as live cards in its chat,
   // and as a menu in its terminal's header.
   await page.locator('[data-project="project"]').first().click();
   await page.locator('.tabbar [data-action="new-session"]').click();
   await page.locator('.modal [data-toggle="more"]').click();
-  const managerToggle = page.locator('.modal [data-toggle="manager"]');
-  await managerToggle.waitFor();
-  assert.equal(await managerToggle.getAttribute("aria-pressed"), "false", "not a manager unless asked");
-  await page.locator('.modal .setting', { hasText: "Can start helper sessions" }).waitFor();
-  await managerToggle.click();
-  assert.equal(await page.locator('.modal [data-toggle="manager"]').getAttribute("aria-pressed"), "true");
-  if (shots) await page.screenshot({ path: `${shots}/new-session-manager.png` });
+  const supervisorToggle = page.locator('.modal [data-toggle="supervisor"]');
+  await supervisorToggle.waitFor();
+  assert.equal(await supervisorToggle.getAttribute("aria-pressed"), "false", "not a supervisor unless asked");
+  assert.equal(await page.locator('.modal [data-toggle="manager"]').count(), 0, "helpers need no choice");
+  await supervisorToggle.click();
+  assert.equal(await page.locator('.modal [data-toggle="supervisor"]').getAttribute("aria-pressed"), "true");
+  if (shots) await page.screenshot({ path: `${shots}/new-session-supervisor.png` });
   await page.locator('.choice [data-value="claude"]').click();
   await page.locator('.modal [data-set="view"][data-value="chat"]').click();
   await page.locator("#draft-title").fill("Lead the refactor");
@@ -2591,8 +2591,7 @@ try {
   // Every string the helpers show has its Russian.
   const helpersSource = await readFile(new URL("../src/views-helpers.js", import.meta.url), "utf8");
   const helperKeys = [...helpersSource.matchAll(/\bt\("((?:[^"\\]|\\.)*)"/g)].map((match) => match[1]);
-  helperKeys.push("Working", "Waiting for you", "Idle", "Closed", "Starting", "Helper", "Manager", "Can start helper sessions",
-    "The agent can hand work to other agents in this project from its shell, wait for them and read their answers. At most 4 run at once.",
+  helperKeys.push("Working", "Waiting for you", "Idle", "Closed", "Starting", "Helper", "Supervisor", "Supervises the other sessions", "Sessions know about each other", "wrote to a session",
     "started helper", "helper finished", "helper failed", "helper stopped");
   assert.deepEqual(helperKeys.filter((key) => !(key in ru)), [], "untranslated helper strings");
   assert("helper" in (await import("../src/locales/ru.js")).default.plurals, "helper has its Russian plural");

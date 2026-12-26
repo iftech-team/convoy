@@ -124,6 +124,31 @@ Requests, parsing and import rules live in `convoy-core::integrations`.
 Connections are saved in `integrations.json` beside `workspace.json`, created
 owner-only (0600) — plain text, not an OS keychain.
 
+## Sessions together
+
+Every session Convoy starts knows the others of its project and its own place
+in the work, unless Settings → Agents → *Sessions know about each other* is
+off. There is nothing to choose per session (`convoy-core::peers`).
+
+- **What it is told**: a short paragraph in its instructions, written afresh at
+  each start — its part (builder, reviewer, QA…), its task, which steps check
+  it next, and how the ones already done went.
+- **Tools**: Convoy mounts itself as the `convoy` MCP server
+  (`convoy --session-mcp`) in Claude Code, Codex and ACP chats: `where_am_i`,
+  `list_sessions`, `read_session`, `message_session`, `request_review`,
+  `start_helper`, `wait_for_helpers`, `create_task`. The server speaks for one
+  session, with a secret made at each launch; it reaches that session's project
+  only. An ACP agent in a terminal takes no servers, so it gets none of this.
+- **Messages** say which session sent them, and that an agent is speaking. A
+  running agent gets one at once, but never while it waits for you, nor over a
+  line you have half typed: a terminal gets Enter only once it has shown the
+  text. A closed session gets it when it is next opened, or is opened for it
+  when the sender asks. A session sends at most 12 in ten minutes.
+- **Reviewers, QA and planners** read and write messages but start nothing.
+  Helpers are one level deep, 4 at a time.
+- A **supervisor**, chosen in the New session sheet, also follows every other
+  project, runs queues and marks tasks done.
+
 ## Remote access
 
 Settings → Remote access joins the app to a Convoy Remote server
