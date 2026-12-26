@@ -696,6 +696,7 @@ async fn planning_checks(app: &Rc<convoy_gtk::state::App>) {
                 details: "Make the button focusable".into(),
                 findings: String::new(),
                 agent: convoy_core::model::Agent::Claude,
+                acp_agent: None,
                 mode: PublishMode::None,
                 auto_review: false,
             })
@@ -973,7 +974,9 @@ async fn integration_checks(app: &Rc<convoy_gtk::state::App>) {
                 format!("{:?}", plan.directory),
             );
         }
-        (Ok(_), Agent::Codex) => check("a Codex launch needs no settings file", true, ""),
+        (Ok(_), Agent::Codex | Agent::Acp) => {
+            check("a Codex launch needs no settings file", true, "")
+        }
         (Err(error), _) => check("a launch can be planned", false, error),
     }
 

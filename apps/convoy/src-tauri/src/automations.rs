@@ -875,7 +875,8 @@ mod tests {
         tick(handle, NINE + 5, &zone());
         let item = get(&world, &id);
         let run = item.last_run().unwrap().clone();
-        assert_eq!(run.status, RunStatus::Started);
+        // The fake agent answers at once, so the run may be done by now.
+        assert!(matches!(run.status, RunStatus::Started | RunStatus::Done));
         assert_eq!(run.slot, Some(NINE));
         assert!(!run.manual);
         let session = run.session_id.unwrap();

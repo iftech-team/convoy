@@ -1432,10 +1432,10 @@ mod tests {
         remote
             .update(|config| config.token = "secret".into())
             .unwrap();
-        let file = folder.path().join("remote.json");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
+            let file = folder.path().join("remote.json");
             assert_eq!(
                 std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
                 0o600

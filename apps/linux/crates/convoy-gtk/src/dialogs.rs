@@ -59,7 +59,8 @@ pub fn new_session(app: &Rc<App>) {
         .model(&agents)
         .build();
     agent.set_selected(match app.workspace.borrow().settings().default_agent {
-        Agent::Claude => 0,
+        // This window starts no ACP agents.
+        Agent::Claude | Agent::Acp => 0,
         Agent::Codex => 1,
     });
 
@@ -192,9 +193,14 @@ pub fn settings(app: &Rc<App>) {
         .title("Default agent")
         .model(&agents)
         .build();
+    // An ACP default was picked in the other client; it stays until changed.
+    if settings.default_agent == Agent::Acp {
+        agents.append(Agent::Acp.label());
+    }
     default_agent.set_selected(match settings.default_agent {
         Agent::Claude => 0,
         Agent::Codex => 1,
+        Agent::Acp => 2,
     });
 
     let notifications = adw::SwitchRow::builder()
@@ -288,6 +294,7 @@ pub fn settings(app: &Rc<App>) {
         let font = font.clone();
         let scrollback = scrollback.clone();
         let default_agent = default_agent.clone();
+        let acp_agent = settings.default_acp_agent.clone();
         let notifications = notifications.clone();
         let keep_awake = keep_awake.clone();
         let hibernate = hibernate.clone();
@@ -301,11 +308,12 @@ pub fn settings(app: &Rc<App>) {
                 }),
                 font_size: Some(font.value() as i64),
                 scrollback: Some(scrollback.value() as i64),
-                default_agent: Some(if default_agent.selected() == 0 {
-                    Agent::Claude
-                } else {
-                    Agent::Codex
-                }),
+                default_agent: match default_agent.selected() {
+                    0 => Some(Agent::Claude),
+                    2 => Some(Agent::Acp),
+                    _ => Some(Agent::Codex),
+                },
+                default_acp_agent: acp_agent.clone(),
                 notifications: Some(notifications.is_active()),
                 keep_awake: Some(match keep_awake.selected() {
                     1 => convoy_core::model::KeepAwake::Always,
@@ -673,6 +681,7 @@ pub fn usage(app: &Rc<App>, session: &Session) {
                 (Err(error), _) | (_, Err(error)) => dialog.set_body(&error.to_string()),
             }
         }
+        Agent::Acp => dialog.set_body("This agent does not report its usage."),
     }
 }
 
@@ -994,10 +1003,7 @@ pub fn accounts_dialog(app: &Rc<App>) {
             .title(&profile.label)
             .subtitle(format!(
                 "{} · {}",
-                match profile.agent {
-                    Agent::Claude => "Claude Code",
-                    Agent::Codex => "Codex",
-                },
+                profile.agent.label(),
                 match bound {
                     0 => "not in use".to_string(),
                     1 => "1 session".to_string(),
