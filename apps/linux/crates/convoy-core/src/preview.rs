@@ -67,6 +67,24 @@ pub fn printed_url(lines: &VecDeque<String>) -> Option<String> {
     None
 }
 
+/// Whether something listens at a local address. Some servers listen on IPv4
+/// alone and some on IPv6 alone.
+pub fn answers(url: &str) -> bool {
+    use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
+    let port = url
+        .split_once("://")
+        .and_then(|(_, rest)| rest.split(['/', '?', '#']).next())
+        .and_then(|host| host.rsplit_once(':'))
+        .and_then(|(_, port)| port.parse().ok());
+    let Some(port) = port else { return false };
+    [
+        SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
+        SocketAddr::from((Ipv6Addr::LOCALHOST, port)),
+    ]
+    .iter()
+    .any(|at| TcpStream::connect_timeout(at, std::time::Duration::from_millis(150)).is_ok())
+}
+
 /// The output kept: the newest lines, ANSI colours stripped.
 #[derive(Debug, Default, Clone)]
 pub struct Log {
@@ -96,6 +114,17 @@ impl Log {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn an_app_answers_once_it_listens() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert!(answers(&format!("http://localhost:{port}/tasks?a=1")));
+        assert!(answers(&format!("http://127.0.0.1:{port}")));
+        drop(listener);
+        assert!(!answers(&format!("http://localhost:{port}/")));
+        assert!(!answers("http://localhost/"));
+    }
 
     #[test]
     fn a_folder_keeps_its_port_and_two_folders_differ() {

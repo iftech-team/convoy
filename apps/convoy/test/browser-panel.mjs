@@ -298,6 +298,20 @@ export async function browserPanel(page) {
     await next.goto(`http://127.0.0.1:${site.address().port}/second`);
     await title("Second page");
     await page.locator(".browser__frame[src]").waitFor();
+    // The session's app gets a tab once it answers, and keeps that one.
+    const app = createServer((request, response) => response.setHeader("content-type", "text/html").end("<title>The app</title><p>Running"));
+    await new Promise((resolve) => app.listen(0, "127.0.0.1", resolve));
+    await page.evaluate((url) => (window.previewUrl = url), `http://127.0.0.1:${app.address().port}/`);
+    await page.locator('[data-run="start"]').click();
+    await title("The app");
+    await page.locator(".browser__tab", { hasText: "Second page" }).locator("[data-browser-tab]").click();
+    await title("Second page");
+    await page.locator('[data-run="open"]').click();
+    await title("The app");
+    assert.equal(await page.locator(".browser__tab").count(), 2);
+    if (process.env.CONVOY_TEST_SHOTS) await page.screenshot({ path: `${process.env.CONVOY_TEST_SHOTS}/browser-app.png` });
+    app.closeAllConnections();
+    app.close();
     await page.locator('[data-browser="hide"]').click();
     assert.equal(await page.locator(".browser-dock").count(), 0);
     await agent.close();

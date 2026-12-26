@@ -13,6 +13,7 @@ import { anySession, attempt, call, state, toast } from "./state.js";
 import { invoke } from "./transport.js";
 import { icons } from "./icons.js";
 import { button, escape } from "./ui.js";
+import { installRunBar } from "./run-bar.js";
 import { t } from "./i18n.js";
 
 const WIDTH_KEY = "convoy.browser.width";
@@ -76,7 +77,7 @@ const sizeOf = () => [Math.round(innerWidth * visualViewport.scale), Math.round(
 export function installBrowser({ render, savePref, share, only = null }) {
   /// The connection to the browser, a new object each time.
   let socket = null;
-  let connecting = false;
+  let connecting = null;
   let calls = 0;
   const waiting = new Map();
   /// The open pages, by their id: what the tabs show.
@@ -136,6 +137,7 @@ export function installBrowser({ render, savePref, share, only = null }) {
       ${button({ icon: "more", kind: "quiet", title: t("More"), data: { browser: "more" } })}
       ${only ? button({ icon: "sidebarRight", kind: "quiet", title: t("Put it back beside the session"), data: { browser: "dock" } }) : ""}
     </div>
+    <div class="run-bar" hidden></div>
     <div class="browser__note" hidden></div>
     <div class="browser__screen">
       <div class="browser__sheet"><img class="browser__frame" alt="" draggable="false" /></div>
@@ -198,9 +200,11 @@ export function installBrowser({ render, savePref, share, only = null }) {
     say(text, true);
   }
 
-  async function connect() {
-    if (connecting || socket) return;
-    connecting = true;
+  /// Whoever asks while it connects waits for the same connection.
+  const connect = () => (connecting ??= begin().finally(() => (connecting = null)));
+
+  async function begin() {
+    if (socket) return;
     say(t("Starting the browser…"));
     const messages = new Channel();
     messages.onmessage = (text) => {
@@ -208,7 +212,6 @@ export function installBrowser({ render, savePref, share, only = null }) {
       if (socket === messages) lost(t("The browser closed."));
     };
     const opened = await attempt("browser_open", { messages });
-    connecting = false;
     if (!opened.ok) return say(t(opened.error), true);
     socket = messages;
     say("");
@@ -458,6 +461,22 @@ export function installBrowser({ render, savePref, share, only = null }) {
     if (!(await toPage("Page.navigate", { url }))) toast(t("Could not open the link"));
     focusPage();
   }
+
+  /// Shows the session's app: in the tab that has it, else in a new one.
+  async function openApp(url) {
+    if (!socket) await connect();
+    // Without Chrome there is still the user's own browser.
+    if (!socket) return invoke("plugin:opener|open_url", { url }).catch(() => toast(t("Could not open the link")));
+    if (locked) return toast(t("An agent is working here. Your clicks and typing are off."));
+    const site = new URL(url).origin;
+    const open = here().find((page) => page.url === site || page.url.startsWith(`${site}/`));
+    if (open) {
+      await select(open.targetId);
+      toPage("Page.reload");
+    } else if (active && blank(pages.get(active)?.url)) toPage("Page.navigate", { url });
+    else send("Target.createTarget", { url }, null);
+  }
+  const app = only ? null : installRunBar(root.querySelector(".run-bar"), openApp);
 
   // -------------------------------------------------------------- draw ---
 
@@ -1023,6 +1042,12 @@ export function installBrowser({ render, savePref, share, only = null }) {
     if (state.browser) focusPage();
   }
 
+  /// Opens the panel with the session's app running in it.
+  function runApp() {
+    if (!state.browser) toggle();
+    app.ask();
+  }
+
   /// The panel's place beside the session, when it is open.
   const dock = () => (state.browser ? `<aside class="browser-dock ${wide ? "browser-dock--wide" : ""}" style="width:${width}px" aria-label="${escape(t("Browser"))}"><div class="browser-dock__grip"></div><div class="browser-dock__host" id="browser-host"></div></aside>` : "");
 
@@ -1038,6 +1063,7 @@ export function installBrowser({ render, savePref, share, only = null }) {
       return;
     }
     slot.append(root);
+    app?.follow(anySession(state.sessionId));
     if (slot.previousElementSibling) grip(slot.previousElementSibling);
     if (refocus && focused?.isConnected && !state.dialog && !state.menu) focused.focus({ preventScroll: true });
     if (visible) return;
@@ -1049,5 +1075,5 @@ export function installBrowser({ render, savePref, share, only = null }) {
     else connect();
   }
 
-  return { toggle, dock, holdsFocus, mount };
+  return { toggle, runApp, appChanged: () => app.changed(), dock, holdsFocus, mount };
 }

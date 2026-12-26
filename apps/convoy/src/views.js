@@ -692,7 +692,7 @@ export function workbench(beside = "") {
               })
         }
         ${isRemote ? "" : button({ icon: "browser", action: "browser", kind: "quiet", title: t("Browser") })}
-        ${current.worktree_removed ? "" : button({ icon: "preview", action: "preview", kind: "quiet", title: t("Preview…") })}
+        ${current.worktree_removed || !isRemote ? "" : button({ icon: "preview", action: "preview", kind: "quiet", title: t("Preview…") })}
         ${current.worktree_removed ? "" : button({ icon: "history", action: "checkpoints", kind: "quiet", title: t("Checkpoints…") })}
         ${button({ icon: "bolt", action: "quick-menu", kind: "quiet", title: t("Quick commands") })}
         ${button({ icon: "more", action: "session-menu", kind: "quiet", title: t("Session actions") })}
@@ -866,7 +866,7 @@ export function sessionMenu() {
         ${item("Start review…", "start-review", !current.worktree_removed)}
         ${item("Send feedback to builder…", "send-feedback", !!current.review_of)}
         <div class="menu__divider"></div>
-        ${item("Preview…", "preview", !current.worktree_removed, "run the app")}
+        ${isRemote ? item("Preview…", "preview", !current.worktree_removed, "run the app") : item("Run the app", "preview", !current.worktree_removed, "in the browser")}
         ${item("Pull request…", "pull-request", true, "checks and comments")}
         ${item("Checkpoints…", "checkpoints", !current.worktree_removed, "undo a turn")}
         ${item("Saved output…", "saved-output")}

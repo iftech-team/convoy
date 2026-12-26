@@ -442,3 +442,49 @@
 body:has(.browser--locked) .toasts {
   bottom: calc(var(--status-height) + 72px);
 }
+
+/* The session's app, run from the panel (run-bar.js). */
+.run-bar {
+  flex: none;
+  padding: var(--space-1-5) var(--space-2-5);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.run-bar[hidden] {
+  display: none;
+}
+
+.run-bar p {
+  margin: 0;
+}
+
+.run-bar__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+
+.run-bar__row > span:nth-of-type(2),
+.run-bar__row > span:only-of-type {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-bar__log {
+  max-height: 180px;
+  overflow: auto;
+  margin: var(--space-1-5) 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  user-select: text;
+}

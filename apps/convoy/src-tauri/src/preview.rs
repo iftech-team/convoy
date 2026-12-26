@@ -35,6 +35,8 @@ pub struct PreviewView {
     pub exited: Option<i32>,
     pub port: Option<u16>,
     pub url: Option<String>,
+    /// Something answers there, so the page can be opened.
+    pub ready: bool,
     pub log: String,
 }
 
@@ -64,6 +66,7 @@ impl Previews {
                 exited: None,
                 port: None,
                 url: None,
+                ready: false,
                 log: String::new(),
             };
         };
@@ -81,6 +84,7 @@ impl Previews {
             running: exited.is_none(),
             exited,
             port: Some(entry.port),
+            ready: exited.is_none() && preview::answers(&url),
             url: Some(url),
             log: log.tail(200),
         }

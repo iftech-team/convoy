@@ -263,9 +263,9 @@ try {
         return "handed";
       }
       if (cmd === "preview_status") return window.previewOn
-        ? { command: "npm run dev -- --port $CONVOY_PORT", running: true, exited: null, port: 41234, url: "http://localhost:41234/", log: "VITE ready\n  ➜  Local:   http://localhost:41234/" }
-        : { command: "npm run dev -- --port $CONVOY_PORT", running: false, exited: null, port: null, url: null, log: "" };
-      if (cmd === "preview_start") { window.previewOn = true; return { command: "npm run dev -- --port $CONVOY_PORT", running: true, exited: null, port: 41234, url: "http://localhost:41234/", log: "" }; }
+        ? { command: "npm run dev -- --port $CONVOY_PORT", running: true, exited: null, port: 41234, url: window.previewUrl ?? "http://localhost:41234/", ready: true, log: "VITE ready" }
+        : { command: window.previewNone ? null : "npm run dev -- --port $CONVOY_PORT", running: false, exited: window.previewExit ?? null, port: null, url: null, ready: false, log: window.previewExit ? "npm error Missing script" : "" };
+      if (cmd === "preview_start") { window.previewOn = !window.previewExit; return { command: "npm run dev -- --port $CONVOY_PORT", running: true, exited: null, port: 41234, url: "http://localhost:41234/", ready: false, log: "" }; }
       if (cmd === "preview_stop") { window.previewOn = false; return null; }
       if (cmd === "pr_summaries") return [];
       if (cmd === "pr_tick") return [];
@@ -3184,7 +3184,7 @@ try {
   await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "session_start" && c.args.id === "builder-fork"));
   // Checkpoints: what a turn changed, and going back to one.
   // On the session's bar, not only in its menu.
-  for (const action of ["preview", "checkpoints"]) {
+  for (const action of ["browser", "checkpoints"]) {
     assert.ok(await page.locator(`.workbench__bar [data-action="${action}"] svg`).count(), `${action} has an icon`);
   }
   await page.locator('.workbench__bar [data-action="checkpoints"]').first().click();
@@ -3225,14 +3225,21 @@ try {
   await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "session_hibernate" && c.args.id === "builder-fork"));
   // The app the session works on, run with a port of its own.
   await page.locator(".tab-item[data-tab-open]").first().click();
-  await page.locator('.workbench__bar [data-action="preview"]').last().click();
-  await page.locator(".preview__head", { hasText: "Not running" }).waitFor();
-  await page.locator('[data-action="preview-start"]').click();
-  await page.locator(".preview__head", { hasText: "Running on http://localhost:41234/" }).waitFor();
-  assert.equal(await page.locator("[data-preview-frame]").getAttribute("src"), "http://localhost:41234/");
-  await page.locator('[data-action="preview-stop"]').click();
-  await page.locator(".preview__head", { hasText: "Not running" }).waitFor();
-  await page.keyboard.press("Escape");
+  // Without Chrome it opens in the user's own browser.
+  await page.evaluate(() => (window.browserHost = (cmd) => { if (cmd === "browser_open") throw "Google Chrome was not found. Install it, then try again."; }));
+  await page.locator('[data-action="session-menu"]').last().click();
+  await page.locator('[data-action="preview"]').click();
+  await page.locator(".run-bar", { hasText: "Running on http://localhost:41234/" }).waitFor();
+  await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "plugin:opener|open_url" && c.args.url === "http://localhost:41234/"));
+  await page.locator('[data-run="stop"]').click();
+  await page.locator(".run-bar", { hasText: "Not running" }).waitFor();
+  // One that fails shows what it said.
+  await page.evaluate(() => (window.previewExit = 1));
+  await page.locator('[data-run="start"]').click();
+  await page.locator(".run-bar__log", { hasText: "Missing script" }).waitFor();
+  await page.locator(".run-bar", { hasText: "exit code 1" }).waitFor();
+  await page.locator('[data-browser="hide"]').click();
+  await page.evaluate(() => { window.previewExit = null; });
   // The session goes to another agent, in the same folder, with a brief.
   await page.locator('[data-action="session-menu"]').last().click();
   await page.locator('[data-action="handoff"]').click();

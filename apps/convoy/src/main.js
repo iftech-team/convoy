@@ -1535,7 +1535,11 @@ const ACTIONS = {
   preview: () => {
     const current = session();
     state.menu = null;
-    if (current) preview.open(current);
+    if (!current) return;
+    // The browser is this computer's, so a window on another host has only
+    // the app's output and its buttons.
+    if (isRemote) preview.open(current);
+    else browser.runApp();
   },
   handoff: () => {
     const current = session();
@@ -5989,7 +5993,7 @@ try {
   // An agent outside Convoy called it over MCP for the first time.
   await listen("mcp:ask", ({ payload }) => mcp.ask(payload));
   // A preview printed its address, or stopped.
-  await listen("preview:changed", ({ payload }) => preview.changed(payload));
+  await listen("preview:changed", ({ payload }) => (isRemote ? preview.changed(payload) : browser.appChanged()));
   // A spending limit is near, or reached: a task stopped, or a queue paused.
   await listen("budget:alarm", async ({ payload }) => {
     toast(payload.reason, payload.over ? "error" : undefined);
