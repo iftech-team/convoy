@@ -364,7 +364,9 @@ fn ready(workspace: &mut Workspace, context: &Context<'_>, task_id: &str) -> Res
     // Published first, so the document can link the request.
     if crate::publish::due(workspace, &task) {
         actions.extend(crate::publish::begin(workspace, context, task_id)?);
-    } else if crate::project_file::effective(workspace.project(&task.project_id)?).docs_auto == Some(true) {
+    } else if crate::project_file::effective(workspace.project(&task.project_id)?).docs_auto
+        == Some(true)
+    {
         actions.extend(crate::task_docs::begin(workspace, context, task_id)?);
     }
     Ok(actions)

@@ -12,6 +12,7 @@ use super::RECOVERED_TASK_ERROR;
 pub fn migrate(state: &mut State) {
     state.schema_version = 3;
     for task in &mut state.tasks {
+        crate::stage_time::forget_running(task);
         if task.status == TaskStatus::Building {
             task.status = TaskStatus::Failed;
             task.last_error = Some(RECOVERED_TASK_ERROR.to_string());

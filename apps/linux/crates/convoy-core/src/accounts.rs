@@ -42,7 +42,11 @@ pub fn account_environment(
     // An ACP agent signs in its own way, wherever it keeps that; Convoy has
     // no home or profile to give it.
     if session.agent == Agent::Acp {
-        if session.profile_id.as_deref().is_some_and(|id| !id.is_empty()) {
+        if session
+            .profile_id
+            .as_deref()
+            .is_some_and(|id| !id.is_empty())
+        {
             bail!("Accounts are not available for this agent.")
         }
         return Ok(Account {
@@ -105,7 +109,11 @@ pub fn account_environment(
     if let Some((profile, provider)) =
         profile.and_then(|profile| Some((profile, profile.provider.as_deref()?)))
     {
-        env.extend(crate::provider::api::environment(provider, root, &profile.id)?);
+        env.extend(crate::provider::api::environment(
+            provider,
+            root,
+            &profile.id,
+        )?);
     }
     Ok(Account { home, env })
 }

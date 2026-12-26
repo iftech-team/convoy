@@ -10,7 +10,7 @@
 //!   title, the path, and which buttons are usable.
 
 use adw::prelude::*;
-use convoy_core::model::{Agent, Project, Session};
+use convoy_core::model::{Project, Session};
 use convoy_core::{Storage, Workspace};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -519,10 +519,7 @@ fn indicator_tooltip(running: bool, state: Option<convoy_core::monitor::AgentSta
 }
 
 fn describe(session: &Session, running: bool) -> String {
-    let agent = match session.agent {
-        Agent::Claude => "Claude Code",
-        Agent::Codex => "Codex",
-    };
+    let agent = session.agent.label();
     let state = if session.is_archived() {
         "archived"
     } else if running {

@@ -275,11 +275,46 @@ export const STEP_STATES = {
   skipped: "Skipped",
 };
 
-/// The task's six steps, each `{ key, label, on, state, session }`: whether
-/// it is part of this task, how far it got, and the session that ran it. A
-/// step that is off still shows, greyed, so the whole road is visible.
+/// Who takes each step before its session exists, as the core picks them:
+/// the task's own agent, but the project's reviewer (or the other agent from
+/// the builder's) and its QA agent. Null where no agent works: checks that
+/// only run commands, a plain push.
+function stepAgents(task, project) {
+  const own = task.agent ?? null;
+  return {
+    plan: own,
+    build: own,
+    review: project?.review_agent || (own && (own === "claude" || own === "deepseek" ? "codex" : "claude")),
+    test: project?.qa_agent || null,
+    publish: task.mode === "push" ? null : own,
+    document: own,
+  };
+}
+
+/// How long a step has worked: `{ ms, since }`, `since` (in ms) while its
+/// clock runs. Null when it never ran, or ran before times were kept and its
+/// run does not say.
+export function stepTime(task, key, now = Date.now()) {
+  const kept = task.times?.[key];
+  if (kept) {
+    const since = kept.since ? Date.parse(kept.since) : null;
+    const ms = (kept.spent ?? 0) * 1000 + (since ? Math.max(0, now - since) : 0);
+    return ms || since ? { ms, since: since ? now - ms : null } : null;
+  }
+  const run = { review: task.review, test: task.qa, publish: task.publish_run, document: task.docs_run }[key];
+  const ms = Date.parse(run?.finished ?? "") - Date.parse(run?.started ?? "");
+  return ms >= 0 ? { ms, since: null } : null;
+}
+
+/// The task's six steps, each `{ key, label, on, state, session, agent }`:
+/// whether it is part of this task, how far it got, the session that ran it
+/// and the agent expected to when there is none yet. A
+/// step that is off is listed too; the task's page leaves it out.
+/// `arrow` is how the way on from the step looks: `done` behind where the
+/// task stands, that step's own state where it stands, `idle` ahead.
 export function taskSteps(task, project = null, live = null) {
   const now = taskPhase(task, live);
+  const agents = stepAgents(task, project);
   const builderRuns = !!live?.session?.(task.session_id)?.running;
   const build = (() => {
     if (task.status === "building") return "active";
@@ -306,9 +341,17 @@ export function taskSteps(task, project = null, live = null) {
       session: task.docs_run?.session_id ?? null,
     },
   ];
-  return steps.map((step) => {
+  const shown = steps.map((step) => {
     // The phase knows when a stage stalled or asks something.
     const state = !step.on ? "off" : now.step === step.key && now.phase === "needs_you" ? (now.tone === "failed" ? "failed" : "you") : step.state;
-    return { ...step, label: STEPS.find(([key]) => key === step.key)[1], state, current: now.step === step.key && now.phase !== "done" };
+    return { ...step, agent: agents[step.key], label: STEPS.find(([key]) => key === step.key)[1], state, current: now.step === step.key && now.phase !== "done" };
   });
+  // Where the task stands: its current step, or, with nothing left to run,
+  // the last one that passed. What an earlier round left further on is ahead.
+  const at = shown.findIndex((step) => step.current);
+  const front = at >= 0 && shown[at].state !== "passed" ? at : shown.findLastIndex((step) => step.state === "passed");
+  return shown.map((step, index) => ({
+    ...step,
+    arrow: index < front ? "done" : index === front && ["active", "you", "failed"].includes(step.state) ? step.state : "idle",
+  }));
 }

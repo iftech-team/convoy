@@ -8,8 +8,8 @@
 
 use convoy_core::helpers::{
     self, authorize, children, create_helper, finish_task, overview, own_helpers, plan_spawn,
-    supervising,
-    target, Command, Exit, HelperView, ManagerLaunch, Request, Response, Settled, Tokens, Tracker,
+    supervising, target, Command, Exit, HelperView, ManagerLaunch, Request, Response, Settled,
+    Tokens, Tracker,
 };
 use convoy_core::model::ActivityKind;
 use serde_json::json;
@@ -268,8 +268,9 @@ pub fn handle<R: Runtime>(app: &AppHandle<R>, request: &Request) -> Response {
                 })
                 .map(|overview| json!(overview))
         }
-        Command::Resume { id } => resume(app, &workspace, &helpers, &terminals, &chats, &caller, id)
-            .map(|_| json!({})),
+        Command::Resume { id } => {
+            resume(app, &workspace, &helpers, &terminals, &chats, &caller, id).map(|_| json!({}))
+        }
         Command::Send { id, text } => {
             send(&workspace, &terminals, &chats, &caller, id, text).map(|_| json!({}))
         }
@@ -412,8 +413,7 @@ fn send(
     if !terminals.running(id) {
         return Err("This session is not running. Resume it first.".into());
     }
-    let payload =
-        convoy_core::history::paste(&text, true).map_err(|error| error.to_string())?;
+    let payload = convoy_core::history::paste(&text, true).map_err(|error| error.to_string())?;
     terminals.write(id, &payload)
 }
 
@@ -837,7 +837,10 @@ mod tests {
         assert!(!ask(&world, &world.token, resume()).ok);
 
         workspace
-            .act(|core| core.set_session_supervisor(&world.manager, true).map(|_| ()))
+            .act(|core| {
+                core.set_session_supervisor(&world.manager, true)
+                    .map(|_| ())
+            })
             .unwrap();
         let seen = ask(&world, &world.token, Command::Overview { project: None });
         assert!(seen.ok, "{:?}", seen.error);

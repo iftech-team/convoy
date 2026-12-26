@@ -7,7 +7,7 @@ import { button, choice, escape, field, modal, plural, setting, textInput, toggl
 import { icons } from "./icons.js";
 import { t } from "./i18n.js";
 import { state } from "./state.js";
-import { markdown } from "./views-files.js";
+import { markdown } from "./markdown.js";
 
 /// The parts an agent plays in a task, in the order they come.
 export const ROLES = [

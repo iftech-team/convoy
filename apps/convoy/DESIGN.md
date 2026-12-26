@@ -144,7 +144,8 @@ stay concentric. Use `50%` for a circle.
 - `--duration-fast` (120ms): hover and press.
 - `--duration` (150ms): things that open or move.
 - `--ease`: the curve for both.
-- Animate only a change a person caused.
+- Animate only a change a person caused. The one exception is a task's road,
+  whose step at work moves while its agent does.
 - `prefers-reduced-motion` turns transitions off (in `app.css`).
 - A state change must never be shown by motion alone.
 

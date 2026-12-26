@@ -28,26 +28,50 @@ pub struct AcpAgentDef {
     pub env: BTreeMap<String, String>,
     /// The agent's own terminal UI, for a terminal session; none makes it
     /// chat-only.
-    #[serde(rename = "tuiCommand", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "tuiCommand",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub tui_command: Option<String>,
     #[serde(rename = "tuiArgs", default, skip_serializing_if = "Vec::is_empty")]
     pub tui_args: Vec<String>,
     /// The flag its terminal UI takes a first prompt with; none drops the
     /// prompt there.
-    #[serde(rename = "tuiPromptFlag", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "tuiPromptFlag",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub tui_prompt_flag: Option<String>,
     /// The flag its terminal UI reopens a conversation by id with, such as
     /// Antigravity's `--conversation`.
-    #[serde(rename = "tuiResumeFlag", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "tuiResumeFlag",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub tui_resume_flag: Option<String>,
     /// The flag it continues its latest conversation with, used when the id
     /// was never learnt.
-    #[serde(rename = "tuiContinueFlag", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "tuiContinueFlag",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub tui_continue_flag: Option<String>,
     /// What to run to sign in, in a terminal.
-    #[serde(rename = "loginCommand", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "loginCommand",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub login_command: Option<String>,
-    #[serde(rename = "installUrl", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "installUrl",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub install_url: Option<String>,
     /// Its id in the ACP registry, when it came from there or matches an
     /// entry: the icon and updates come from that entry.
@@ -76,7 +100,9 @@ impl AcpAgentDef {
     }
 
     pub fn has_terminal(&self) -> bool {
-        self.tui_command.as_deref().is_some_and(|c| !c.trim().is_empty())
+        self.tui_command
+            .as_deref()
+            .is_some_and(|c| !c.trim().is_empty())
     }
 }
 
@@ -125,8 +151,12 @@ fn known_reopen(registry: &str) -> Option<(&'static str, &'static str)> {
 /// Fills in the reopen flags of a known agent that does not set its own.
 fn with_reopen(mut agent: AcpAgentDef) -> AcpAgentDef {
     if let Some((by_id, latest)) = agent.registry.as_deref().and_then(known_reopen) {
-        agent.tui_resume_flag.get_or_insert_with(|| by_id.to_string());
-        agent.tui_continue_flag.get_or_insert_with(|| latest.to_string());
+        agent
+            .tui_resume_flag
+            .get_or_insert_with(|| by_id.to_string());
+        agent
+            .tui_continue_flag
+            .get_or_insert_with(|| latest.to_string());
     }
     agent
 }
@@ -190,7 +220,9 @@ pub fn find(settings: &Settings, id: Option<&str>) -> Result<AcpAgentDef> {
     };
     match all(settings).into_iter().find(|agent| agent.id == id) {
         Some(agent) => Ok(agent),
-        None => bail!("The agent \u{201c}{id}\u{201d} is no longer set up. Add it again in Settings."),
+        None => {
+            bail!("The agent \u{201c}{id}\u{201d} is no longer set up. Add it again in Settings.")
+        }
     }
 }
 
@@ -269,8 +301,15 @@ pub fn terminal_command(
     prompt: Option<&str>,
     reopen: Option<Reopen<'_>>,
 ) -> Result<Vec<String>> {
-    let Some(command) = agent.tui_command.as_deref().filter(|c| !c.trim().is_empty()) else {
-        bail!("{} has no terminal of its own. Open it as a chat.", agent.name)
+    let Some(command) = agent
+        .tui_command
+        .as_deref()
+        .filter(|c| !c.trim().is_empty())
+    else {
+        bail!(
+            "{} has no terminal of its own. Open it as a chat.",
+            agent.name
+        )
     };
     let flag = |value: &Option<String>| value.clone().filter(|f| !f.trim().is_empty());
     let mut argv = vec![command.to_string()];
@@ -305,12 +344,17 @@ pub fn terminal_command(
 /// The conversation an agent's terminal UI last had in `directory`, for an
 /// agent that writes it down. Antigravity keeps one per folder in
 /// `~/.gemini/antigravity-cli/cache/last_conversations.json`.
-pub fn last_conversation(agent: &AcpAgentDef, home: &std::path::Path, directory: &std::path::Path) -> Option<String> {
+pub fn last_conversation(
+    agent: &AcpAgentDef,
+    home: &std::path::Path,
+    directory: &std::path::Path,
+) -> Option<String> {
     if agent.registry.as_deref() != Some("antigravity-acp") {
         return None;
     }
     let file = home.join(".gemini/antigravity-cli/cache/last_conversations.json");
-    let index: BTreeMap<String, String> = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
+    let index: BTreeMap<String, String> =
+        serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
     let wanted = std::fs::canonicalize(directory).unwrap_or_else(|_| directory.to_path_buf());
     index.into_iter().find_map(|(folder, id)| {
         let folder = std::path::PathBuf::from(folder);
@@ -322,7 +366,11 @@ pub fn last_conversation(agent: &AcpAgentDef, home: &std::path::Path, directory:
 
 /// An id safe to pass on a command line: what Antigravity's look like.
 fn valid_conversation(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 100 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    !id.is_empty()
+        && id.len() <= 100
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 /// The chat command: the program that speaks ACP.
@@ -345,7 +393,11 @@ pub fn shell_spec(
         .map(|(name, value)| quote(&format!("{name}={value}")))
         .collect();
     let command: Vec<String> = argv.iter().map(|arg| quote(arg)).collect();
-    let (file, args) = shell_command(format!("exec env {} {}", bindings.join(" "), command.join(" ")));
+    let (file, args) = shell_command(format!(
+        "exec env {} {}",
+        bindings.join(" "),
+        command.join(" ")
+    ));
     LaunchSpec { file, args }
 }
 
@@ -373,7 +425,10 @@ mod tests {
     #[test]
     fn keys_name_the_agent_and_its_id() {
         assert_eq!(parse_key("claude"), Some((Agent::Claude, None)));
-        assert_eq!(parse_key("acp:opencode"), Some((Agent::Acp, Some("opencode".into()))));
+        assert_eq!(
+            parse_key("acp:opencode"),
+            Some((Agent::Acp, Some("opencode".into())))
+        );
         assert_eq!(parse_key("acp"), None, "an ACP agent needs its id");
         assert_eq!(parse_key("acp:Bad Id"), None);
         assert_eq!(key(Agent::Acp, Some("agy")), "acp:agy");
@@ -453,9 +508,16 @@ mod tests {
         .unwrap();
         let agents = builtins();
         let agy = agents.iter().find(|a| a.id == "antigravity").unwrap();
-        assert_eq!(last_conversation(agy, &root, &work).as_deref(), Some("a7f0-22"));
+        assert_eq!(
+            last_conversation(agy, &root, &work).as_deref(),
+            Some("a7f0-22")
+        );
         assert_eq!(last_conversation(agy, &root, &root.join("other")), None);
-        assert_eq!(last_conversation(agy, &root, &root.join("bad")), None, "an unsafe id is not used");
+        assert_eq!(
+            last_conversation(agy, &root, &root.join("bad")),
+            None,
+            "an unsafe id is not used"
+        );
         let opencode = agents.iter().find(|a| a.id == "opencode").unwrap();
         assert_eq!(last_conversation(opencode, &root, &work), None);
         let _ = std::fs::remove_dir_all(&root);

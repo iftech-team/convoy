@@ -613,7 +613,12 @@ fn task_page(
         .title("Agent")
         .model(&agents)
         .build();
+    // An ACP agent is picked in the other client; here a task only keeps it.
+    if task.as_ref().is_some_and(|task| task.agent == Agent::Acp) {
+        agents.append(Agent::Acp.label());
+    }
     agent.set_selected(match task.as_ref().map(|task| task.agent) {
+        Some(Agent::Acp) => 2,
         Some(Agent::Codex) => 1,
         _ => 0,
     });
@@ -767,11 +772,15 @@ fn task_page(
                 title: title.text().to_string(),
                 details: read(&details),
                 findings: read(&findings),
-                agent: if agent.selected() == 0 {
-                    Agent::Claude
-                } else {
-                    Agent::Codex
+                agent: match agent.selected() {
+                    0 => Agent::Claude,
+                    2 => Agent::Acp,
+                    _ => Agent::Codex,
                 },
+                acp_agent: existing
+                    .as_ref()
+                    .filter(|_| agent.selected() == 2)
+                    .and_then(|task| task.acp_agent.clone()),
                 mode: match mode.selected() {
                     1 => PublishMode::Pr,
                     2 => PublishMode::Push,

@@ -1838,6 +1838,8 @@ export default {
     "Helper of “{name}”": "Помощник «{name}»",
     "Started by you": "Запущено вами",
     "{count} s": "{count} с",
+    "Time at work": "Время работы",
+    "Time at work so far": "Уже работает",
     "{count} min": "{count} мин",
     "{hours} h {minutes} min": "{hours} ч {minutes} мин",
     "{hours} h": "{hours} ч",

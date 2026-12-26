@@ -57,11 +57,18 @@ fn an_acp_agent_reviews_and_tests_when_the_project_names_one() {
     assert_eq!(review.agent, Agent::Acp);
     assert_eq!(review.acp_agent.as_deref(), Some("opencode"));
     let builder_session = workspace.session(&builder).unwrap().clone();
-    assert_eq!(convoy_core::review::reviewer_key(&workspace, &builder_session), "acp:opencode");
+    assert_eq!(
+        convoy_core::review::reviewer_key(&workspace, &builder_session),
+        "acp:opencode"
+    );
     workspace.add_session(review).unwrap();
     let session = workspace.state().sessions.last().unwrap().clone();
     assert_eq!(session.acp_agent.as_deref(), Some("opencode"));
-    assert_eq!(session.view.as_deref(), Some("chat"), "its brief is its first turn");
+    assert_eq!(
+        session.view.as_deref(),
+        Some("chat"),
+        "its brief is its first turn"
+    );
 
     let tester = qa::handoff(&workspace, &id, Agent::Acp, "Test it.".into()).unwrap();
     assert_eq!(tester.acp_agent.as_deref(), Some("antigravity"));
@@ -69,7 +76,10 @@ fn an_acp_agent_reviews_and_tests_when_the_project_names_one() {
 
     // Everything written loads again.
     let again = Workspace::load(&fixture.file).unwrap();
-    assert_eq!(again.state().sessions.len(), workspace.state().sessions.len());
+    assert_eq!(
+        again.state().sessions.len(),
+        workspace.state().sessions.len()
+    );
 
     // Back to Claude: the ACP id goes with it.
     workspace
@@ -181,12 +191,18 @@ fn deepseek_fills_every_role_as_claude_on_its_account() {
         convoy_core::provider::api::role_key(&profiles, Agent::Claude, None, Some("ds")),
         "deepseek"
     );
-    assert_eq!(convoy_core::provider::api::role_key(&profiles, Agent::Claude, None, None), "claude");
+    assert_eq!(
+        convoy_core::provider::api::role_key(&profiles, Agent::Claude, None, None),
+        "claude"
+    );
 
     let id = task(&mut workspace, &project, Agent::Codex, None);
     let builder = workspace.state().tasks[0].session_id.clone().unwrap();
     let review = convoy_core::review::handoff(&workspace, &builder, String::new()).unwrap();
-    assert_eq!((review.agent, review.profile_id.as_deref()), (Agent::Claude, Some("ds")));
+    assert_eq!(
+        (review.agent, review.profile_id.as_deref()),
+        (Agent::Claude, Some("ds"))
+    );
     let tester = qa::handoff(&workspace, &id, Agent::Claude, String::new()).unwrap();
     assert_eq!(tester.profile_id.as_deref(), Some("ds"));
 

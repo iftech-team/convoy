@@ -34,6 +34,7 @@ test("each mode has one label, translated", () => {
 test("agents are named", () => {
   assert.equal(agentName("claude"), "Claude Code");
   assert.equal(agentName("codex"), "Codex");
+  assert.equal(agentName("deepseek"), "DeepSeek");
 });
 
 test("ACP agents go by their listed name, else their id", () => {

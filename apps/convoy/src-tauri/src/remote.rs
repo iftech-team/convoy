@@ -1211,11 +1211,7 @@ impl Remote {
     }
 
     /// A supervisor tells the person, on every paired device.
-    pub fn notify(
-        &self,
-        session: &convoy_core::model::Session,
-        text: &str,
-    ) -> Result<(), String> {
+    pub fn notify(&self, session: &convoy_core::model::Session, text: &str) -> Result<(), String> {
         if !self.forwarding.load(Ordering::Relaxed) {
             return Err("No device is connected to this Convoy.".into());
         }
@@ -1436,10 +1432,10 @@ mod tests {
         remote
             .update(|config| config.token = "secret".into())
             .unwrap();
-        let file = folder.path().join("remote.json");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
+            let file = folder.path().join("remote.json");
             assert_eq!(
                 std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
                 0o600

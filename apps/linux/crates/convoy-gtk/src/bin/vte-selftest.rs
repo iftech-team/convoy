@@ -567,6 +567,7 @@ async fn check_agent_launch(terminal: &Terminal, agent: convoy_core::model::Agen
     let name: &'static str = match agent {
         convoy_core::model::Agent::Claude => "claude launch",
         convoy_core::model::Agent::Codex => "codex launch",
+        convoy_core::model::Agent::Acp => "acp launch",
     };
     let result = async {
         if which(agent.as_str()).is_none() {
@@ -590,7 +591,7 @@ async fn check_agent_launch(terminal: &Terminal, agent: convoy_core::model::Agen
         let mut session = convoy_core::model::Session::new("project", agent, "Probe");
         session.provider_id = match agent {
             convoy_core::model::Agent::Claude => uuid_like(),
-            convoy_core::model::Agent::Codex => String::new(),
+            convoy_core::model::Agent::Codex | convoy_core::model::Agent::Acp => String::new(),
         };
 
         let mut environment = convoy_core::provider::launch::agent_environment(

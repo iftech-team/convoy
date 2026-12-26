@@ -36,7 +36,7 @@ export function newTaskDefaults(project, settings) {
   };
 }
 
-const AGENT_NAMES = { claude: "Claude Code", codex: "Codex" };
+const AGENT_NAMES = { claude: "Claude Code", codex: "Codex", deepseek: "DeepSeek" };
 /// ACP agents' names, by `acp:<id>`, as their list was last read.
 let acpNames = {};
 

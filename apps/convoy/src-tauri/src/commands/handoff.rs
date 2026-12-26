@@ -53,7 +53,9 @@ pub fn session_handoff(
     terminals: State<'_, Arc<Terminals>>,
     chats: State<'_, Arc<Chats>>,
 ) -> Result<String, String> {
-    hand_over(&app, &workspace, &terminals, &chats, &id, &agent, model, note)
+    hand_over(
+        &app, &workspace, &terminals, &chats, &id, &agent, model, note,
+    )
 }
 
 /// The handover itself, for the window and for a supervisor.

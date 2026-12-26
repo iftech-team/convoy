@@ -74,7 +74,9 @@ impl Connection {
     /// Whether `project` may use it: import, link, sync and the agent's
     /// MCP server.
     pub fn serves(&self, project: &str) -> bool {
-        self.project_id.as_deref().is_none_or(|owner| owner == project)
+        self.project_id
+            .as_deref()
+            .is_none_or(|owner| owner == project)
     }
 
     /// The site with a scheme and without a trailing slash.

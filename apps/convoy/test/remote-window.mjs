@@ -27,7 +27,7 @@ try {
       if (cmd === "workspace_read") return { projects: [], sessions: [], running: [], storage: "/srv/convoy/workspace.json" };
       if (cmd === "remote_agent_states") return { builder: "waiting" };
       if (cmd === "project_open") return 1;
-      if (["planning_read", "tasks_all", "profiles_read", "acp_agents_list", "acp_registry_list", "integrations_list", "automations_list", "skills_list", "activity_read", "chat_approvals", "quick_commands_read", "setup_checks", "limits_read"].includes(cmd)) return cmd === "limits_read" ? {} : [];
+      if (["planning_read", "tasks_all", "profiles_read", "acp_agents_list", "acp_registry_list", "integrations_list", "automations_list", "skills_list", "activity_read", "chat_approvals", "quick_commands_read", "setup_checks", "limits_read", "pr_summaries"].includes(cmd)) return cmd === "limits_read" ? {} : [];
       return null;
     };
     window.__TAURI_INTERNALS__ = {

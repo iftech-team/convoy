@@ -97,7 +97,7 @@ try {
       if (cmd === "issues_search") return window.mockIssues ?? [{ key: "AMR-1", title: "Weigh parcels at intake", details: "", origin: "management-api.peshbar.com", status: "To do" }];
       if (cmd === "issues_parse_keys") return [{ key: "ENG-7", title: "Test imported task", details: "", origin: "linear:test" }];
       if (cmd === "issues_import") {
-        tasks.push({ id: "task", project_id: "project", title: "ENG-7: Test imported task", details: "", findings: "", agent: args.options.agent, model: args.options.model, status: "queued", mode: "none", auto_review: false, source: { tracker: "linear", key: "ENG-7", origin: "linear:test" } });
+        tasks.push({ id: "task", project_id: "project", title: "ENG-7: Test imported task", details: "## Goal\nKeep **sessions** alive, see [the issue](https://linear.app/acme/issue/ENG-7).\n\n* Refresh the token\n  * before it expires\n* [x] Log `401` answers\n\n1. Write a test\n2. Fix it\n\n> Agreed with the team\n\n| Case | Result |\n| --- | ---: |\n| expired | refreshed |", findings: "", agent: args.options.agent, model: args.options.model, status: "queued", mode: "none", auto_review: false, source: { tracker: "linear", key: "ENG-7", origin: "linear:test" } });
         return { created: ["task"], skipped: 0 };
       }
       if (cmd === "task_agent") { tasks[0].model = args.model; tasks[0].agent = args.agent; return null; }
@@ -537,11 +537,17 @@ try {
   await page.keyboard.press(`${primary}+Digit0`);
   await page.locator(".toast", { hasText: "Terminal text 13 pt" }).waitFor();
   // Anywhere else they zoom the whole window, and ⌘0 brings it back.
-  await page.evaluate(() => document.activeElement?.blur());
-  await page.keyboard.press(`${primary}+Equal`);
+  // A render in between gives the terminal the keyboard back, so leaving it
+  // and the key are one step.
+  const zoomWindow = (code) =>
+    page.evaluate(([code, meta]) => {
+      document.activeElement?.blur();
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { code, metaKey: meta, ctrlKey: !meta, bubbles: true, cancelable: true }));
+    }, [code, primary === "Meta"]);
+  await zoomWindow("Equal");
   await page.locator(".toast", { hasText: "Interface zoom 110%" }).waitFor();
   assert.equal(await page.evaluate(() => localStorage.getItem("convoy.zoom.ui")), "1.1");
-  await page.keyboard.press(`${primary}+Digit0`);
+  await zoomWindow("Digit0");
   await page.locator(".toast", { hasText: "Interface zoom 100%" }).waitFor();
   assert.equal(await page.evaluate(() => localStorage.getItem("convoy.zoom.ui")), null);
   // ⌘E lists open terminals most recent first, the one on screen last.
@@ -881,11 +887,19 @@ try {
   }
   await page.locator('[data-task-column="todo"] [data-task-card="task"]').click();
   // A click opens the task's page: where it stands, and its steps in order,
-  // the ones it does not use greyed.
+  // without the ones it does not use.
   await page.locator('.task-page[data-task-page="task"] .task-page__phase', { hasText: "To do" }).waitFor();
-  assert.deepEqual(await page.locator(".task-page .step__label").allTextContents(), ["Plan", "Build", "Review", "Test", "Publish", "Document"]);
+  assert.deepEqual(await page.locator(".task-page .step__label").allTextContents(), ["Build"]);
   await page.locator('.task-page .step--current[data-step="build"]').waitFor();
-  await page.locator('.task-page .step--off[data-step="plan"]').waitFor();
+  // The step it uses shows its agent's logo.
+  await page.locator('.task-page .step[data-step="build"] .step__mark[title="Claude Code"] .agent-icon').waitFor();
+  // Its details are Markdown, and a link in them opens in the browser.
+  await page.locator(".task-page__text h2", { hasText: "Goal" }).waitFor();
+  assert.equal(await page.locator(".task-page__text ul ul li").count(), 1);
+  const at = page.url();
+  await page.locator(".task-page__text a").click();
+  await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "plugin:opener|open_url" && c.args.url === "https://linear.app/acme/issue/ENG-7"));
+  assert.equal(page.url(), at);
   if (process.env.CONVOY_TEST_SHOTS) await page.screenshot({ path: `${process.env.CONVOY_TEST_SHOTS}/task-page.png` });
   // Its form is Edit…, and keeps its work to Save and Run now: no Accept or
   // Back to queue.
@@ -1115,7 +1129,7 @@ try {
   // Build step.
   await page.locator('[data-tab="tasks"]').click();
   await page.locator(".task-row", { hasText: "Checkout retries" }).click();
-  await page.locator('.task-page .step[data-step="build"] .step__session[data-open="builder"]').click();
+  await page.locator('.task-page [data-step-detail="build"] .step__session[data-open="builder"]').click();
   await page.locator('.tab-item--selected[data-tab-open="builder"]').waitFor();
   assert.equal(await page.locator(".modal").count(), 0);
   // Escape is always the page's, so the macOS window never takes it as
@@ -1500,7 +1514,11 @@ try {
 
   // The task's page shows each check under Test, the failed one's output open.
   await page.locator('.task-row[data-task="synced"]').click();
-  await page.locator('.task-page .step--failed[data-step="test"] .qa-panel', { hasText: "QA failed" }).waitFor();
+  await page.locator('.task-page .step--failed[data-step="test"]').waitFor();
+  // The steps run left to right on one line.
+  const marks = await page.locator(".task-page .step__mark").evaluateAll((all) => all.map((mark) => mark.getBoundingClientRect()).map(({ x, y }) => ({ x, y })));
+  assert(marks.length > 1 && marks.every((mark, index) => !index || (mark.x > marks[index - 1].x && mark.y === marks[0].y)), "the steps are not in a row");
+  await page.locator('.task-page [data-step-detail="test"] .qa-panel', { hasText: "QA failed" }).waitFor();
   if (shots) await page.screenshot({ path: `${shots}/task-page-qa.png` });
   assert.deepEqual(await page.locator(".qa-check__command").allTextContents(), ["npm test", "npm run lint"]);
   await page.locator(".qa-check--failed details[open] .qa-check__output", { hasText: "unused variable" }).waitFor();
@@ -1526,10 +1544,10 @@ try {
   await page.locator('.task-page [data-action="task-qa-run"]').click();
   await page.locator(".task-page .qa-panel", { hasText: "QA passed" }).waitFor();
   // Its document under Document: the type tag apart from the name.
-  const docLine = page.locator('.task-page .step[data-step="document"] .qa-check__line').first();
+  const docLine = page.locator('.task-page [data-step-detail="document"] .qa-check__line').first();
   const [kindRight, nameLeft] = await docLine.evaluate((line) => [line.querySelector(".doc-kind").getBoundingClientRect().right, line.querySelector(".qa-check__command").getBoundingClientRect().left]);
   assert(nameLeft - kindRight >= 6, `the PDF tag touches the name (${nameLeft - kindRight}px)`);
-  if (shots) await page.locator('.task-page .step[data-step="document"]').screenshot({ path: `${shots}/task-doc.png` });
+  if (shots) await page.locator('.task-page [data-step-detail="document"]').screenshot({ path: `${shots}/task-doc.png` });
   // Ready: Mark done is the page's next step.
   await page.locator(".task-page__phase", { hasText: "QA passed" }).waitFor();
   await page.locator('.task-page__actions [data-action="task-mark-done"]').click();
@@ -1617,7 +1635,8 @@ try {
   await page.locator('[data-task-column="needs_you"] [data-task="planned"] .phase-tag:has-text("Approve the plan")').first().waitFor();
   await page.locator('[data-task="planned"]').first().click({ button: "right" });
   await page.locator('[data-menu-act="task-plan"]').click();
-  await page.locator('.task-page .step--you[data-step="plan"] .plan-text h1', { hasText: "Plan" }).waitFor();
+  await page.locator('.task-page .step--you[data-step="plan"]').waitFor();
+  await page.locator('.task-page [data-step-detail="plan"] .plan-text h1', { hasText: "Plan" }).waitFor();
   if (shots) await page.waitForTimeout(300), await page.screenshot({ path: `${shots}/plan-review.png` });
   await page.locator("#plan-comment").fill("Cover logout too.");
   await page.locator('.task-page [data-action="plan-changes"]').click();
