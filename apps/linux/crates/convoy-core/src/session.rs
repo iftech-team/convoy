@@ -165,8 +165,11 @@ fn prepare_launch(
     }
     let own_server = connected.map(|launch| crate::peers::mcp::server(launch, &session.id));
     // An ACP agent takes the tools in its session request, which it has in a
-    // chat only.
-    let has_tools = session.agent != Agent::Acp || session.shown_as(workspace.settings()) == "chat";
+    // chat only, unless Convoy knows how to give them to its terminal.
+    let has_tools = session.agent != Agent::Acp
+        || session.shown_as(workspace.settings()) == "chat"
+        || crate::provider::acp_agents::find(workspace.settings(), session.acp_agent.as_deref())
+            .is_ok_and(|agent| crate::provider::acp_agents::takes_in_terminal(&agent));
     let place = match connected.filter(|_| has_tools) {
         Some(_) => Some(crate::peers::instructions(workspace, &session)?),
         None => None,
@@ -246,15 +249,28 @@ fn prepare_launch(
             None => crate::provider::acp_agents::Reopen::Latest,
         });
         let mut env = agent.env.clone();
+        // The process has Convoy's own already; these go on a command line,
+        // where the session's secret must not be.
         for key in helpers::ENV_KEYS {
-            if let Some(value) = account.env.get(key) {
-                env.insert(key.to_string(), value.clone());
-            }
+            env.remove(key);
         }
         let argv = if chat {
             crate::provider::acp_agents::chat_command(&agent)
         } else {
-            crate::provider::acp_agents::terminal_command(&agent, prompt, reopen)?
+            let argv = crate::provider::acp_agents::terminal_command(&agent, prompt, reopen)?;
+            let handed = crate::provider::acp_agents::Handed {
+                own: own_server.as_ref(),
+                browser: browser.as_ref(),
+                instructions: instructions.as_deref(),
+            };
+            crate::provider::acp_agents::hand_over(
+                &agent,
+                argv,
+                handed,
+                &storage.telemetry(),
+                &session.id,
+                &mut env,
+            )?
         };
         let spec = crate::provider::acp_agents::shell_spec(&argv, &env);
         return Ok(LaunchPlan {

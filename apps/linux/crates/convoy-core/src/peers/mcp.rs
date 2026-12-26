@@ -109,6 +109,9 @@ pub fn tools() -> Value {
 pub struct Session {
     pub context: Context,
     pub timing: Timing,
+    /// What the agent is told in place of the general words, for one that
+    /// takes instructions from its servers only.
+    pub told: Option<String>,
 }
 
 fn string(args: &Value, key: &str) -> Option<String> {
@@ -192,8 +195,11 @@ impl Forward for Session {
         tools()
     }
 
-    fn instructions(&self) -> &'static str {
-        "Convoy runs you beside other coding agents. where_am_i tells what checks your work next and what the checks found; list_sessions, read_session and message_session reach the project's other sessions."
+    fn instructions(&self) -> String {
+        if let Some(told) = &self.told {
+            return told.clone();
+        }
+        "Convoy runs you beside other coding agents. where_am_i tells what checks your work next and what the checks found; list_sessions, read_session and message_session reach the project's other sessions.".into()
     }
 
     fn call(&self, _client: &str, tool: &str, args: Value) -> Result<Value, String> {
@@ -231,8 +237,9 @@ impl Forward for Session {
     }
 }
 
-/// Serves the session's tools on stdin and stdout.
-pub fn run_stdio() -> i32 {
+/// `--session-mcp [file]`: serves the session's tools on stdin and stdout. The
+/// file holds what the agent is told.
+pub fn run_stdio(rest: &[String]) -> i32 {
     let context = match Context::from_env(&|key| std::env::var(key).ok()) {
         Ok(context) => context,
         Err(failure) => {
@@ -243,6 +250,9 @@ pub fn run_stdio() -> i32 {
     let forward = Session {
         context,
         timing: Timing::default(),
+        told: rest
+            .first()
+            .and_then(|file| std::fs::read_to_string(file).ok()),
     };
     let stdin = std::io::stdin();
     match crate::mcp::serve(stdin.lock(), std::io::stdout().lock(), &forward) {

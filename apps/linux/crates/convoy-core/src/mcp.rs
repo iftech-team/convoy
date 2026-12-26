@@ -164,8 +164,8 @@ pub trait Forward {
     }
 
     /// What a client is told of the server.
-    fn instructions(&self) -> &'static str {
-        INSTRUCTIONS
+    fn instructions(&self) -> String {
+        INSTRUCTIONS.into()
     }
 
     fn call(&self, client: &str, tool: &str, args: Value) -> std::result::Result<Value, String>;

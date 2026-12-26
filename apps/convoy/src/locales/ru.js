@@ -1499,7 +1499,7 @@ export default {
     "Sessions launched from now on can use the browser.": "Сессии, запущенные с этого момента, смогут пользоваться браузером.",
     "Google Chrome was not found. Install it, then try again.": "Google Chrome не найден. Установите его и попробуйте снова.",
     "The browser did not start in time. Try again.": "Браузер не успел запуститься. Попробуйте ещё раз.",
-    "Needs Google Chrome and Node.js 22.15 or newer. Applies to sessions launched afterwards.": "Нужны Google Chrome и Node.js 22.15 или новее. Действует для сессий, запущенных после изменения.",
+    "Needs Google Chrome and Node.js 22.15 or newer. Applies to sessions launched afterwards. In a terminal it reaches Claude Code, Codex, opencode and Antigravity; other agents have it in a chat.": "Нужны Google Chrome и Node.js 22.15 или новее. Действует для сессий, запущенных после изменения. В терминале доступен Claude Code, Codex, opencode и Antigravity, остальным агентам — в чате.",
     "Review brief template": "Шаблон задания для ревью",
     "Leave empty for the built-in brief": "Оставьте пустым для встроенного задания",
     "Insert default": "Вставить стандартный",

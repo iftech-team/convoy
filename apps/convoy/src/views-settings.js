@@ -575,7 +575,7 @@ function agents(settings) {
         t("Agents can open pages, click, type and take screenshots in the browser beside a session, where you can watch and take over. Sites you sign in to there are open to every agent."),
         toggle("agent_browser", !!settings.agent_browser, t("Let agents use a browser")),
       ),
-      t("Needs Google Chrome and Node.js 22.15 or newer. Applies to sessions launched afterwards."),
+      t("Needs Google Chrome and Node.js 22.15 or newer. Applies to sessions launched afterwards. In a terminal it reaches Claude Code, Codex, opencode and Antigravity; other agents have it in a chat."),
     )}
     ${groupBox(
       t("Roles"),
