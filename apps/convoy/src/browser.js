@@ -281,6 +281,7 @@ export function installBrowser({ render, savePref, share, only = null }) {
       return;
     } else if (method === "Page.screencastFrame") {
       send("Page.screencastFrameAck", { sessionId: params.sessionId });
+      clearTimeout(awaited);
       frame.src = `data:image/jpeg;base64,${params.data}`;
     } else if (method === "Page.javascriptDialogOpening") {
       ask(params);
@@ -398,14 +399,18 @@ export function installBrowser({ render, savePref, share, only = null }) {
       // ponytail: a device's size alone; its touch and user agent when a site needs them.
       toPage("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: fit > 1 ? devicePixelRatio * fit : 0, mobile: false });
     }
-    // Begun again, or a still page keeps its last frame, of the old size.
+    film({ format: "jpeg", quality: 85, maxWidth: Math.round(drawn.width * devicePixelRatio), maxHeight: Math.round(drawn.height * devicePixelRatio) });
+  }
+
+  /// Has Chrome send the page's frames. Begun again, or a still page keeps its
+  /// last frame, of the old size; and again when none came, as happens to a page
+  /// that was just opening.
+  let awaited = 0;
+  function film(params, tries = 5) {
     toPage("Page.stopScreencast");
-    toPage("Page.startScreencast", {
-      format: "jpeg",
-      quality: 85,
-      maxWidth: Math.round(drawn.width * devicePixelRatio),
-      maxHeight: Math.round(drawn.height * devicePixelRatio),
-    });
+    toPage("Page.startScreencast", params);
+    clearTimeout(awaited);
+    if (tries) awaited = setTimeout(() => visible && session && film(params, tries - 1), 1000);
   }
 
   function colour() {

@@ -74,8 +74,18 @@ export async function browserPanel(page) {
     heard = () => fixture.evaluate(() => ({ heard: heard.slice(-8), focus: document.activeElement.id, name: document.querySelector("#name").value, size: [innerWidth, innerHeight], visible: document.visibilityState }));
     const becomes = (selector, value) => fixture.waitForFunction(([at, text]) => document.querySelector(at).value === text, [selector, value]);
 
-    // Chrome drops a click on a page it has not drawn yet.
-    await fixture.waitForFunction(() => performance.getEntriesByName("first-contentful-paint").length);
+    // Chrome drops a click on a page it has not drawn yet, so this waits, as
+    // anyone would, until the panel shows more than an empty page.
+    await page.waitForFunction(() => {
+      const image = document.querySelector(".browser__frame");
+      if (!image.complete || !image.naturalWidth) return false;
+      const paper = Object.assign(document.createElement("canvas"), { width: image.naturalWidth, height: image.naturalHeight }).getContext("2d");
+      paper.drawImage(image, 0, 0);
+      const { data } = paper.getImageData(0, 0, image.naturalWidth, Math.min(200, image.naturalHeight));
+      const [red, green, blue] = data.slice(-4);
+      for (let at = 0; at < data.length; at += 4) if (Math.abs(data[at] - red) + Math.abs(data[at + 1] - green) + Math.abs(data[at + 2] - blue) > 60) return true;
+      return false;
+    });
     await click(20);
     await page.keyboard.type("Hello");
     await becomes("#name", "Hello");
