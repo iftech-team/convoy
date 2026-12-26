@@ -534,17 +534,24 @@ function agents(settings) {
         ),
       ) +
         row(
-          t("New sessions open in"),
-          t("Chat shows replies, tool calls, file changes and approvals as cards. Terminal runs the agent's own screen. Each session can switch later."),
-          segmented(
-            "default_view",
-            [
-              ["chat", t("Chat")],
-              ["terminal", t("Terminal")],
-            ],
-            settings.default_view === "chat" ? "chat" : "terminal",
-          ),
-        ),
+          t("Show sessions as a chat"),
+          t("Adds a Chat view beside the agent's own terminal. Off, Claude Code and Codex always open in the terminal."),
+          toggle("chat_view", !!settings.chat_view, t("Show sessions as a chat")),
+        ) +
+        (settings.chat_view
+          ? row(
+              t("New sessions open in"),
+              t("Chat shows replies, tool calls, file changes and approvals as cards. Terminal runs the agent's own screen. Each session can switch later."),
+              segmented(
+                "default_view",
+                [
+                  ["chat", t("Chat")],
+                  ["terminal", t("Terminal")],
+                ],
+                settings.default_view === "chat" ? "chat" : "terminal",
+              ),
+            )
+          : ""),
     )}
     ${deepseekSection()}
     ${acpSection()}

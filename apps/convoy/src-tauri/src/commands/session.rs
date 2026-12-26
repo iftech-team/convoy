@@ -29,7 +29,15 @@ pub fn sessions_for(
             .filter(|session| {
                 session.project_id == project_id && (archived || !session.is_archived())
             })
-            .map(|session| view_of(session, running.contains(&session.id), state, &accounts))
+            .map(|session| {
+                view_of(
+                    session,
+                    running.contains(&session.id),
+                    chats.running(&session.id),
+                    state,
+                    &accounts,
+                )
+            })
             .collect();
         sessions.sort_by_key(|session| !session.pinned);
         Ok(sessions)
@@ -49,6 +57,7 @@ pub fn session_detail(
         Ok(view_of(
             workspace.session(&id)?,
             running,
+            chats.running(&id),
             workspace.state(),
             &accounts,
         ))

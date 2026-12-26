@@ -6,7 +6,7 @@
 import { button, choice, escape, field, modal, plural, setting, textArea, textInput, toggle } from "./ui.js";
 import { agentIcon, icons } from "./icons.js";
 import { language, t } from "./i18n.js";
-import { state } from "./state.js";
+import { chatOffered, state } from "./state.js";
 import { agentKey, agentOptions, isAcp, isProviderAccount, pickedAgent } from "./agents.js";
 import { accountOptions, effortSelect, modelSelect } from "./dialogs.js";
 import { skillPicker } from "./views-skills.js";
@@ -208,7 +208,7 @@ export function automationEditor(dialog) {
         ${field(
           t("Open in"),
           // A terminal run ends on Claude's or Codex's hook; an ACP agent runs as a chat.
-          acp ? choice("auto-view", [["chat", t("Chat")]], "chat") : choice("auto-view", [["chat", t("Chat")], ["terminal", t("Terminal")]], dialog.view),
+          acp ? choice("auto-view", [["chat", t("Chat")]], "chat") : choice("auto-view", [...(chatOffered() || dialog.view === "chat" ? [["chat", t("Chat")]] : []), ["terminal", t("Terminal")]], dialog.view),
         )}
       </div>
       ${

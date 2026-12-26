@@ -363,6 +363,7 @@ fn shown_title(session: &Session, state: &convoy_core::model::State, accounts: &
 pub fn view_of(
     session: &Session,
     running: bool,
+    in_chat: bool,
     state: &convoy_core::model::State,
     accounts: &Path,
 ) -> SessionView {
@@ -391,7 +392,13 @@ pub fn view_of(
         review_of: session.review_of.clone(),
         qa_of: session.qa_of.clone(),
         task_id: session.task_id.clone(),
-        view: session.shown_as(settings).to_string(),
+        // What runs in the chat is shown there even with the chat turned off,
+        // such as a manager's helper: a terminal would have nothing to show.
+        view: if in_chat {
+            "chat".into()
+        } else {
+            session.shown_as(settings).to_string()
+        },
         parent_id: session.parent_id.clone(),
         manager: session.is_manager(),
         supervisor: session.is_supervisor(),
@@ -470,7 +477,15 @@ pub fn workspace_read(
             .sessions
             .iter()
             .filter(|session| !session.is_archived())
-            .map(|session| view_of(session, running.contains(&session.id), state, &accounts))
+            .map(|session| {
+                view_of(
+                    session,
+                    running.contains(&session.id),
+                    chats.running(&session.id),
+                    state,
+                    &accounts,
+                )
+            })
             .collect();
         Ok(WorkspaceView {
             projects,
@@ -520,6 +535,7 @@ pub struct SettingsView {
     pub worktree_setup: String,
     pub worktree_shared: String,
     /// `chat` or `terminal`, for sessions that have not chosen.
+    pub chat_view: bool,
     pub default_view: String,
     /// Each role's global instructions, as set.
     pub role_instructions: std::collections::BTreeMap<convoy_core::model::Role, String>,
@@ -581,6 +597,7 @@ pub fn settings_read(workspace: State<'_, Workspace>) -> Result<SettingsView, St
             sidebar_side: settings.sidebar_side.clone(),
             worktree_setup: settings.worktree_setup.clone(),
             worktree_shared: settings.worktree_shared.clone(),
+            chat_view: settings.chat_view,
             default_view: settings.view().to_string(),
             role_instructions: settings.role_instructions.clone(),
             role_builtins: convoy_core::model::Role::ALL
@@ -650,6 +667,8 @@ pub struct SettingsInput {
     #[serde(default)]
     pub worktree_shared: Option<String>,
     #[serde(default)]
+    pub chat_view: Option<bool>,
+    #[serde(default)]
     pub default_view: Option<String>,
     #[serde(default)]
     pub role_instructions: Option<std::collections::BTreeMap<convoy_core::model::Role, String>>,
@@ -715,6 +734,7 @@ pub fn settings_save(input: SettingsInput, workspace: State<'_, Workspace>) -> R
                 sidebar_side: input.sidebar_side,
                 worktree_setup: input.worktree_setup,
                 worktree_shared: input.worktree_shared,
+                chat_view: input.chat_view,
                 default_view: input.default_view,
             })
             .map(|_| ())

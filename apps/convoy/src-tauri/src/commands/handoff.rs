@@ -8,7 +8,7 @@ use crate::chat::Chats;
 use crate::pty::Terminals;
 use convoy_core::Git;
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 /// The brief the new agent would get, for the person to read first.
 #[tauri::command]
@@ -84,7 +84,24 @@ pub fn hand_over<R: tauri::Runtime>(
     terminals.stop(&id);
     chats.stop(&id);
     let created = workspace.act(|core| convoy_core::handoff::switch(core, &id, plan, text))?;
-    crate::chat::start_chat(app, &created, workspace, terminals, chats)?;
+    let chat =
+        workspace.act(|core| Ok(core.session(&created)?.shown_as(core.settings()) == "chat"))?;
+    if chat {
+        crate::chat::start_chat(app, &created, workspace, terminals, chats)?;
+    } else {
+        // The window takes the terminal to its own size when it shows it.
+        let helpers = app.try_state::<crate::helpers::Helpers>();
+        crate::commands::session::start_terminal(
+            app,
+            &created,
+            160,
+            48,
+            workspace,
+            terminals,
+            chats,
+            helpers.as_deref(),
+        )?;
+    }
     let _ = app.emit("session:changed", created.clone());
     Ok(created)
 }

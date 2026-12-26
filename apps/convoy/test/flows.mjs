@@ -1822,6 +1822,8 @@ try {
   await page.keyboard.press("Control+Tab");
   await page.locator(".workbench").waitFor();
 
+  assert.equal(await page.locator('[data-action="session-view"]').count(), 0, "no Chat | Terminal while the chat is off");
+
   // Settings is a page, and a change is saved as soon as it is made.
   await page.locator(".sidebar__gear").click();
   await page.locator(".prefs__title", { hasText: "General" }).waitFor();
@@ -1830,6 +1832,11 @@ try {
   await page.waitForFunction(() => window.savedSettings.theme === "dark");
   // Agents: where new sessions open.
   await page.locator('[data-settings-section="Agents"]').click();
+  // The chat is off until it is turned on, and only then is there a choice.
+  await page.locator('[data-pref-toggle="chat_view"][aria-pressed="false"]').waitFor();
+  assert.equal(await page.locator('[data-pref-set="default_view"]').count(), 0);
+  await page.locator('[data-pref-toggle="chat_view"]').click();
+  await page.waitForFunction(() => window.savedSettings.chat_view === true);
   await page.locator('[data-pref-set="default_view"][data-value="terminal"][aria-pressed="true"]').waitFor();
   await page.locator('[data-pref-set="default_view"][data-value="chat"]').click();
   await page.waitForFunction(() => window.savedSettings.default_view === "chat");
@@ -2442,6 +2449,19 @@ try {
   await page.locator(".session-banner", { hasText: "Saved conversation · read-only" }).waitFor();
   await page.locator(".chat-slot--readonly .chat").waitFor();
   assert.equal(await page.locator(".chat-slot--readonly .chat__composer").isVisible(), false);
+  // With the chat off, that session is a terminal too.
+  const switchChat = async (on) => {
+    await page.locator(".sidebar__gear").click();
+    await page.locator("#settings-search").fill("");
+    await page.locator('[data-settings-section="Agents"]').click();
+    await page.locator('[data-pref-toggle="chat_view"]').click();
+    await page.waitForFunction((value) => window.savedSettings.chat_view === value, on);
+    await page.locator('[data-action="close-settings"]').click();
+  };
+  await switchChat(false);
+  await page.locator("#terminal-host").waitFor();
+  assert.equal(await page.locator('.session-banner, .chat-slot, [data-action="session-view"]').count(), 0);
+  await switchChat(true);
 
   // ---------------------------------------------------------- approvals inbox --
   // Two chat sessions ask — one never opened in this window — and a terminal

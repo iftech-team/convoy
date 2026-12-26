@@ -463,6 +463,9 @@ export function rememberChoice(agent, model, effort) {
 
 // -------------------------------------------------------------- loading ---
 
+/// Whether the chat is offered at all: Settings → Agents, off until turned on.
+export const chatOffered = () => !!state.settings.chat_view;
+
 export async function loadSettings() {
   const settings = await call("settings_read");
   if (!settings) return;

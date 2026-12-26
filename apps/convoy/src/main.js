@@ -3828,6 +3828,8 @@ async function savePref(patch) {
   const saved = await done("settings_save", { input });
   await loadSettings();
   if (saved) {
+    // The backend says how each session is shown.
+    if ("chat_view" in patch) await loadWorkspace();
     terminal.applySettings();
     await applyKeepAwake();
     if (["git_status", "git_poll_seconds", "compact_sidebar"].some((key) => key in patch)) scheduleGitPolling();
