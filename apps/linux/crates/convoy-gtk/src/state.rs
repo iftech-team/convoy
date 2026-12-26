@@ -395,7 +395,7 @@ impl App {
             .and_then(|session| self.views.borrow().get(&session.id).cloned());
         let running = view.as_ref().is_some_and(|view| view.running());
         let startable = session.as_ref().is_some_and(|session| {
-            !running && !session.is_archived() && !session.worktree_removed()
+            !running && !session.is_archived() && !self.busy.borrow().contains(&session.id)
         });
         self.chrome.start.set_sensitive(startable);
         self.chrome
@@ -473,7 +473,8 @@ impl App {
         );
         enable(
             "remove-worktree",
-            idle && session.is_some_and(|session| session.owns_worktree()),
+            idle && session
+                .is_some_and(|session| session.owns_worktree() && !session.worktree_removed()),
         );
         enable("git-status", session.is_some());
         enable("split", has_others);

@@ -69,6 +69,22 @@ impl Git {
         extra: &[(&str, &str)],
         stdin: Option<String>,
     ) -> Result<String> {
+        self.execute(directory, args, extra, stdin, Duration::from_secs(60))
+    }
+
+    /// As [`Git::run`], for work that may take longer than a minute.
+    pub fn run_within(&self, directory: &Path, args: &[&str], limit: Duration) -> Result<String> {
+        self.execute(directory, args, &[], None, limit)
+    }
+
+    fn execute(
+        &self,
+        directory: &Path,
+        args: &[&str],
+        extra: &[(&str, &str)],
+        stdin: Option<String>,
+        limit: Duration,
+    ) -> Result<String> {
         let mut argv: Vec<String> = vec![
             "--literal-pathspecs".into(),
             "-C".into(),
@@ -81,7 +97,7 @@ impl Git {
         }
         let mut spec = ProcessSpec::new("git", argv)
             .env(env)
-            .timeout(Duration::from_secs(60))
+            .timeout(limit)
             .max_output(8 * 1024 * 1024);
         spec.stdin = stdin;
         let output = self.runner.run(&spec)?;

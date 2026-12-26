@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
 const PAGE = `<!doctype html><meta charset="utf-8"><title>Fixture</title><link rel="icon" href="/icon.svg">
+  <script>heard=[];for(const type of ["mousedown","keydown"])addEventListener(type,(event)=>heard.push([type,event.key??[event.clientX,event.clientY]].join(" ")),true)</script>
   <style>body{margin:0}body>*{position:absolute;left:0;width:200px;height:40px;box-sizing:border-box}</style>
   <input id="name" style="top:0"><select id="size" style="top:50px"><option>small<option>medium<option>large</select>
   <button style="top:100px" onclick="document.title=confirm('Sure?')+' '+event.isTrusted">Ask</button>
@@ -45,6 +46,8 @@ export async function browserPanel(page) {
     ["--headless=new", "--no-sandbox", "--remote-debugging-port=0", "--remote-allow-origins=*", `--user-data-dir=${profile}`, "--no-first-run", "--window-size=1283,900", "--force-device-scale-factor=2", "about:blank"],
     { stdio: "ignore" },
   );
+  // What the page last heard, for a failure only CI has.
+  let heard = () => {};
   try {
     const port = join(profile, "DevToolsActivePort");
     for (let tries = 0; !(existsSync(port) && readFileSync(port, "utf8").includes("/devtools")); tries++) {
@@ -68,8 +71,11 @@ export async function browserPanel(page) {
     // Unheard, the client would dismiss the page's dialogs itself.
     fixture.on("dialog", () => {});
     fixture.setDefaultTimeout(8000);
+    heard = () => fixture.evaluate(() => ({ heard: heard.slice(-8), focus: document.activeElement.id, name: document.querySelector("#name").value, size: [innerWidth, innerHeight], visible: document.visibilityState }));
     const becomes = (selector, value) => fixture.waitForFunction(([at, text]) => document.querySelector(at).value === text, [selector, value]);
 
+    // Chrome drops a click on a page it has not drawn yet.
+    await fixture.waitForFunction(() => performance.getEntriesByName("first-contentful-paint").length);
     await click(20);
     await page.keyboard.type("Hello");
     await becomes("#name", "Hello");
@@ -198,6 +204,9 @@ export async function browserPanel(page) {
     await page.locator('.browser__more [data-browser="wipe"]').click();
     await page.locator('[data-browser="wipe-now"]').click();
     await fixture.waitForFunction(() => document.cookie === "" && document.title === "Fixture");
+    // The panel has given the page the height the note left.
+    const tall = (await screen.boundingBox()).height;
+    await fixture.waitForFunction((height) => Math.abs(innerHeight - height) < 2, tall);
 
     // An agent's size for the page stays, shown whole, and the mouse still
     // finds its place; without one the page is the panel's again.
@@ -251,6 +260,9 @@ export async function browserPanel(page) {
     await own.goto(new URL(`/browser.html?page=${id}`, page.url()).href);
     await own.locator(".browser__frame[src]").waitFor();
     assert.ok(await own.locator(".browser__top").isHidden());
+    // The page has the window's size, not the panel's any more.
+    const across = (await own.locator(".browser__screen").boundingBox()).width;
+    await fixture.waitForFunction((width) => Math.abs(innerWidth - width) < 2, across);
     await own.locator(".browser__screen").click({ position: { x: 60, y: 20 } });
     await own.keyboard.type("?");
     await fixture.waitForFunction(() => document.querySelector("#name").value.includes("?"));
@@ -279,6 +291,9 @@ export async function browserPanel(page) {
     await page.locator('[data-browser="hide"]').click();
     assert.equal(await page.locator(".browser-dock").count(), 0);
     await agent.close();
+  } catch (error) {
+    console.error("The page:", await Promise.resolve(heard()).catch(String));
+    throw error;
   } finally {
     const gone = new Promise((resolve) => chrome.once("exit", resolve));
     chrome.kill();

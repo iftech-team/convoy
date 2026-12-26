@@ -9,6 +9,7 @@ mod automations;
 mod browser;
 mod budget;
 mod chat;
+mod cleanup;
 mod commands;
 #[cfg(target_os = "macos")]
 mod exceptions;
@@ -166,6 +167,7 @@ pub fn run() {
             helpers::start_post(app.handle().clone());
             mcp::start_poller(app.handle().clone());
             budget::start(app.handle().clone());
+            cleanup::start(app.handle().clone());
             automations::start_scheduler(app.handle().clone());
             sync::start_worker(app.handle().clone());
             if !remote::headless() {
@@ -291,6 +293,9 @@ pub fn run() {
             commands::session::worktree_setup,
             commands::session::worktree_plan_remove,
             commands::session::worktree_remove,
+            cleanup::worktrees_scan,
+            cleanup::worktrees_clean,
+            cleanup::worktree_restore,
             commands::session::quick_commands_read,
             commands::session::quick_command_save,
             commands::session::quick_command_remove,

@@ -49,7 +49,7 @@ try {
     const elsewhere = [{ id: "notes", project_id: "other", title: "Release notes", agent: "codex", provider_id: "", started: false, running: false, pinned: true, review_of: null }];
     window.__TAURI_INTERNALS__ = { metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } }, transformCallback: (callback) => { const id = callbacks.size + 1; callbacks.set(id, callback); return id; }, invoke: async (cmd, args) => {
       calls.push({ cmd, args });
-      window.savedSettings ??= { theme: "light", default_view: "terminal", default_agent: "claude", font_size: 13, scrollback: 10000, claude_usage: false, notifications: false, keep_awake: "off", hibernate_minutes: 0, shortcuts: {} };
+      window.savedSettings ??= { theme: "light", default_view: "terminal", default_agent: "claude", font_size: 13, scrollback: 10000, claude_usage: false, notifications: false, keep_awake: "off", hibernate_minutes: 0, worktree_idle_days: 14, shortcuts: {} };
       if (cmd.startsWith("browser_")) return window.browserHost(cmd, args);
       if (cmd === "settings_read") return { ...window.savedSettings, storage: "/fixture" };
       if (cmd === "settings_save") { window.savedSettings = { ...args.input }; return null; }
@@ -182,6 +182,12 @@ try {
         { name: "gh", found: false, path: null, version: null, purpose: "Opens pull requests.", install: "Install the GitHub CLI." },
       ];
       if (cmd === "worktrees_path") return "/fixture/worktrees";
+      if (cmd === "worktrees_scan") {
+        const tree = (name, reason, more = {}) => ({ directory: `/fixture/worktrees/${name}`, project_path: "/fixture", title: name, branch: `convoy/${name}`, sessions: [], changes: 0, last_used: Date.now() / 1000 - 86400 * 20, bytes: 1.5e9, reason, due: false, ...more });
+        return [tree("merged", "finished", { due: true }), tree("dirty", "unsaved", { changes: 2 }), tree("open", "active"), tree("running", "busy")];
+      }
+      if (cmd === "worktrees_clean") return { removed: args.directories.length, bytes: args.directories.length * 1.5e9, failed: [] };
+      if (cmd === "worktree_restore") { for (const item of sessions) if (item.id === args.id) item.worktree_removed = false; return null; }
       if (cmd === "setup_checks") return [
         { id: "gh", title: "GitHub CLI login", detail: "Not installed or not logged in.", status: "warning", fix: "Run gh auth login." },
         { id: "login.claude", title: "Claude login", detail: "Logged in", status: "ok", fix: null },
@@ -1912,6 +1918,24 @@ try {
   await page.locator('[data-pref-role="review"]').fill("Check the migrations too.");
   await page.locator('[data-pref-role="review"]').blur();
   await page.waitForFunction(() => window.savedSettings.role_instructions?.review === "Check the migrations too." && window.savedSettings.review_template === "");
+  // Worktrees nobody needs: how long idle ones stay, and the list to free
+  // the space now. What holds unsaved work is asked about by name.
+  await page.locator('[data-settings-section="Worktrees"]').click();
+  await page.locator('[data-pref-select="worktree_idle_days"]').selectOption("30");
+  await page.waitForFunction(() => window.savedSettings.worktree_idle_days === 30);
+  await page.locator('[data-action="cleanup-open"]').click();
+  const tree = (name) => page.locator(`[data-cleanup-check="/fixture/worktrees/${name}"]`);
+  await tree("merged").waitFor();
+  assert.deepEqual([await tree("merged").isChecked(), await tree("dirty").isChecked(), await tree("open").isChecked()], [true, false, false]);
+  assert(await tree("running").isDisabled(), "a worktree in use cannot be picked");
+  if (process.env.CONVOY_TEST_CLEANUP_SCREENSHOT) await page.screenshot({ path: process.env.CONVOY_TEST_CLEANUP_SCREENSHOT });
+  await tree("dirty").check();
+  await page.locator('[data-action="cleanup-run"]', { hasText: "3.0 GB" }).click();
+  await page.locator(".modal", { hasText: "saved nowhere else" }).locator(".import__title", { hasText: "dirty" }).waitFor();
+  assert(!(await page.evaluate(() => window.checkCalls.some((c) => c.cmd === "worktrees_clean"))), "nothing goes before the second question");
+  await page.locator('[data-action="cleanup-run"]').click();
+  await page.locator(".toast", { hasText: "Removed 2 worktrees, 3.0 GB freed" }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.checkCalls.find((c) => c.cmd === "worktrees_clean").args), { directories: ["/fixture/worktrees/merged", "/fixture/worktrees/dirty"], discard: ["/fixture/worktrees/dirty"] });
   // Notifications are part of General.
   await page.locator('[data-settings-section="General"]').click();
   await page.locator('[data-pref-toggle="notifications"]').click();
@@ -2227,7 +2251,7 @@ try {
   await page.locator('[data-action="workspace-menu"]').click();
   await page.locator('[data-action="remove-all-projects"]').click();
   const removeAll = page.locator(".modal", { hasText: "Remove all projects?" });
-  await removeAll.getByText("Files, git repositories, worktrees").waitFor();
+  await removeAll.getByText("Files, git repositories and the agents").waitFor();
   await removeAll.locator(".modal__hint--warn", { hasText: "Stop the running sessions first" }).waitFor();
   assert.equal(await removeAll.locator('[data-action="confirm-remove-all-projects"]').isDisabled(), true);
   await removeAll.getByRole("button", { name: "Cancel" }).click();
@@ -2243,7 +2267,7 @@ try {
       { type: "user", id: "h1", text: "What does the login page do?" },
       { type: "text_done", id: "h2", text: "It signs you in with **email** and a one-time code." },
     ] };
-    window.mockSessions.push({ id: "chatty", project_id: "project", title: "Tidy the login page", agent: "claude", provider_id: "p2", started: true, running: false, pinned: false, review_of: null, view: "chat" });
+    window.mockSessions.push({ id: "chatty", project_id: "project", title: "Tidy the login page", agent: "claude", provider_id: "p2", started: true, running: false, pinned: false, review_of: null, view: "chat", worktree_removed: true });
   });
   await page.locator('[data-action="home"]').first().click();
   await page.locator('[data-open="chatty"]').first().click();
@@ -2255,6 +2279,9 @@ try {
   await page.locator('.workbench__bar [data-start="chatty"]').click();
   await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "chat_start" && c.args.id === "chatty"));
   await page.locator('.workbench__bar [data-start="chatty"]').waitFor({ state: "detached" });
+  // Its worktree went while it was idle: it is brought back before the agent starts.
+  const resumed = await page.evaluate(() => window.checkCalls.filter((c) => c.args?.id === "chatty" && ["worktree_restore", "chat_start"].includes(c.cmd)).map((c) => c.cmd));
+  assert.deepEqual(resumed, ["worktree_restore", "chat_start"]);
   assert(!(await page.evaluate(() => window.checkCalls.some((c) => c.cmd === "session_start" && c.args.id === "chatty"))), "a chat session starts in chat mode");
   const emitChat = (events) => page.evaluate((list) => list.forEach((event) => window.emitTauri("chat:event", { id: "chatty", event })), events);
   // Model and effort chips: the account's list until the agent reports its

@@ -1049,6 +1049,10 @@ pub struct Settings {
     /// Codex always open in the terminal, whatever a session chose before.
     #[serde(rename = "chatView", default)]
     pub chat_view: bool,
+    /// Days without use after which a worktree is removed; its branch stays.
+    /// 0 keeps it until its work is finished.
+    #[serde(rename = "worktreeIdleDays", default = "default_worktree_idle")]
+    pub worktree_idle_days: i64,
     /// How new sessions are shown: `chat` or `terminal`.
     #[serde(rename = "defaultView", default = "default_view")]
     pub default_view: String,
@@ -1102,6 +1106,10 @@ fn default_sound() -> String {
 
 fn default_git_poll() -> i64 {
     10
+}
+
+fn default_worktree_idle() -> i64 {
+    14
 }
 
 /// The sounds a notification may play. `default` is the system's own; the
@@ -1183,6 +1191,7 @@ impl Default for Settings {
             worktree_setup: String::new(),
             worktree_shared: String::new(),
             chat_view: false,
+            worktree_idle_days: default_worktree_idle(),
             default_view: default_view(),
             unknown: Map::new(),
         }

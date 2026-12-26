@@ -535,6 +535,8 @@ pub struct SettingsView {
     pub sidebar_side: String,
     pub worktree_setup: String,
     pub worktree_shared: String,
+    /// 0 keeps idle worktrees.
+    pub worktree_idle_days: i64,
     /// `chat` or `terminal`, for sessions that have not chosen.
     pub chat_view: bool,
     pub default_view: String,
@@ -600,6 +602,7 @@ pub fn settings_read(workspace: State<'_, Workspace>) -> Result<SettingsView, St
             worktree_setup: settings.worktree_setup.clone(),
             worktree_shared: settings.worktree_shared.clone(),
             chat_view: settings.chat_view,
+            worktree_idle_days: settings.worktree_idle_days,
             default_view: settings.view().to_string(),
             role_instructions: settings.role_instructions.clone(),
             role_builtins: convoy_core::model::Role::ALL
@@ -674,6 +677,8 @@ pub struct SettingsInput {
     #[serde(default)]
     pub chat_view: Option<bool>,
     #[serde(default)]
+    pub worktree_idle_days: Option<i64>,
+    #[serde(default)]
     pub default_view: Option<String>,
     #[serde(default)]
     pub role_instructions: Option<std::collections::BTreeMap<convoy_core::model::Role, String>>,
@@ -741,6 +746,7 @@ pub fn settings_save(input: SettingsInput, workspace: State<'_, Workspace>) -> R
                 worktree_setup: input.worktree_setup,
                 worktree_shared: input.worktree_shared,
                 chat_view: input.chat_view,
+                worktree_idle_days: input.worktree_idle_days,
                 default_view: input.default_view,
             })
             .map(|_| ())

@@ -208,6 +208,7 @@ pub struct SettingsPatch {
     pub sidebar_side: Option<String>,
     pub worktree_setup: Option<String>,
     pub worktree_shared: Option<String>,
+    pub worktree_idle_days: Option<i64>,
     /// `chat` or `terminal`.
     pub chat_view: Option<bool>,
     pub default_view: Option<String>,
@@ -1170,6 +1171,9 @@ impl Workspace {
             worktree_setup: patch.worktree_setup.unwrap_or(current.worktree_setup),
             worktree_shared: patch.worktree_shared.unwrap_or(current.worktree_shared),
             chat_view: patch.chat_view.unwrap_or(current.chat_view),
+            worktree_idle_days: patch
+                .worktree_idle_days
+                .unwrap_or(current.worktree_idle_days),
             default_view: patch.default_view.unwrap_or(current.default_view),
             role_instructions: patch.role_instructions.unwrap_or(current.role_instructions),
             unknown: current.unknown,

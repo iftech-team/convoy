@@ -30,6 +30,7 @@ import { turnBackDialog, turnsDialog } from "./turns.js";
 import { prDialog } from "./pull-requests.js";
 import { mcpAskDialog, mcpDialog } from "./mcp-connect.js";
 import { handoffDialog } from "./handoff.js";
+import { cleanupDialog } from "./cleanup.js";
 import { previewDialog } from "./preview.js";
 
 /// The agents a sheet offers: the installed ones, and the one already
@@ -363,7 +364,7 @@ const docSpec = (dialog) =>
 const removeProject = (dialog) =>
   modal({
     title: t("Remove project and its saved sessions?"),
-    body: `<p class="modal__hint">${escape(t("Files, worktrees and provider conversations remain on disk."))}</p>
+    body: `<p class="modal__hint">${escape(t("Files and provider conversations remain on disk. Worktrees Convoy created for it are removed after three days; their unmerged branches stay."))}</p>
            ${dialog.children ? `<p class="modal__hint">${escape(t("The projects inside it stay, one level up."))}</p>` : ""}
            <p class="modal__hint"><code>${escape(dialog.path)}</code></p>`,
     foot: foot(t("Remove"), "confirm-remove-project", "danger-solid"),
@@ -381,7 +382,7 @@ const removeAllProjects = (dialog) =>
           sessions: plural(dialog.sessions, "session"),
         }),
       )}</p>
-      <p class="modal__hint">${escape(t("Files, git repositories, worktrees and the agents' own conversations stay on disk. Add the folders again at any time."))}</p>
+      <p class="modal__hint">${escape(t("Files, git repositories and the agents' own conversations stay on disk; worktrees Convoy created are removed after three days. Add the folders again at any time."))}</p>
       ${
         dialog.running
           ? `<p class="modal__hint modal__hint--warn">${escape(t("Stop the running sessions first ({count} running).", { count: dialog.running }))}</p>`
@@ -1490,6 +1491,7 @@ const VIEWS = {
   pr: prDialog,
   mcp: mcpDialog,
   handoff: handoffDialog,
+  cleanup: cleanupDialog,
   preview: previewDialog,
   "mcp-ask": mcpAskDialog,
 };

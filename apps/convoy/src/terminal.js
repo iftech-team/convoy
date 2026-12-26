@@ -10,7 +10,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { SearchAddon } from "@xterm/addon-search";
-import { anySession, call, done, state, changed, loadWorkspace, setAgentState, toast } from "./state.js";
+import { anySession, call, done, ensureWorktree, state, changed, loadWorkspace, setAgentState, toast } from "./state.js";
 import { viewOf } from "./views-chat.js";
 import { t } from "./i18n.js";
 import { applyThemeColors } from "./themes.js";
@@ -283,6 +283,7 @@ export function forget(id) {
 export async function start(id, { background = false } = {}) {
   const { terminal, fit } = terminalFor(id);
   if (!background) { state.sessionId = id; changed(); fit.fit(); }
+  if (!(await ensureWorktree(id))) return false;
   const started = await done("session_start", { id, cols: terminal.cols, rows: terminal.rows });
   await loadWorkspace();
   return started;

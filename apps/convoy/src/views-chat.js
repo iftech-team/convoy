@@ -9,7 +9,7 @@
 // redrawn. The conversation itself is state (`state.chats`), fed by the
 // backend's `chat:event`s.
 
-import { call, changed, chatOffered, done, ensureModels, isRunning, loadWorkspace, anySession, rememberChoice, state, toast } from "./state.js";
+import { call, changed, chatOffered, done, ensureModels, ensureWorktree, isRunning, loadWorkspace, anySession, rememberChoice, state, toast } from "./state.js";
 import { EFFORT_NAMES } from "./dialogs.js";
 import { escape } from "./ui.js";
 import { t } from "./i18n.js";
@@ -651,7 +651,7 @@ const hosts = new Map();
 function composerBar(id) {
   const chat = chatOf(id);
   const item = anySession(id);
-  const blocked = !!(item?.archived || item?.worktree_removed);
+  const blocked = !!item?.archived;
   return `
     <button class="composer__tool" data-chat-attach title="${escape(t("Attach images"))}" ${blocked ? "disabled" : ""}>${glyphs.image}</button>
     <button class="composer__tool" data-action="quick-menu" title="${escape(t("Quick commands"))}">${icons.bolt}</button>
@@ -813,7 +813,7 @@ async function send(id) {
   const images = chat.images;
   if ((!text && !images.length) || chat.turn || chat.sending) return;
   const item = anySession(id);
-  if (item?.archived || item?.worktree_removed) return;
+  if (item?.archived) return;
   // A key in the message goes to the provider and stays in the
   // conversation: said once, and sent only when sent again.
   const keys = findKeys(text);
@@ -829,7 +829,7 @@ async function send(id) {
   grow(host);
   host.stick = true;
   refresh(id);
-  const sent = await done("chat_send", { id, text, images: images.map(({ media_type, data }) => ({ media_type, data })) });
+  const sent = (await ensureWorktree(id)) && await done("chat_send", { id, text, images: images.map(({ media_type, data }) => ({ media_type, data })) });
   chat.sending = false;
   if (!sent) {
     // Nothing went: the message comes back to the composer.
@@ -949,11 +949,11 @@ function sync(host) {
   host.input.placeholder = item?.archived
     ? t("This session is archived. Restore it to continue.")
     : item?.worktree_removed
-      ? t("This session's worktree was removed.")
+      ? t("Message {agent}… Its worktree comes back first", { agent: name })
       : chat.turn
         ? t("The agent is working. Stop it to change course.")
         : t("Message {agent}…", { agent: name });
-  host.input.disabled = !!(item?.archived || item?.worktree_removed);
+  host.input.disabled = !!item?.archived;
   if (host.stick) host.log.scrollTop = host.log.scrollHeight;
 }
 

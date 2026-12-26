@@ -16,6 +16,7 @@ import {
   call,
   changed,
   done,
+  ensureWorktree,
   isRunning,
   noteSleep,
   phaseOf,
@@ -104,6 +105,7 @@ import { installTurns } from "./turns.js";
 import { installPullRequests } from "./pull-requests.js";
 import { installMcp } from "./mcp-connect.js";
 import { installHandoff } from "./handoff.js";
+import { cleanedLabel, installCleanup } from "./cleanup.js";
 import { installPreview } from "./preview.js";
 import { installBrowser } from "./browser.js";
 import { listening, toggleDictation } from "./voice.js";
@@ -141,6 +143,12 @@ const browser = installBrowser({
   render: () => render(),
   savePref: (patch) => savePref(patch),
   share: (what) => shareFromBrowser(what),
+});
+const cleanup = installCleanup({
+  render: () => render(),
+  openModal: (dialog) => openModal(dialog),
+  closeDialog: () => closeDialog(),
+  loadWorkspace: () => loadWorkspace(),
 });
 const preview = installPreview({
   render: () => render(),
@@ -2009,6 +2017,7 @@ app.addEventListener("click", async (event) => {
   if (await pullRequests.onClick(target)) return;
   if (await mcp.onClick(target)) return;
   if (await handoff.onClick(target)) return;
+  if (await cleanup.onClick(target)) return;
   if (await preview.onClick(target)) return;
   if (data.action === "dictate") return dictate(target.dataset.field);
   if (data.action?.startsWith("line-") && (await lineComment(target, event))) return;
@@ -2654,6 +2663,7 @@ app.addEventListener("change", async (event) => {
   if (automations.onChange(event.target)) return;
   if (skills.onChange(event.target)) return;
   if (usage.onChange(event.target)) return;
+  if (cleanup.onInput(event.target)) return;
   if (handoff.onInput(event.target)) return;
   if (event.target.dataset?.linkTask && event.target.value) {
     const id = event.target.dataset.linkTask;
@@ -2780,7 +2790,10 @@ app.addEventListener("change", async (event) => {
     terminal.refit();
     return render();
   }
-  if (choiceKey) return savePref({ [choiceKey]: event.target.value });
+  if (choiceKey) {
+    const { value } = event.target;
+    return savePref({ [choiceKey]: typeof state.settings[choiceKey] === "number" ? Number(value) : value });
+  }
   const textKey = event.target.dataset?.prefText;
   if (textKey) return savePref({ [textKey]: event.target.value });
   const key = event.target.dataset?.prefNumber;
@@ -5414,6 +5427,7 @@ async function startSession(id, { background = false } = {}) {
     state.sessionId = id;
     render();
   }
+  if (!(await ensureWorktree(id))) return false;
   const started = await done("chat_start", { id });
   await loadWorkspace();
   return started;
@@ -5979,6 +5993,13 @@ try {
   await listen("budget:alarm", async ({ payload }) => {
     toast(payload.reason, payload.over ? "error" : undefined);
     if (payload.over) await loadWorkspace();
+  });
+  // Worktrees nobody needs any more went, to free the space.
+  await listen("worktrees:cleaned", async ({ payload }) => {
+    const text = cleanedLabel(payload);
+    if (!isRemote && !document.hasFocus() && state.settings.notifications) await showDesktop({ title: t("Clean up worktrees"), body: text });
+    toast(text);
+    await loadWorkspace();
   });
   // An automation ran, was skipped or finished: its list is redrawn, and a
   // finished run is told as a notification.

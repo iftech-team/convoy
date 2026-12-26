@@ -377,7 +377,7 @@ export function contextMenu(menu) {
           item(t("Stop session…"), "stop", { icon: "stop", danger: true })
         : item(target.started ? t("Resume") : t("Start"), "start", {
             icon: "play",
-            enabled: !target.archived && !target.worktree_removed,
+            enabled: !target.archived,
           }),
       divider,
       item(t("Rename…"), "rename", { icon: "edit" }),
@@ -399,7 +399,7 @@ export function contextMenu(menu) {
         enabled: !running,
         hint: running ? "stop it first" : "",
       }),
-      ...(target.working_directory
+      ...(target.working_directory && !target.worktree_removed
         ? [
             divider,
             item(t("{reveal} (worktree)", { reveal: revealLabel() }), "reveal-worktree", { icon: "folder" }),
@@ -530,7 +530,7 @@ function sessionRow(item, { picking = false } = {}) {
                 icon: "play",
                 kind: "quiet",
                 data: { start: item.id },
-                disabled: item.archived || item.worktree_removed,
+                disabled: item.archived,
               })
         }
       </div>`}
@@ -688,7 +688,7 @@ export function workbench(beside = "") {
                 label: current.started ? t("Resume") : t("Start"),
                 icon: "play",
                 data: { start: current.id },
-                disabled: current.archived || current.worktree_removed,
+                disabled: current.archived,
               })
         }
         ${isRemote ? "" : button({ icon: "browser", action: "browser", kind: "quiet", title: t("Browser") })}
@@ -852,7 +852,7 @@ export function sessionMenu() {
   return `
     <div class="scrim scrim--clear" data-dismiss="1">
       <div class="menu menu--session menu--anchored" role="menu" data-scroll="session-menu" style="${anchorStyle()}">
-        ${busy ? item("Stop session…", "stop-session") : item(current.started ? "Resume" : "Start", "start-session", !current.archived && !current.worktree_removed)}
+        ${busy ? item("Stop session…", "stop-session") : item(current.started ? "Resume" : "Start", "start-session", !current.archived)}
         ${busy ? item("Sleep", "sleep-session", true, "keeps the conversation") : ""}
         <div class="menu__divider"></div>
         ${item("Rename…", "rename-current")}
@@ -863,7 +863,7 @@ export function sessionMenu() {
         ${item("Start a new session from this one", "recover-session", !busy && !current.worktree_removed)}
         <div class="menu__divider"></div>
         ${item("Hand over to another agent…", "handoff", !current.review_of && !current.qa_of && !current.worktree_removed, "same folder, with a brief")}
-        ${item("Start review…", "start-review")}
+        ${item("Start review…", "start-review", !current.worktree_removed)}
         ${item("Send feedback to builder…", "send-feedback", !!current.review_of)}
         <div class="menu__divider"></div>
         ${item("Preview…", "preview", !current.worktree_removed, "run the app")}
@@ -878,7 +878,7 @@ export function sessionMenu() {
           "create-worktree",
           !busy && !current.started && !current.working_directory && !current.review_of && !current.archived,
         )}
-        ${item("Remove worktree…", "remove-worktree", !busy && current.owns_worktree)}
+        ${item("Remove worktree…", "remove-worktree", !busy && current.owns_worktree && !current.worktree_removed)}
         <div class="menu__divider"></div>
         ${item("Two panes", "layout-2", state.layout !== 2)}
         ${item("Four panes", "layout-4", state.layout !== 4)}
