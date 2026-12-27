@@ -395,3 +395,49 @@ fn the_system_names_a_shell_that_is_there() {
     let shell = convoy_pty::system_shell();
     assert!(std::path::Path::new(&shell).exists(), "{shell}");
 }
+
+/// A program that does not read its input must not hold up whoever types:
+/// the window's own thread writes, and every other session is behind the same
+/// lock.
+#[cfg(unix)]
+#[test]
+fn a_program_that_does_not_read_does_not_hold_up_the_rest() {
+    let terminals = Arc::new(Terminals::new());
+    let (sink, output, _ended) = Recorder::new(&terminals);
+    let script = "stty raw -echo; printf READY; sleep 2; head -c 400000 | wc -c; exit 0";
+    terminals
+        .start(
+            sink,
+            Launch {
+                id: "deaf",
+                program: "/bin/sh",
+                args: &["-c".into(), script.into()],
+                cwd: root(),
+                env: &environment(),
+                cols: 80,
+                rows: 24,
+            },
+        )
+        .unwrap();
+    let mut seen = String::new();
+    while !seen.contains("READY") {
+        seen += &output.recv_timeout(Duration::from_secs(10)).unwrap();
+    }
+
+    let began = Instant::now();
+    for part in 0..4 {
+        let text = char::from(b'a' + part).to_string().repeat(100_000);
+        terminals.write("deaf", &text).unwrap();
+    }
+    assert!(terminals.running("deaf"));
+    assert!(
+        began.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        began.elapsed()
+    );
+
+    // All of it still arrives once the program reads.
+    while !seen.contains("400000") {
+        seen += &output.recv_timeout(Duration::from_secs(10)).unwrap();
+    }
+}

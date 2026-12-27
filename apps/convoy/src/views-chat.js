@@ -12,7 +12,7 @@
 import { attempt, call, changed, chatOffered, done, ensureModels, ensureWorktree, isRunning, loadWorkspace, anySession, rememberChoice, state, toast } from "./state.js";
 import { EFFORT_NAMES } from "./dialogs.js";
 import { button, escape } from "./ui.js";
-import { t } from "./i18n.js";
+import { language, t } from "./i18n.js";
 import { isRemote } from "./transport.js";
 import { agentIcon, icons } from "./icons.js";
 import { composeButton, permissionButton } from "./composer.js";
@@ -634,6 +634,19 @@ function itemMarkup(item, { open, last, turn }) {
   }
 }
 
+const drawn = new WeakMap();
+/// `itemMarkup`, kept until something it is drawn from changes: an answer
+/// that streams in redraws on every frame, with the whole conversation above
+/// it as it was.
+function markupOf(item, how) {
+  const from = [language(), ...Object.values(how), ...Object.values(item)];
+  const kept = drawn.get(item);
+  if (kept?.from.length === from.length && from.every((value, at) => value === kept.from[at])) return kept.html;
+  const html = itemMarkup(item, how);
+  drawn.set(item, { from, html });
+  return html;
+}
+
 function entries(id, host) {
   const chat = chatOf(id);
   const out = [];
@@ -653,7 +666,7 @@ function entries(id, host) {
     // What still waits for an answer is asked over the composer.
     if (item.kind === "approval" && !item.resolved) return;
     const open = !!host.toggled.get(item.key);
-    out.push({ key: item.key, html: itemMarkup(item, { open, last: at === chat.items.length - 1, turn: chat.turn }) });
+    out.push({ key: item.key, html: markupOf(item, { open, last: at === chat.items.length - 1, turn: chat.turn }) });
   });
   if (chat.turn && !chat.approvals.size) {
     out.push({

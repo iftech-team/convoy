@@ -5826,6 +5826,12 @@ body:has(#app .modal, #app .window) .toasts {
   font-size: var(--text-base);
 }
 
+/* A folded step's body is not styled at all: a long chat has thousands of
+   such nodes, and every redraw of the window paid for them. */
+details.step-line:not([open]) > :not(summary) {
+  display: none;
+}
+
 .step-line summary {
   list-style: none;
   cursor: pointer;

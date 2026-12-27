@@ -13,7 +13,7 @@ use tauri::State;
 /// the folders between, which become groups. Opening `~/Projects` gives a
 /// `Projects` group holding `peshbar` and its repositories; a folder with no
 /// project inside is added as one project.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_open(path: String, workspace: State<'_, Workspace>) -> Result<usize, String> {
     let found = convoy_core::files::discover_tree(Path::new(&path), false);
     if found.is_empty() {
@@ -425,7 +425,7 @@ pub fn project_move(
 /// "Refresh projects" / "Import projects from this folder": looks through the
 /// project's folder again, even when it is a project itself, and nests what
 /// is new under it, as the macOS app does. Returns how many were added.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_refresh(id: String, workspace: State<'_, Workspace>) -> Result<usize, String> {
     let root = workspace.act(|core| Ok(core.project(&id)?.path.clone()))?;
     let found = convoy_core::files::discover_tree(&root, true);

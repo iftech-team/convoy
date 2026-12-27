@@ -168,7 +168,7 @@ fn split_view(rows: Vec<SplitRow>) -> Vec<SplitRowView> {
 
 /// Reads one selection. Images come back as bytes rather than a data URI on
 /// the Rust side; the front end needs a URL, so they are encoded here once.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn files_read(
     id: String,
     selection: Selection,
@@ -228,7 +228,7 @@ pub fn files_read(
 }
 
 /// The number of hunks a diff has, so the front end can offer a choice.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn files_hunks(
     id: String,
     path: String,
@@ -317,7 +317,7 @@ impl From<Mutation> for Action {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn files_mutate(
     id: String,
     mutation: Mutation,
@@ -335,7 +335,7 @@ pub fn files_mutate(
 /// Only untracked files go to Trash: anything Git knows about can be restored
 /// from Git instead. The parent is resolved rather than the file itself, so a
 /// symlink cannot be used to trash something outside the repository.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn files_trash(
     id: String,
     path: String,
@@ -365,7 +365,7 @@ fn trash_file(path: &std::path::Path) -> Result<(), String> {
 
 /// Asks Claude for a commit message for the staged diff. One of the few places
 /// Convoy makes a provider request, so it is always the user pressing a button.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn commit_generate(id: String, workspace: State<'_, Workspace>) -> Result<String, String> {
     let directory = directory_or_project(&workspace, &id)?;
     let storage = workspace.storage.clone();
@@ -388,7 +388,7 @@ pub fn commit_generate(id: String, workspace: State<'_, Workspace>) -> Result<St
     .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pr_create(id: String, workspace: State<'_, Workspace>) -> Result<String, String> {
     let directory = directory_or_project(&workspace, &id)?;
     convoy_core::repository::create_pr(&convoy_core::StdRunner, &directory)
