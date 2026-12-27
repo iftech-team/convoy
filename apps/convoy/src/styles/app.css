@@ -6875,9 +6875,12 @@ summary:focus-visible .tool__chevron,
   background: var(--bg);
 }
 
-/* The plan in a task's form: rendered, and kept from pushing the form away. */
+/* The plan in a task's form: rendered. A long one scrolls in its own box, so
+   the comment and the buttons stay under it. */
 .plan-text {
-  max-height: 320px;
+  max-height: max(320px, 55vh);
+  overflow-y: auto;
+  margin: 0;
   padding: var(--space-2) var(--space-3);
   max-width: none;
   border-radius: var(--radius-sm);

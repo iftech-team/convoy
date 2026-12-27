@@ -752,7 +752,7 @@ export function planPanel(task) {
         <span class="state__dot state__dot--${tone}"></span>
         <span class="qa-panel__title">${escape(t(headline))}</span>
       </div>
-      ${plan.text ? `<div class="plan-text docs__render">${markdown(plan.text)}</div>` : ""}
+      ${plan.text ? `<div class="plan-text docs__render" data-scroll="plan:${escape(task.id)}" tabindex="0" role="region" aria-label="${escape(t("Plan"))}">${markdown(plan.text)}</div>` : ""}
       ${comments ? `<details><summary>${escape(t("Your comments"))}</summary><ul class="plain-list">${comments}</ul></details>` : ""}
       ${
         waiting

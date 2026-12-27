@@ -1736,7 +1736,7 @@ try {
     window.mockTasks.push({
       id: "planned", project_id: "project", title: "Refresh tokens", details: "", findings: "", agent: "claude", status: "plan_review",
       mode: "none", auto_review: true, plan_first: true, round: 0, max_rounds: 2, depends_on: [], related: [], skills: [], docs: [],
-      plan: { id: "p1", status: "waiting", text: "# Plan\n1. Read the token.", comments: [], session_id: "builder" },
+      plan: { id: "p1", status: "waiting", text: "# Plan\n1. Read the token." + "\n\nOne more paragraph of a long plan.".repeat(60), comments: [], session_id: "builder" },
     });
   });
   await page.locator('[data-tab="tasks"]').click();
@@ -1747,6 +1747,14 @@ try {
   await page.locator('.task-page .step--you[data-step="plan"]').waitFor();
   await page.locator('.task-page [data-step-detail="plan"] .plan-text h1', { hasText: "Plan" }).waitFor();
   if (shots) await page.waitForTimeout(300), await page.screenshot({ path: `${shots}/plan-review.png` });
+  // A long plan scrolls in its own box, never over the comment and buttons
+  // below it, and stays where it was read to.
+  const planText = page.locator('[data-step-detail="plan"] .plan-text');
+  await planText.focus();
+  await planText.press("End");
+  await page.waitForFunction(() => document.querySelector(".plan-text").scrollTop > 100);
+  await page.waitForTimeout(300);
+  const readTo = await planText.evaluate((node) => node.scrollTop);
   await page.locator("#plan-comment").fill("Cover logout too.");
   // Another step can be looked at; the comment is kept, and the keyboard
   // opens a step too.
@@ -1755,6 +1763,13 @@ try {
   await page.locator('.task-page .step[data-step="plan"] .step__label').press("Enter");
   await page.locator('.task-page [data-step-detail="plan"]').waitFor();
   assert.equal(await page.locator("#plan-comment").inputValue(), "Cover logout too.");
+  await planText.evaluate((node, to) => (node.scrollTop = to), readTo);
+  await page.evaluate(() => {
+    document.querySelector(".plan-text").dataset.old = "yes";
+    window.emitTauri("tasks:changed", { projectIds: ["project"] });
+  });
+  await page.locator('[data-step-detail="plan"] .plan-text:not([data-old])').waitFor();
+  assert.equal(await planText.evaluate((node) => node.scrollTop), readTo);
   await page.locator('.task-page [data-action="plan-changes"]').click();
   await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "plan_request_changes" && c.args.comment === "Cover logout too."));
   await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "terminal_paste" && c.args.text === "Revise the plan: Cover logout too."));
