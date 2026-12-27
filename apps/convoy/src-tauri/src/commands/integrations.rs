@@ -442,7 +442,8 @@ pub struct HistoryEntry {
 /// Every conversation the agents saved for a project: in its folder and in its
 /// sessions' worktrees, for both agents, under the system login and every
 /// account. Newest first, each once.
-#[tauri::command]
+// Off the window's thread: it reads every transcript, and keys and drawing would wait for it.
+#[tauri::command(async)]
 pub fn history_scan(
     project_id: String,
     workspace: State<'_, Workspace>,

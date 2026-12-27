@@ -156,6 +156,7 @@ stay concentric. Use `50%` for a circle.
   sessions in the sidebar are uncovered while the rows below make room.
 - What a key does shows at once: the palette, the tabs, a page opened by its
   shortcut. ⌘B is the exception, because the whole window moves.
+- So does the start page, however it is opened: it is typed into right away.
 - Buttons shrink to 0.97 while pressed.
 - Animate only a change a person caused. The one exception is a task's road,
   whose step at work moves while its agent does.

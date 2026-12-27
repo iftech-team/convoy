@@ -92,7 +92,8 @@ fn view_of(snapshot: Snapshot, directory: String) -> SnapshotView {
     }
 }
 
-#[tauri::command]
+// Off the window's thread: it runs Git, and keys and drawing would wait for it.
+#[tauri::command(async)]
 pub fn files_snapshot(id: String, workspace: State<'_, Workspace>) -> Result<SnapshotView, String> {
     let directory = directory_or_project(&workspace, &id)?;
     let snapshot = Git::default()

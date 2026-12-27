@@ -968,7 +968,8 @@ function render() {
   if (over) state.page = state.behind;
   const inSession = !!state.sessionId && !state.page && !filesPage();
   const place = [state.page, state.projectId, inSession ? "session" : [state.tab, state.taskId, !!filesPage()]].join("|");
-  const moved = place !== placeOnScreen && !inSession;
+  // The start page is typed into right away, so it does not fade in.
+  const moved = place !== placeOnScreen && !inSession && state.page !== "start";
   placeOnScreen = place;
   replacing = true;
   try {
@@ -3664,15 +3665,16 @@ function autoTitle(agent, prompt) {
 /// The page a session starts from: the message in the middle, and under it
 /// where, by whom and how it is done. What was typed stays until it is sent.
 async function openStart(projectId = state.start?.projectId ?? state.projectId) {
+  // Drawn at once with the accounts already known: only the first time are
+  // they waited for.
+  if (!state.profiles) await loadProfiles();
   if (state.page === "project") closeProjectSettings();
   state.start ??= { kind: "session", title: "", model: "", prompt: "", notes: "", setup: "run", images: [], permission_mode: "", view: composer.preferredView() };
   const draft = state.start;
   Object.assign(state, { page: "start", sessionId: null, files: null, menu: null });
-  if (!draft.agent) Object.assign(draft, { agent: "claude", account: "" });
-  render();
+  const ready = sessionProject(draft, projectId);
   document.getElementById("start-prompt")?.focus();
-  await loadProfiles();
-  await sessionProject(draft, projectId);
+  await ready;
   // The branch's name comes from the message, unless it is given one.
   if (!draft.branchEdited) draft.branch = "";
 }

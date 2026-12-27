@@ -684,7 +684,8 @@ pub struct GitStatusView {
     pub changed_files: usize,
 }
 
-#[tauri::command]
+// Off the window's thread: it runs Git, and keys and drawing would wait for it.
+#[tauri::command(async)]
 pub fn git_status(id: String, workspace: State<'_, Workspace>) -> Result<GitStatusView, String> {
     let directory = directory_or_project(&workspace, &id)?;
     let status = convoy_core::Git::default()
@@ -931,7 +932,8 @@ pub fn quick_command_send(
 
 /// Branches, then origin's branches, then tags — each newest first — for the
 /// "Create from" picker. A folder that is not a repository has none.
-#[tauri::command]
+// Off the window's thread: it runs Git, and keys and drawing would wait for it.
+#[tauri::command(async)]
 pub fn git_refs(
     project_id: String,
     workspace: State<'_, Workspace>,
