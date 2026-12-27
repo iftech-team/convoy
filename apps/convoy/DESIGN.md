@@ -298,7 +298,8 @@ cut short, never wrapped, and Send always stays.
 | Tool panel | On the right of a session. Every tool (changes, terminal, browser, files, helpers…) opens as a tab of its own; with no tab open it lists them. A browser page is one tab. |
 
 There is no status bar and no tab strip. Open sessions can have a column of
-their own (Settings → General). Slim, it starts under the page's bar, on either
+their own (Settings → General): with a project chosen that project's and the
+pinned ones, under "All projects" every one. Slim, it starts under the page's bar, on either
 side: widened under the pointer it covers a part of the page, never a bar's
 buttons or the window's.
 

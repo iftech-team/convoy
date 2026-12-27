@@ -79,6 +79,7 @@ import {
   tabInfo,
   tabProject,
   tabKey,
+  columnTabs,
   shownTabs,
   verticalTabs,
   workbench,
@@ -547,8 +548,8 @@ function stopAndCloseTab(id) {
 
 function dropTab(id, { stopped = false } = {}) {
   if (!stopped && state.tabs.includes(id)) setTimeout(() => sleepWhenClosed(id));
-  const at = state.tabs.indexOf(id);
-  if (at >= 0) {
+  const listed = columnTabs();
+  if (state.tabs.includes(id)) {
     const earlier = closedTabs.indexOf(id);
     if (earlier >= 0) closedTabs.splice(earlier, 1);
     closedTabs.push(id);
@@ -560,7 +561,8 @@ function dropTab(id, { stopped = false } = {}) {
   if (!isProjectTab(id) && !state.running.includes(id)) terminal.forget(id);
   if (shown) {
     // Without the column nothing says which tab is next: the project shows.
-    const next = tabsVertical() || isProjectTab(id) ? state.tabs[Math.min(at, state.tabs.length - 1)] : null;
+    const left = listed.filter((tab) => tab !== id);
+    const next = tabsVertical() || isProjectTab(id) ? left[Math.min(listed.indexOf(id), left.length - 1)] : null;
     if (next) return openTab(next);
     // A project page left on screen would take its tab straight back.
     if (isProjectTab(id)) return state.allProjects ? openHome() : openStart();
@@ -579,6 +581,13 @@ function moveTab(id, target) {
   state.tabs = tabs;
   saveTabs();
   render();
+}
+
+/// Moves a tab past its neighbour in the column.
+function nudgeTab(id, step) {
+  const tabs = columnTabs();
+  const next = tabs[tabs.indexOf(id) + step];
+  if (next) moveTab(id, state.tabs.indexOf(next));
 }
 
 /// Ctrl+Tab and Ctrl+Shift+Tab, through the tabs on screen: a folded
@@ -1467,7 +1476,7 @@ const ACTIONS = {
     }
   },
   "close-project-settings": closeProjectSettings,
-  "tabs-clean": () => cleanTabs(),
+  "tabs-clean": () => cleanTabs(state.allProjects ? null : state.projectId),
   "tabs-slim": () => {
     state.tabColumnSlim = !state.tabColumnSlim;
     saveTabColumnSlim();
@@ -2027,8 +2036,8 @@ const SHORTCUT_ACTIONS = {
   switcher: () => openPalette("terminals"),
   searchAll: () => openPalette("search"),
   projects: () => openPalette("projects"),
-  moveTabLeft: () => state.sessionId && moveTab(state.sessionId, state.tabs.indexOf(state.sessionId) - 1),
-  moveTabRight: () => state.sessionId && moveTab(state.sessionId, state.tabs.indexOf(state.sessionId) + 1),
+  moveTabLeft: () => state.sessionId && nudgeTab(state.sessionId, -1),
+  moveTabRight: () => state.sessionId && nudgeTab(state.sessionId, 1),
   foldTabs: () => {
     const projectId = currentTab() ? tabProject(currentTab()) : state.projectId;
     if (!projectId) return;
@@ -2278,7 +2287,6 @@ app.addEventListener("click", async (event) => {
   if (data.tabAct) {
     const id = state.menu?.id;
     state.menu = null;
-    const at = state.tabs.indexOf(id);
     if (data.tabAct.startsWith("pane-")) {
       const pane = Number(data.tabAct.slice(5));
       state.panes[pane] = id;
@@ -2286,8 +2294,8 @@ app.addEventListener("click", async (event) => {
       savePanes();
       return openTab(id);
     }
-    if (data.tabAct === "left") return moveTab(id, at - 1);
-    if (data.tabAct === "right") return moveTab(id, at + 1);
+    if (data.tabAct === "left") return nudgeTab(id, -1);
+    if (data.tabAct === "right") return nudgeTab(id, 1);
     if (data.tabAct === "close") return closeTab(id);
     if (data.tabAct === "pin") {
       if (!state.pinnedTabs.delete(id)) state.pinnedTabs.add(id);
@@ -2296,7 +2304,7 @@ app.addEventListener("click", async (event) => {
     }
     if (data.tabAct === "stop") return stopAndCloseTab(id);
     if (data.tabAct === "others") {
-      for (const other of [...state.tabs]) if (other !== id) dropTab(other);
+      for (const other of [...columnTabs()]) if (other !== id) dropTab(other);
       return openTab(id);
     }
   }

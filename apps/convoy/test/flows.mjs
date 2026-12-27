@@ -2197,6 +2197,25 @@ try {
     await page.locator(".sidebar").waitFor();
     await page.locator('.vtabs [data-action="tabs-slim"]').click();
     await page.locator(".vtabs--slim").waitFor({ state: "detached" });
+    // With a project chosen the column has its tabs alone, and closing others
+    // leaves the rest of the projects' open.
+    const columnIds = () => page.locator(".vtabs__list [data-tab-open]").evaluateAll((els) => els.map((el) => el.dataset.tabOpen));
+    const openIds = () => page.evaluate(async () => [...(await import("/src/state.js")).state.tabs]);
+    await page.locator('.sidebar__list [data-open="notes"]').click();
+    await page.locator('.vtabs .tab-item--selected[data-tab-open="notes"]').waitFor();
+    await pickRow("project");
+    await page.locator('.vtabs [data-tab-open="notes"]').waitFor({ state: "detached" });
+    assert.ok((await openIds()).includes("notes"), "hidden, not closed");
+    assert.deepEqual(await page.locator(".vtabs__list [data-tab-group]").evaluateAll((els) => els.map((el) => el.dataset.tabGroup)), ["project"]);
+    if (shots) await page.screenshot({ path: `${shots}/tabs-project.png` });
+    const own = (await columnIds()).length;
+    await page.locator('.vtabs [data-action="tabs-clean"]').click();
+    await page.locator(".toast").first().waitFor();
+    assert.ok((await columnIds()).length <= own && (await openIds()).includes("notes"), "another project's tab stays open");
+    // Under "All projects" every project's are there.
+    await openSwitcher();
+    await page.locator('.projects-menu [data-action="all-projects"]').click();
+    await page.locator('.vtabs [data-tab-open="notes"]').waitFor({ state: "attached" });
     // Fold automatically: opening another project's tab folds the rest.
     await page.locator('.sidebar__list [data-open="notes"]').click();
     await page.locator('.vtabs .tab-item--selected[data-tab-open="notes"]').waitFor();

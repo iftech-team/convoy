@@ -493,7 +493,7 @@ export function contextMenu(menu) {
 
   if (menu.kind === "project") {
     const group = state.projects.find((entry) => entry.id === menu.id)?.is_group;
-    const tabbed = tabsVertical() && state.tabs.some((id) => tabProject(id) === menu.id);
+    const tabbed = tabsVertical() && columnTabs().some((id) => tabProject(id) === menu.id);
     entries = (
       menu.more
         ? [
@@ -1196,8 +1196,14 @@ export function tabProject(id) {
 /// others by project when grouped, or all in one run when not.
 export const tabKey = (id) => (state.pinnedTabs.has(id) ? PINNED : tabsGrouped() ? tabProject(id) : null);
 
+/// The open tabs the column has: with a project chosen its own, and the
+/// pinned ones of every project, as in the sidebar.
+export const columnTabs = () =>
+  state.allProjects || !state.projectId
+    ? state.tabs
+    : state.tabs.filter((id) => state.pinnedTabs.has(id) || tabProject(id) === state.projectId);
 const pinnedTabs = () => state.tabs.filter((id) => state.pinnedTabs.has(id));
-const unpinnedTabs = () => state.tabs.filter((id) => !state.pinnedTabs.has(id));
+const unpinnedTabs = () => columnTabs().filter((id) => !state.pinnedTabs.has(id));
 export const tabGroups = () => groupTabs(unpinnedTabs(), tabProject);
 
 /// The tabs on screen, in the order shown: pinned ones first, then the rest,
@@ -1375,7 +1381,7 @@ function pinnedTile(id, number) {
 /// Tabs matching the column's filter, by their name or their project's.
 function filteredTabs() {
   const words = state.tabFilter.trim().toLowerCase();
-  return state.tabs.filter((id) => {
+  return columnTabs().filter((id) => {
     const projectId = tabProject(id);
     const owner = state.projects.find((item) => item.id === projectId);
     const name = isProjectTab(id) ? owner?.title : tabInfo(id)?.title;
@@ -1458,7 +1464,8 @@ function tabGroupMenu(menu) {
 }
 
 function tabMenu(menu) {
-  const at = state.tabs.indexOf(menu.id);
+  const tabs = columnTabs();
+  const at = tabs.indexOf(menu.id);
   const item = (label, act, enabled = true) =>
     `<button class="menu__item" data-tab-act="${act}" ${enabled ? "" : "disabled"}><span>${escape(t(label))}</span></button>`;
   return `
@@ -1471,11 +1478,11 @@ function tabMenu(menu) {
             : ""
         }
         ${item(tabsVertical() ? "Move up" : "Move left", "left", at > 0)}
-        ${item(tabsVertical() ? "Move down" : "Move right", "right", at < state.tabs.length - 1)}
+        ${item(tabsVertical() ? "Move down" : "Move right", "right", at < tabs.length - 1)}
         <div class="menu__divider"></div>
         ${item(state.running.includes(menu.id) ? "Hide tab" : "Close tab", "close")}
         ${state.running.includes(menu.id) ? item("Stop and close", "stop") : ""}
-        ${item("Close other tabs", "others", state.tabs.length > 1)}
+        ${item("Close other tabs", "others", tabs.length > 1)}
         <div class="menu__divider"></div>
         ${item(state.pinnedTabs.has(menu.id) ? "Unpin tab" : "Pin tab", "pin")}
       </div>
