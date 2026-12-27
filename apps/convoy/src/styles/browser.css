@@ -88,7 +88,6 @@
   gap: var(--space-0-5);
   min-width: 0;
   overflow-x: auto;
-  scrollbar-width: none;
 }
 
 .tool-tab {

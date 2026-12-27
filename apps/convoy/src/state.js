@@ -563,18 +563,21 @@ export async function loadWorkspace({ required = false } = {}) {
 }
 
 export async function loadSessions() {
-  if (!state.projectId) {
+  const { projectId } = state;
+  if (!projectId) {
     state.sessions = [];
     return changed();
   }
   const sessions = await call("sessions_for", {
-    projectId: state.projectId,
+    projectId,
     archived: state.sessionsShow === "archive",
   });
+  // Another project was picked meanwhile: this answer is not its list.
+  if (state.projectId !== projectId) return loadSessions();
   state.sessions = sessions ?? [];
   // The selected project's list is the fresher one.
   state.allSessions = [
-    ...state.allSessions.filter((item) => item.project_id !== state.projectId),
+    ...state.allSessions.filter((item) => item.project_id !== projectId),
     ...state.sessions.filter((item) => !item.archived),
   ];
   // A pane showing a session of this project that has since been archived
@@ -586,8 +589,8 @@ export async function loadSessions() {
   if (state.sessionId && !state.sessions.some((s) => s.id === state.sessionId)) {
     state.sessionId = null;
   }
-  state.quickCommands =
-    (await call("quick_commands_read", { projectId: state.projectId })) ?? [];
+  const commands = await call("quick_commands_read", { projectId });
+  if (state.projectId === projectId) state.quickCommands = commands ?? [];
   changed();
 }
 

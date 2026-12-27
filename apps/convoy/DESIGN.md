@@ -208,6 +208,11 @@ Build with `src/ui.js` before writing new markup.
 | `empty(icon, title, text)` | An empty state. It says what will appear and how to make it appear. |
 | `toast(message, kind)` (`state.js`) | A passing message. `error` stays longer, is announced, and names the way out. |
 
+**Scrolling.** Nothing draws a scrollbar, the terminal included (one rule at the
+top of `app.css`): a list that goes on is cut mid-row by its edge. A menu never
+leaves the window: `anchorStyle()` places it and, where it opens upwards, says
+how much room there is; a longer one scrolls inside.
+
 **Lists.** `.line-row` is a line of a list with a rule under it (sessions,
 documents, automations); `.line-item` is that line where it also has buttons of
 its own. A list with nothing in it says so in one `.none` line.
@@ -282,8 +287,8 @@ cut short, never wrapped, and Send always stays.
 
 | Part | Holds |
 | --- | --- |
-| Top left | Hide, back, forward, and under "All projects" Home, over every project. One row that belongs to the window: over the sidebar, and over the page's bar while the sidebar is hidden. It is never drawn twice. |
-| Sidebar, top | Search, at its end. Nowhere else: with the sidebar hidden it is ⌘K. The sidebar is always on the left. |
+| Top left | Hide, back, forward, and under "All projects" Home, over every project. One row that belongs to the window: over the sidebar, and over the page's bar while the sidebar is hidden; beside a slim tab column the first button is in the corner above the column. It is never drawn twice. |
+| Sidebar, top | Search, at its end. Nowhere else: with the sidebar hidden it is ⌘K. The projects alone, in large rows with their icons and colours, are ⌘⇧K. The sidebar is always on the left. |
 | Sidebar, project | The project's name, which opens its page, the arrow to the list ("All projects", which is where a window starts, every project, project settings, Open folder) and New session. All projects have no page, so there the name opens the list too. |
 | Sidebar, list | The project's sessions by day, pinned ones first; under "All projects", by project, every one of them: its name opens its page. A task's sessions are together under its name, each by its step (Build, Review); a press on the name folds them. While its agent works or waits, the task has its line on who does what under the name. |
 | Sidebar, foot | Limits (with accounts, keep awake and usage behind it) and Settings. A server's name or a new version adds a line. |
@@ -293,7 +298,13 @@ cut short, never wrapped, and Send always stays.
 | Tool panel | On the right of a session. Every tool (changes, terminal, browser, files, helpers…) opens as a tab of its own; with no tab open it lists them. A browser page is one tab. |
 
 There is no status bar and no tab strip. Open sessions can have a column of
-their own (Settings → General).
+their own (Settings → General). Slim, it starts under the page's bar, on either
+side: widened under the pointer it covers a part of the page, never a bar's
+buttons or the window's.
+
+A new session is in the project it was asked for, or the one on screen: a
+project's page, its task or its session names it even with the sidebar on all
+projects. With none on screen, the choice is left open.
 
 ## Changing the system
 

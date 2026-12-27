@@ -13,6 +13,7 @@ import { t } from "./i18n.js";
 /// collide with the seven originals.
 export const SHORTCUTS = [
   ["palette", "mod+k", "Command palette", "General"],
+  ["projects", "mod+shift+k", "Switch project", "General"],
   ["searchAll", "mod+shift+p", "Search sessions and projects", "General"],
   ["search", "mod+f", "Find in terminal, or find anything", "General"],
   ["settings", "mod+.", "Settings", "General"],

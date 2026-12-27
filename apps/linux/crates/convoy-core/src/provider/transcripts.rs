@@ -206,6 +206,9 @@ pub fn scan(agent: Agent, home: &Path, directory: &Path) -> Vec<Transcript> {
                 continue;
             }
         }
+        if agent == Agent::Claude && ran_elsewhere(&records, directory) {
+            continue;
+        }
         let title = named(agent, &file, &id, &codex).unwrap_or_else(|| title(agent, &records, &id));
         let at = fs::metadata(&file)
             .and_then(|metadata| metadata.modified())
@@ -223,6 +226,24 @@ pub fn scan(agent: Agent, home: &Path, directory: &Path) -> Vec<Transcript> {
     result.sort_by(|a, b| b.at.total_cmp(&a.at));
     result.truncate(100);
     result
+}
+
+/// Whether a Claude conversation belongs to another folder that shares this
+/// one's slug, as `app/web` and `app-web` do, or two names in another script.
+/// One whose folder is gone stays: that folder may have become this one.
+fn ran_elsewhere(records: &[Value], directory: &Path) -> bool {
+    let Some(cwd) = records
+        .iter()
+        .find_map(|record| record.get("cwd").and_then(Value::as_str))
+        .map(Path::new)
+    else {
+        return false;
+    };
+    slug(cwd) == slug(directory)
+        && fs::canonicalize(cwd)
+            .ok()
+            .zip(fs::canonicalize(directory).ok())
+            .is_some_and(|(a, b)| a != b)
 }
 
 /// The folder name Claude files a working directory's conversations under:

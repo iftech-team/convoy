@@ -957,7 +957,7 @@ function sessionEntries(target, more) {
 export function quickMenu() {
   return `
     <div class="scrim scrim--clear" data-dismiss="1">
-      <div class="menu menu--anchored" role="menu" style="${anchorStyle()}">
+      <div class="menu menu--anchored" role="menu" data-scroll="quick-menu" style="${anchorStyle()}">
         <div class="menu__caption">${escape(t("Quick commands"))}</div>
         ${
           state.quickCommands
@@ -1621,8 +1621,9 @@ function awakeMenu() {
 export const anchorStyle = () => {
   const at = state.anchor;
   if (!at) return "";
-  // A control at the bottom of the window (a chat's composer) opens upwards.
-  if (at.bottom != null) return `bottom:${at.bottom}px;left:${Math.max(8, at.left)}px;top:auto`;
+  // A control at the bottom of the window (a chat's composer) opens upwards,
+  // as far as the window's top: a longer menu scrolls.
+  if (at.bottom != null) return `bottom:${at.bottom}px;left:${Math.max(8, at.left)}px;top:auto;--room:calc(100vh - ${at.bottom + 8}px)`;
   const top = Math.min(at.top, Math.max(8, window.innerHeight - 420));
   // A control in the left half (the sidebar) opens its menu rightwards, so
   // a wide menu never runs past the window's left edge.

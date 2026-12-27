@@ -157,3 +157,48 @@ fn provider_history_matches_folders_and_excludes_codex_subagents() {
         "conversations from another folder are not offered"
     );
 }
+
+/// Claude files `app/web` and `app-web` under one name; each project lists
+/// only the conversations that ran in it.
+#[test]
+fn claude_conversations_of_a_folder_with_the_same_slug_are_not_offered() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = &fs::canonicalize(temporary.path()).unwrap();
+    let (nested, flat) = (root.join("app").join("web"), root.join("app-web"));
+    fs::create_dir_all(&nested).unwrap();
+    fs::create_dir_all(&flat).unwrap();
+    let slug: String = flat
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let folder = root.join("projects").join(slug);
+    fs::create_dir_all(&folder).unwrap();
+    let say = |id: &str, cwd: &std::path::Path, text: &str| {
+        fs::write(
+            folder.join(format!("{id}.jsonl")),
+            json!({ "type": "user", "cwd": cwd, "message": { "role": "user", "content": text } })
+                .to_string(),
+        )
+        .unwrap();
+    };
+    say("11111111-1111-4111-8111-111111111111", &flat, "Flat");
+    say("22222222-2222-4222-8222-222222222222", &nested, "Nested");
+    // Its folder is gone: it may have been renamed to either.
+    say(
+        "33333333-3333-4333-8333-333333333333",
+        &root.join("app.web"),
+        "Gone",
+    );
+
+    let titles = |directory: &std::path::Path| {
+        let mut found: Vec<String> = scan(Agent::Claude, root, directory)
+            .into_iter()
+            .map(|entry| entry.title)
+            .collect();
+        found.sort();
+        found
+    };
+    assert_eq!(titles(&flat), ["Flat", "Gone"]);
+    assert_eq!(titles(&nested), ["Gone", "Nested"]);
+}

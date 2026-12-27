@@ -890,7 +890,7 @@ async function step(from, to) {
   trail[to].push(trail.at);
   trail.moving = true;
   try {
-    if (PAGES.includes(place.page)) return await (place.page === "start" ? openStart() : openHome(place.page));
+    if (PAGES.includes(place.page)) return await (place.page === "start" ? openStart(state.start?.projectId) : openHome(place.page));
     if (state.page === "project") closeProjectSettings();
     if (place.session) await openAnywhere(place.session);
     else {
@@ -1096,6 +1096,8 @@ async function selectProject(id) {
   state.picked = null;
   state.files = null;
   state.planning = null;
+  // The project left behind lists nothing here while this one's are read.
+  state.sessions = state.allSessions.filter((item) => item.project_id === id);
   await loadSessions();
   if (["tasks", "docs"].includes(state.tab)) await loadPlanning();
 }
@@ -1116,6 +1118,22 @@ async function showProject(id) {
   await selectProject(id);
   if (!state.sessionId && !filesPage()) keepProjectTab();
   render();
+}
+
+/// Picked in the project switcher or by ⌘⇧K: the sidebar follows it.
+function switchProject(id) {
+  state.menu = null;
+  setAllProjects(false);
+  return showProject(id);
+}
+
+/// The project on screen, for what is started without naming one: with the
+/// sidebar on all projects, a project's page, its task or its session still
+/// says which. On the start page it is the draft's own.
+function shownProject() {
+  const page = state.page === "settings" ? state.behind : state.page;
+  if (page === "start") return state.start?.projectId ?? (state.allProjects ? null : state.projectId);
+  return state.allProjects && PAGES.includes(page) ? null : state.projectId;
 }
 
 /// Opens a session of any project, selecting its project first.
@@ -1562,7 +1580,7 @@ const ACTIONS = {
   "reconnect-project": reconnectProject,
 
   // sessions
-  "new-session": () => openStart(state.allProjects && !state.sessionId ? null : state.projectId),
+  "new-session": () => openStart(),
   "start-send": sendStart,
   "start-more-done": () => {
     captureDraft();
@@ -1978,6 +1996,7 @@ const SHORTCUT_ACTIONS = {
   forward: () => ACTIONS["go-forward"](),
   switcher: () => openPalette("terminals"),
   searchAll: () => openPalette("search"),
+  projects: () => openPalette("projects"),
   moveTabLeft: () => state.sessionId && moveTab(state.sessionId, state.tabs.indexOf(state.sessionId) - 1),
   moveTabRight: () => state.sessionId && moveTab(state.sessionId, state.tabs.indexOf(state.sessionId) + 1),
   foldTabs: () => {
@@ -2348,11 +2367,7 @@ app.addEventListener("click", async (event) => {
     return;
   }
   if (data.project) {
-    // Picked in the project switcher, the sidebar follows it.
-    if (target.closest(".projects-menu")) {
-      state.menu = null;
-      setAllProjects(false);
-    }
+    if (target.closest(".projects-menu")) return switchProject(data.project);
     return showProject(data.project);
   }
   if (data.settingsOpen) return openSettings(data.settingsOpen);
@@ -3675,7 +3690,7 @@ function autoTitle(agent, prompt) {
 
 /// The page a session starts from: the message in the middle, and under it
 /// where, by whom and how it is done. What was typed stays until it is sent.
-async function openStart(projectId = state.start?.projectId ?? state.projectId) {
+async function openStart(projectId = shownProject()) {
   // Drawn at once with the accounts already known: only the first time are
   // they waited for.
   if (!state.profiles) await loadProfiles();
@@ -4278,7 +4293,7 @@ async function runMenu(act) {
     if (state.projectId !== target.id) await selectProject(target.id);
     switch (act) {
       case "new-session":
-        return ACTIONS["new-session"]();
+        return openStart(target.id);
       case "import-history":
         return openTranscripts();
       case "reveal":
@@ -5471,7 +5486,7 @@ terminal.onFindResults((id, index, count) => {
 const PALETTE_GROUPS = {
   "This session": "resume stop sleep closeTab search edit pin review feedback quick files",
   "Create": "newSession newTask newSpec importIssues openFolder",
-  "Go to": "home dashboard usage searchAll limits limitsRefresh sessionsTab reviewsTab tasksTab docsTab automationsTab nextTab previousTab back forward activity approvals reopenTab switcher reveal copyPath",
+  "Go to": "home dashboard usage searchAll limits limitsRefresh sessionsTab reviewsTab tasksTab docsTab automationsTab nextTab previousTab back forward activity approvals reopenTab switcher projects reveal copyPath",
   "Window": "layout1 layout2 layout4 sidebar wake",
   "Settings": "settings",
 };
@@ -5529,6 +5544,7 @@ function paletteEntries() {
     ["Close tab", "Closes the selected terminal tab", "closeTab"],
     ["Reopen closed tab", "", "reopenTab"],
     ["Switch terminal", "Open terminals, most recent first", "switcher"],
+    ["Switch project", "Only the projects, each with its icon and colour", "projects"],
     ["Find in terminal", "", "search"],
     ["Toggle sidebar", "Show or hide the project and its sessions", "sidebar"],
     ["Back", "", "back"],
@@ -5644,6 +5660,25 @@ function terminalEntries() {
   });
 }
 
+/// ⌘⇧K: the projects alone, in the sidebar's order, each with what tells it
+/// apart.
+function projectEntries() {
+  const items = [...state.projects];
+  if (state.settings.sort_projects) items.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true }));
+  return items.map((item) => {
+    const waiting = state.allSessions.filter((entry) => entry.project_id === item.id && sessionState(entry) === "needs_you").length;
+    return {
+      kind: "Project",
+      project: item,
+      current: !state.allProjects && item.id === state.projectId,
+      title: item.title,
+      subtitle: item.path,
+      note: waiting ? plural(waiting, "waiting") : item.running ? t("{count} running", { count: item.running }) : "",
+      run: () => switchProject(item.id),
+    };
+  });
+}
+
 /// ⌘/: this project's and the global quick commands, sent to the open session.
 function quickEntries() {
   const id = state.sessionId;
@@ -5659,9 +5694,9 @@ function quickEntries() {
 
 function paletteResults(query, mode = "all") {
   const needle = query.trim();
-  if (mode === "quick" || mode === "search") {
-    const items = mode === "quick" ? quickEntries() : paletteEntries().filter((item) => item.kind !== "Action");
-    if (!needle) return items.slice(0, 40);
+  if (mode === "quick" || mode === "search" || mode === "projects") {
+    const items = mode === "projects" ? projectEntries() : mode === "quick" ? quickEntries() : paletteEntries().filter((item) => item.kind !== "Action");
+    if (!needle) return mode === "projects" ? items : items.slice(0, 40);
     return items
       .map((item) => [item, paletteScore(needle, item.title, item.subtitle)])
       .filter(([, score]) => score > 0)
@@ -5739,7 +5774,8 @@ function searchConversations(query) {
 }
 
 /// "all" is the command palette; "terminals" is the ⌘E switcher: open tabs,
-/// most recently used first and the one on screen last, as on macOS.
+/// most recently used first and the one on screen last, as on macOS;
+/// "projects" is ⌘⇧K, the projects alone.
 function openPalette(mode = "all") {
   if (state.dialog?.kind === "palette" && state.dialog.mode === mode && mode === "terminals") {
     // ⌘E again moves down the list, like ⌘Tab.

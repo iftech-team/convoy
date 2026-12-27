@@ -68,6 +68,7 @@ pub const DESCRIPTIONS: &[(&str, &str)] = &[
     ("moveTabLeft", "Move tab left"),
     ("moveTabRight", "Move tab right"),
     ("searchAll", "Search sessions and projects"),
+    ("projects", "Switch project"),
     ("claudeUsage", "Open Claude /usage"),
     ("automationsTab", "Automations"),
     ("usage", "Usage"),
@@ -143,6 +144,7 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("usage", "mod+shift+u"),
     ("foldTabs", "mod+alt+["),
     ("foldOtherTabs", "mod+alt+]"),
+    ("projects", "mod+shift+k"),
 ];
 
 /// `mod+shift+p` → `<Primary><Shift>p`. Returns nothing for anything the

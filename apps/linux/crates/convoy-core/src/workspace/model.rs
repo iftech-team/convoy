@@ -1287,4 +1287,5 @@ pub const SHORTCUT_ACTIONS: &[&str] = &[
     "usage",
     "foldTabs",
     "foldOtherTabs",
+    "projects",
 ];

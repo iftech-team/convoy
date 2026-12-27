@@ -19,7 +19,7 @@ import { phaseLine, syncState, syncSummary } from "./views-planning.js";
 import { when } from "./views-history.js";
 import { isRunning, phaseOf, sessionState, state, project, session } from "./state.js";
 import { sessionLabel } from "./session-state.js";
-import { agentIcon, icons } from "./icons.js";
+import { agentIcon, icons, projectIcon, projectTint } from "./icons.js";
 import { t } from "./i18n.js";
 import { automationEditor } from "./views-automations.js";
 import { installedAgents } from "./onboarding.js";
@@ -1010,7 +1010,9 @@ const palette = (dialog) => `
                      ? t("Send a quick command to this terminal…")
                      : dialog.mode === "search"
                        ? t("Search sessions, projects and what was said…")
-                       : t("What to do, or where to go?"),
+                       : dialog.mode === "projects"
+                         ? t("Switch to a project…")
+                         : t("What to do, or where to go?"),
                )}"
                value="${escape(dialog.query)}" spellcheck="false" />
       </div>
@@ -1021,13 +1023,16 @@ const palette = (dialog) => `
                 .map(
                   (entry, index) => `
           ${entry.group && entry.group !== dialog.results[index - 1]?.group ? `<div class="menu__caption">${escape(t(entry.group))}</div>` : ""}
-          <button class="palette__row${index === dialog.index ? " palette__row--on" : ""}" data-palette="${index}">
+          <button class="palette__row${entry.project ? " palette__row--project" : ""}${index === dialog.index ? " palette__row--on" : ""}" data-palette="${index}"${entry.current ? ' aria-current="true"' : ""}>
+            ${entry.project ? `<span class="palette__tile" style="--project-tint:${projectTint(entry.project)}">${projectIcon(entry.project, 22)}</span>` : ""}
             <span class="palette__text">
               <span class="palette__title">${escape(entry.title)}</span>
+              ${entry.project ? `<span class="palette__subtitle">${escape(entry.subtitle)}</span>` : ""}
               ${entry.mark ? `<span class="palette__subtitle">${marked(entry.subtitle, entry.mark)}</span>` : ""}
               ${entry.detail ? `<span class="palette__subtitle palette__detail">${escape(entry.detail)}</span>` : ""}
             </span>
             <span class="palette__kind">${escape(entry.shortcut || (entry.note ?? (entry.group ? "" : entry.subtitle || t(entry.kind))))}</span>
+            ${entry.current ? `<span class="palette__tick">${icons.check}</span>` : ""}
           </button>`,
                 )
                 .join("") + (dialog.searching ? `<div class="menu__empty palette__searching" role="status">${escape(t("Searching conversations…"))}</div>` : "")
@@ -1038,7 +1043,9 @@ const palette = (dialog) => `
                   ? t("No open terminals. Pick a session in the sidebar, or start a new one.")
                   : dialog.mode === "quick" && !dialog.query
                     ? t("No quick commands yet — add them in Settings → Commands & shortcuts.")
-                    : t("Nothing matches."),
+                    : dialog.mode === "projects" && !dialog.query
+                      ? t("No projects yet.")
+                      : t("Nothing matches."),
               )}</div>`
         }
       </div>

@@ -2,6 +2,7 @@ import { chromium, webkit } from "playwright";
 import { createServer } from "vite";
 import assert from "node:assert/strict";
 import { browserPanel } from "./browser-panel.mjs";
+import { frameFlow } from "./frame-flow.mjs";
 import { shellFlow } from "./shell-flow.mjs";
 
 // Real DOM, mocked IPC: native PTY and persistence are tested by cargo test.
@@ -2205,6 +2206,7 @@ try {
     await page.locator('.vtabs [data-tab-close="notes"]').click();
     await page.locator('.vtabs [data-tab-open="notes"]').waitFor({ state: "detached" });
   }
+  await frameFlow(page, { primary, shots, paint, pickRow, openSwitcher, goHome });
   await page.keyboard.press(`${primary}+Period`);
   await page.locator('[data-settings-section="General"]').click();
   await page.locator('[data-pref-set="tab_side"][data-value="right"]').click();

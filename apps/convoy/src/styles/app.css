@@ -13,6 +13,17 @@ body,
   height: 100%;
 }
 
+/* Nothing draws a scrollbar, in any of the three engines: what scrolls does so
+   by wheel, trackpad and keys. The terminal draws its own, hidden here too. */
+* {
+  scrollbar-width: none;
+}
+
+*::-webkit-scrollbar,
+.xterm .xterm-scrollable-element > .scrollbar {
+  display: none;
+}
+
 /* The page itself never moves: only what is inside it scrolls. Pulled past
    its end it would show the bare window. */
 html {
@@ -584,7 +595,6 @@ button.sidebar__note:hover {
   flex: 1 1 auto;
   min-width: 0;
   overflow-x: auto;
-  scrollbar-width: none;
   display: flex;
   align-items: center;
   gap: var(--space-0-5);
@@ -1201,6 +1211,7 @@ body:has(#app .modal, #app .window) .toasts {
      does not shrink. */
   .shell--sliding,
   .shell--sliding > .nav,
+  .shell--sliding > .nav > *,
   .shell--sliding .strip,
   .shell--sliding :is(.header, .workbench__bar, .task-bar) {
     transition: none;
@@ -1538,6 +1549,37 @@ body:has(#app .modal, #app .window) .toasts {
 .palette__kind {
   font-size: var(--text-sm);
   color: var(--text-muted);
+}
+
+/* ⌘⇧K: a project is told by its icon and colour first, so both are large. */
+.palette__row--project {
+  min-height: 56px;
+  gap: var(--space-3);
+}
+
+.palette__row--project .palette__text {
+  flex: 1;
+}
+
+.palette__row--project .palette__title {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-medium);
+}
+
+.palette__tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--project-tint) 18%, transparent);
+}
+
+.palette__tick {
+  flex: none;
+  display: grid;
+  color: var(--accent-text);
 }
 
 /* ----------------------------------------------------------------- files -- */
@@ -4298,17 +4340,44 @@ body:has(#app .modal, #app .window) .toasts {
   opacity: 0.35;
 }
 
-/* Slim: icons only, widening over the content while hovered. */
+/* Slim: icons only, widening over the content while hovered. It starts under
+   the page's bar, the highest there is, so that widened it never covers the
+   bar's buttons or the window's own; the corner above it stays empty. */
+.shell:has(.vtabs--slim) {
+  /* Over the dragged width, which the shell carries inline. */
+  --vtabs-width: 52px !important;
+}
+
 .vtabs--slim {
   --vtabs-open: 240px;
+  --vtabs-top: 64px;
+  margin-top: var(--vtabs-top);
+  min-width: var(--vtabs-width);
 }
 
-.shell--vtabs-left:has(.vtabs--slim) {
-  grid-template-columns: var(--sidebar-col) 52px minmax(0, 1fr);
+.vtabs--slim::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  box-sizing: border-box;
+  width: var(--vtabs-width);
+  height: var(--vtabs-top);
+  border-right: 1px solid var(--border);
+  background: var(--bg-sidebar);
+  pointer-events: none;
 }
 
-.shell--vtabs-right:has(.vtabs--slim) {
-  grid-template-columns: var(--sidebar-col) minmax(0, 1fr) 52px;
+.shell--vtabs-right .vtabs--slim::before {
+  left: auto;
+  right: 0;
+  border-right: none;
+  border-left: 1px solid var(--border);
+}
+
+/* On the right it is as wide as what is in it, unless told. */
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) {
+  max-width: var(--vtabs-width);
 }
 
 .vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .tab-item__text,
@@ -4356,8 +4425,7 @@ body:has(#app .modal, #app .window) .toasts {
   flex-direction: column;
 }
 
-.vtabs--slim:hover,
-.vtabs--slim:has(#vtabs-filter:focus) {
+.vtabs--slim:is(:hover, :has(#vtabs-filter:focus, :focus-visible)) {
   z-index: var(--z-flyout);
   width: var(--vtabs-open);
   box-shadow: var(--shadow-overlay);
@@ -4644,11 +4712,12 @@ body:has(#app .modal, #app .window) .toasts {
 }
 
 /* A menu sits under the control that opened it, and scrolls if it would
-   run past the bottom of the window. */
+   run past the bottom of the window — or past its top, where it opens
+   upwards and `--room` says how much there is. */
 .menu.menu--anchored {
   position: fixed;
   max-width: calc(100vw - 16px);
-  max-height: calc(100vh - 60px);
+  max-height: min(calc(100vh - 60px), var(--room, 100vh));
   overflow-y: auto;
 }
 
@@ -6053,6 +6122,8 @@ summary:focus-visible .tool__chevron,
   width: 100%;
   min-height: 46px;
   max-height: 200px;
+  /* Its lines wrap: there is never anything to the side. */
+  overflow-x: hidden;
   padding: calc(var(--space-3) + 1px) var(--space-4) var(--space-1);
   border: none;
   outline: none;
@@ -6210,9 +6281,8 @@ summary:focus-visible .tool__chevron,
   opacity: 0.4;
 }
 
-.menu--compose {
-  max-height: min(420px, 60vh);
-  overflow-y: auto;
+.menu.menu--compose {
+  max-height: min(420px, 60vh, var(--room, 100vh));
 }
 
 /* ---------------------------------------------------------- start page -- */
@@ -7842,8 +7912,18 @@ summary:focus-visible .tool__chevron,
   --nav-x: var(--vtabs-width, 240px);
 }
 
-.shell--nosidebar.shell--vtabs-left:has(.vtabs--slim):not(:has(.sidebar--over)) > .nav {
-  --nav-x: 52px;
+/* Beside a slim column the first button is in the corner above it, and the
+ * others start with the page's bar. */
+.shell--nosidebar.shell--vtabs-left:has(.vtabs--slim) {
+  --nav-width: 102px;
+}
+
+.shell--nosidebar.shell--vtabs-left:has(.vtabs--slim) > .nav {
+  --nav-x: 0;
+}
+
+.shell--nosidebar.shell--vtabs-left:has(.vtabs--slim):not(:has(.sidebar--over)) > .nav > :not(:first-child) {
+  translate: var(--space-5);
 }
 
 .shell--nosidebar .sidebar:not(.sidebar--over) {
@@ -7860,6 +7940,10 @@ summary:focus-visible .tool__chevron,
 }
 
 .shell--sliding > .nav {
+  transition: translate var(--duration-panel) var(--ease-drawer);
+}
+
+.shell--sliding > .nav > * {
   transition: translate var(--duration-panel) var(--ease-drawer);
 }
 
