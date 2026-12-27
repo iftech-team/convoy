@@ -549,7 +549,8 @@ impl Chats {
             (Arc::clone(&chat.handle), chat.pid)
         };
         // End of input is how both agents are told the conversation is over.
-        if let Ok(mut stdin) = handle.stdin.lock() {
+        // Not waited for: an agent that stopped reading holds it for ever.
+        if let Ok(mut stdin) = handle.stdin.try_lock() {
             stdin.take();
         }
         ask_to_stop(pid);
@@ -920,7 +921,7 @@ pub async fn chat_history(
 }
 
 /// Sends a user turn, starting the agent first when it is not running.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn chat_send(
     app: AppHandle,
     id: String,

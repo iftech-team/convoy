@@ -7,7 +7,7 @@ import { byNewest } from "./session-state.js";
 import { agentIcon, icons } from "./icons.js";
 import { button, escape } from "./ui.js";
 import { project, state } from "./state.js";
-import { language, t } from "./i18n.js";
+import { formatDate, t } from "./i18n.js";
 
 const COLLAPSED = "convoy.notInConvoyCollapsed";
 
@@ -30,9 +30,7 @@ export function toggleHistoryCollapsed() {
 export const when = (ms) => {
   const date = new Date(ms);
   const today = new Date().toDateString() === date.toDateString();
-  return today
-    ? date.toLocaleTimeString(language(), { hour: "numeric", minute: "2-digit" })
-    : date.toLocaleDateString(language(), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return formatDate(date, { ...(today ? {} : { month: "short", day: "numeric" }), hour: "numeric", minute: "2-digit" });
 };
 
 /// When a session's conversation was last written to, from the same scan;

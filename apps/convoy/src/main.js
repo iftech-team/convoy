@@ -1736,7 +1736,7 @@ const ACTIONS = {
     const id = state.dialog.id;
     closeDialog();
     if (await done("worktree_remove", { id })) {
-      state.sessionId = null;
+      if (state.sessionId === id) state.sessionId = null;
       await loadWorkspace();
     }
   },
@@ -3874,8 +3874,9 @@ async function createSession(draft) {
     for (const image of images) addImage(id, image);
     return sendText(id, draft.prompt);
   }
-  // Creating is starting, as on macOS; the first message goes with it.
-  await startSession(id);
+  // Creating is starting, as on macOS; the first message goes with it. The
+  // window may show something else by now: a worktree takes its time.
+  await startSession(id, { background: state.sessionId !== id });
 }
 
 /// The rename sheet, with the name selected so typing replaces it.
@@ -3973,9 +3974,10 @@ async function openSavedOutput() {
 
 async function openUsage() {
   const current = session();
-  openModal({ kind: "usage", loading: true });
+  const dialog = { kind: "usage", loading: true };
+  openModal(dialog);
   const usage = await call("usage_read", { id: current.id });
-  if (!state.dialog || state.dialog.kind !== "usage") return;
+  if (state.dialog !== dialog) return;
   state.dialog = { kind: "usage", loading: false, ...(usage ?? { windows: [], note: "" }) };
   render();
 }
@@ -3987,7 +3989,8 @@ const suggestBranch = (title, projectId = state.projectId) =>
 
 async function confirmWorktree() {
   captureDraft();
-  const branch = state.dialog.branch;
+  const dialog = state.dialog;
+  const branch = dialog.branch;
   const id = state.sessionId;
   const plan = await call("worktree_create", { id, branch });
   if (!plan) return;
@@ -4001,7 +4004,7 @@ async function confirmWorktree() {
       directory: plan.directory,
     });
   } else {
-    closeDialog();
+    if (state.dialog === dialog) closeDialog();
     toast(t("Worktree created on {branch}", { branch: plan.branch }));
   }
 }
@@ -5378,13 +5381,14 @@ async function confirmHunk() {
 /// Commits what is staged. The message is kept when the commit fails, so it
 /// is not lost to a hook or an empty index.
 async function commit(amend) {
-  const message = document.querySelector("#commit-message")?.value ?? state.files.message;
-  state.files.message = message;
+  const files = state.files;
+  const message = document.querySelector("#commit-message")?.value ?? files.message;
+  files.message = message;
   // Beside a session nothing chosen means everything.
   const changes = state.files.snapshot?.changes ?? [];
   if (state.files.beside && !amend && changes.length && !changes.some((change) => change.staged) && !(await mutate({ action: "stageAll" }))) return false;
   const made = await mutate({ action: "commit", message, amend });
-  if (made) Object.assign(state.files, { message: "", committing: false });
+  if (made) Object.assign(files, { message: "", committing: false });
   render();
   return made;
 }
@@ -5393,9 +5397,12 @@ async function generateMessage() {
   const existing = document.querySelector("#commit-message")?.value ?? "";
   const run = async () => {
     toast(t("Asking Claude for a commit message…"));
-    const message = await call("commit_generate", { id: state.files.id });
-    if (message === undefined) return;
-    state.files.message = message;
+    const files = state.files;
+    const message = await call("commit_generate", { id: files.id });
+    if (message === undefined || state.files !== files) return;
+    // What was typed while Claude wrote stays under its message.
+    const typed = document.querySelector("#commit-message")?.value ?? existing;
+    files.message = typed === existing ? message : `${message}\n\n${typed}`;
     render();
   };
   if (existing.trim()) {
@@ -6009,14 +6016,10 @@ function scheduleGitPolling() {
 
 async function pollProjects() {
   if (state.settings.compact_sidebar !== false || state.settings.git_status === false) return;
-  const next = new Map();
-  await Promise.all(
-    state.projects.slice(0, 40).map(async (item) => {
-      const reading = await attempt("project_git", { id: item.id });
-      if (reading.ok && reading.value) next.set(item.id, reading.value);
-    }),
-  );
-  state.projectGit = next;
+  const read = await Promise.all(state.projects.slice(0, 40).map(async ({ id }) => [id, (await attempt("project_git", { id })).value]));
+  const next = read.filter(([, value]) => value);
+  if (JSON.stringify(next) === JSON.stringify([...state.projectGit])) return;
+  state.projectGit = new Map(next);
   render();
 }
 

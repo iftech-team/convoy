@@ -11,7 +11,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// The brief the new agent would get, for the person to read first.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn handoff_preview(id: String, workspace: State<'_, Workspace>) -> Result<String, String> {
     brief(&workspace, &id)
 }

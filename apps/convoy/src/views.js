@@ -16,7 +16,7 @@ import {
   setting,
   toggle,
 } from "./ui.js";
-import { language, t } from "./i18n.js";
+import { formatDate, language, t } from "./i18n.js";
 import { agentName } from "./task-defaults.js";
 import { activeAccount, anySession, chatOffered, currentTab, filesPage, isProjectTab, isRunning, phaseOf, PINNED, project, PROJECT_TAB, session, sessionState, state, tabsGrouped, tabsVertical } from "./state.js";
 import { groupTabs, visibleTabs } from "./tab-groups.js";
@@ -88,8 +88,8 @@ function touchedAt() {
 function shortTime(at, now = Date.now()) {
   if (!at) return "";
   const days = daysAgo(at, now);
-  if (days === 1) return new Date(at).toLocaleTimeString(language(), { hour: "numeric", minute: "2-digit" });
-  if (days > 1) return new Date(at).toLocaleDateString(language(), { day: "numeric", month: "short" });
+  if (days === 1) return formatDate(at, { hour: "numeric", minute: "2-digit" });
+  if (days > 1) return formatDate(at, { day: "numeric", month: "short" });
   const minutes = Math.max(0, Math.floor((now - at) / 60000));
   return minutes < 1 ? t("now") : minutes < 60 ? t("{count} min", { count: minutes }) : t("{hours} h", { hours: Math.floor(minutes / 60) });
 }
