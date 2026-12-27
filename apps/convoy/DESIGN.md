@@ -15,20 +15,39 @@ hand instead of using a token, or uses a token that does not exist.
 
 Every size, space, corner, shadow, layer, timing and colour in the
 stylesheets is a token. A theme (`src/themes.js`) replaces the surface, text
-and accent colours, so a rule built on tokens looks right in Convoy Light,
+and accent colours, so a rule built on tokens looks right in Linear Dark,
 Paper, Nord and every other theme without any extra work.
 
 ### Colour
 
+The default pair is **Linear Light** and **Linear Dark**: Linear's own greys
+and its one indigo, `#5e6ad2`. The sidebar recedes, the page is a step up, and
+cards and menus one more; borders do the rest, not shadows.
+
+| | Dark | Light |
+| --- | --- | --- |
+| Sidebar, page, cards | `#08090a`, `#0f1011`, `#141516` | `#f4f4f4`, `#ffffff`, `#f8f8f8` |
+| Hover, selected | `#1c1c1f`, `#232326` | `#eeedef`, `#e9e8ea` |
+| Border, strong, field | `#23252a`, `#34343a`, `#6b6f76` | `#e9e8ea`, `#dcdbdd`, `#86848d` |
+| Text, muted, faint | `#f7f8f8`, `#a4a5aa`, `#8a8f98` | `#282a30`, `#5e5e5f`, `#696871` |
+| Accent, accent text | `#5e6ad2`, `#828fff` | `#5e6ad2`, `#4f5bc4` |
+
+These values stand in `themes.js`, in `tokens.css` (what shows before a script
+has run) and, for the dark page, in `src-tauri/src/lib.rs`.
+`test/unit/themes.test.mjs` fails when they differ, or when text falls under
+4.5:1, or a mark or a field's edge under 3:1, on any surface.
+
 | Token | Use |
 | --- | --- |
 | `--bg` | The window and its panels |
-| `--bg-subtle` | Sidebars, bars, wells one step below `--bg` |
-| `--bg-sunken` | Inputs, code, inset areas |
+| `--bg-sidebar` | The sidebar and the column of open sessions |
+| `--bg-subtle` | Cards, menus, bars: one step from `--bg` |
+| `--bg-sunken` | Code, output, inset areas |
 | `--bg-hover` | Hover on a row or quiet control |
 | `--bg-active` | Pressed, or the selected row |
 | `--border` | The one border weight |
-| `--border-strong` | Controls that need an edge: inputs, outlined buttons |
+| `--border-strong` | Outlined buttons, menus, dialogs |
+| `--border-field` | What is known by its edge: fields, switches, checkboxes, hollow marks |
 | `--text` | Body text and titles |
 | `--text-muted` | Secondary text that still has to be read: notes, meta |
 | `--text-faint` | Placeholders and decoration only; never text someone must read |
@@ -55,10 +74,15 @@ The states are `idle`, `running`, `review`, `open`, `testing`, `done` and
 - **Text uses the `-text` token.** The solid colour is too light to read as
   text.
 - **Never colour alone.** A state always has a label or an icon as well.
+- **Apart for everyone.** The hues are Linear's (blue, yellow, indigo, teal,
+  green, red), moved in lightness until any two stay apart in the three kinds
+  of colour blindness. The same test holds that, so check a new value there.
+- `--state-failed-solid` is the fill under a danger button's white text.
 
 **Charts.** The Usage page keeps its own chart colours (`--series-*`,
-`--heat-*`, `--viz-*`) in `usage.css`. They were checked for contrast against
-both surfaces.
+`--heat-*`, `--viz-*`) in `usage.css`: indigo, orange and green for the agents,
+and steps of the indigo for the heatmap. They were checked for contrast and
+colour blindness on both default surfaces.
 
 ### Type
 
@@ -272,7 +296,7 @@ their own (Settings → General).
 
 ## Changing the system
 
-- **Add a token** to `tokens.css` (and to its dark block if it is a colour),
+- **Add a token** to `tokens.css` (and to both its dark blocks if it is a colour),
   then to this file. Add it only when an existing one does not fit.
 - **If a value truly can't be a token**, such as a layout offset that must
   match another element, end its line with a comment that says why:

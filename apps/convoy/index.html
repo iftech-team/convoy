@@ -24,7 +24,7 @@
         app.dataset.failed = "1";
         app.innerHTML =
           '<pre style="padding:24px;font:12px/1.5 ui-monospace,monospace;' +
-          'color:#b4232a;white-space:pre-wrap"></pre>';
+          'color:var(--state-failed-text);white-space:pre-wrap"></pre>';
         app.firstChild.textContent = String(what);
       };
       addEventListener("error", (event) =>

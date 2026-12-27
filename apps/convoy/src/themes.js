@@ -1,8 +1,8 @@
 // The window's colour themes: each colours the app and its terminals.
 //
-// A theme's `ui` sets the window's surfaces, borders, text and accent; the
-// Convoy themes have none and keep the look in tokens.css. Its `colors` are
-// the terminal's.
+// A theme's `ui` sets the window's surfaces, borders, text and accent; its
+// `colors` are the terminal's. The default pair, Linear, is also what
+// tokens.css holds, so the window looks the same before this file has run.
 //
 // xterm draws the 16 ANSI colours from its own built-in palette unless it is
 // given one, and that palette is made for a black background: on a white
@@ -21,15 +21,39 @@ export const ANSI_NAMES = ANSI;
 
 const palette = (values) => Object.fromEntries(ANSI.map((name, index) => [name, values[index]]));
 
-/// `own`: made for Convoy, held to a contrast check in the tests. The others
+/// `own`: made for Convoy, held to a contrast check in the tests. `ui.sidebar`
+/// and `ui.field` (the edge of a field, a switch, a hollow mark) stand in for
+/// `subtle` and `borderStrong` where a theme needs them apart. The others
 /// are well-known open schemes kept as their authors drew them; xterm's
 /// minimum contrast still lifts any colour that would be hard to read.
 export const TERMINAL_THEMES = [
+  {
+    // Linear's own colours, from linear.app's stylesheet. Its accent there is
+    // too light under white text, so the brand's indigo stands in; its two
+    // faintest greys are a shade deeper, to read on a selected row.
+    id: "linear-light",
+    name: "Linear Light",
+    kind: "light",
+    own: true,
+    ui: { bg: "#ffffff", sidebar: "#f4f4f4", subtle: "#f8f8f8", sunken: "#f4f4f4", hover: "#eeedef", active: "#e9e8ea", border: "#e9e8ea", borderStrong: "#dcdbdd", field: "#86848d", text: "#282a30", muted: "#5e5e5f", faint: "#696871", accent: "#5e6ad2", accentText: "#4f5bc4" },
+    colors: {
+      background: "#ffffff",
+      foreground: "#282a30",
+      cursor: "#5e6ad2",
+      cursorAccent: "#ffffff",
+      selectionBackground: "rgba(94, 106, 210, 0.2)",
+      ...palette([
+        "#282a30", "#c8203a", "#1a6e2f", "#7d5c00", "#1068c9", "#a03c8c", "#006b7d", "#b4b3b8",
+        "#6f6e77", "#d93a4f", "#27853e", "#9a7200", "#5e6ad2", "#b5529f", "#0a8496", "#e9e8ea",
+      ]),
+    },
+  },
   {
     id: "convoy-light",
     name: "Convoy Light",
     kind: "light",
     own: true,
+    ui: { bg: "#ffffff", subtle: "#fbfbfc", sunken: "#f6f6f7", hover: "#f4f4f5", active: "#ededf0", border: "#e8e8ea", borderStrong: "#d8d8dd", text: "#18181b", muted: "#6e6e78", faint: "#a0a0aa", accent: "#5b5bd6", accentText: "#4a4ac0" },
     colors: {
       background: "#ffffff",
       foreground: "#26262b",
@@ -171,10 +195,32 @@ export const TERMINAL_THEMES = [
     },
   },
   {
+    // Linear's own colours, from linear.app's stylesheet: the sidebar is the
+    // darkest, the page a step up, cards and menus one more. White text needs
+    // a hover that is deeper than the accent, where Linear's is lighter.
+    id: "linear-dark",
+    name: "Linear Dark",
+    kind: "dark",
+    own: true,
+    ui: { bg: "#0f1011", sidebar: "#08090a", subtle: "#141516", sunken: "#08090a", hover: "#1c1c1f", active: "#232326", border: "#23252a", borderStrong: "#34343a", field: "#6b6f76", text: "#f7f8f8", muted: "#a4a5aa", faint: "#8a8f98", accent: "#5e6ad2", accentHover: "#5561c9", accentActive: "#4b57c0", accentText: "#828fff" },
+    colors: {
+      background: "#0f1011",
+      foreground: "#d0d6e0",
+      cursor: "#828fff",
+      cursorAccent: "#0f1011",
+      selectionBackground: "rgba(94, 106, 210, 0.35)",
+      ...palette([
+        "#28282c", "#eb5757", "#27a644", "#f0bf00", "#4ea7fc", "#e391cf", "#00b8cc", "#d0d6e0",
+        "#8a8f98", "#ff7e7e", "#68cc58", "#ffdf9f", "#8fa6ff", "#f2b8e3", "#83dcdc", "#f7f8f8",
+      ]),
+    },
+  },
+  {
     id: "convoy-dark",
     name: "Convoy Dark",
     kind: "dark",
     own: true,
+    ui: { bg: "#131316", subtle: "#171719", sunken: "#1b1b1f", hover: "#212126", active: "#2a2a31", border: "#2a2a30", borderStrong: "#3a3a42", text: "#ededf0", muted: "#9c9ca6", faint: "#6e6e78", accent: "#6868e2", accentHover: "#6262dc", accentActive: "#5a5ad4", accentText: "#a5a5f5" },
     colors: {
       background: "#131316",
       foreground: "#d6d6dc",
@@ -400,7 +446,7 @@ export const TERMINAL_THEMES = [
   },
 ];
 
-export const DEFAULT_THEME = { light: "convoy-light", dark: "one-dark" };
+export const DEFAULT_THEME = { light: "linear-light", dark: "linear-dark" };
 
 const KEY = { light: "convoy.terminal.light", dark: "convoy.terminal.dark" };
 
@@ -451,23 +497,24 @@ export function activeTheme() {
 /// the accent's hover, pressed and soft shades are mixed from the accent.
 export function uiVariables(theme) {
   const ui = theme.ui;
-  if (!ui) return {};
   const dark = theme.kind === "dark";
   const toward = dark ? "white" : "black";
   return {
     "--bg": ui.bg,
+    "--bg-sidebar": ui.sidebar ?? ui.subtle,
     "--bg-subtle": ui.subtle,
     "--bg-sunken": ui.sunken,
     "--bg-hover": ui.hover,
     "--bg-active": ui.active,
     "--border": ui.border,
     "--border-strong": ui.borderStrong,
+    "--border-field": ui.field ?? ui.borderStrong,
     "--text": ui.text,
     "--text-muted": ui.muted,
     "--text-faint": ui.faint,
     "--accent": ui.accent,
-    "--accent-hover": `color-mix(in srgb, ${ui.accent} 88%, ${toward})`,
-    "--accent-active": `color-mix(in srgb, ${ui.accent} 78%, ${toward})`,
+    "--accent-hover": ui.accentHover ?? `color-mix(in srgb, ${ui.accent} 88%, ${toward})`,
+    "--accent-active": ui.accentActive ?? `color-mix(in srgb, ${ui.accent} 78%, ${toward})`,
     "--accent-soft": `color-mix(in srgb, ${ui.accent} ${dark ? 18 : 10}%, ${ui.bg})`,
     "--accent-soft-hover": `color-mix(in srgb, ${ui.accent} ${dark ? 24 : 15}%, ${ui.bg})`,
     "--accent-text": ui.accentText,
@@ -477,7 +524,7 @@ export function uiVariables(theme) {
 
 /// Every property `applyThemeColors` may set, so a change of theme clears
 /// what the last one set and tokens.css shows through again.
-const SET = [...Object.keys(uiVariables(TERMINAL_THEMES.find((theme) => theme.ui))), "--term-bg", "--term-fg"];
+const SET = [...Object.keys(uiVariables(TERMINAL_THEMES[0])), "--term-bg", "--term-fg"];
 
 /// Colours the window with the active theme and paints the space around each
 /// terminal in its background. Returns the terminal's colours.
