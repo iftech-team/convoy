@@ -20,10 +20,10 @@ test("done, failed and plans", () => {
   check(taskPhase(task("failed", { last_error: "Session stopped by user." })), at("needs_you", "You stopped it · retry it"));
   check(taskPhase(task("failed", { last_error: "Its worktree could not be prepared." })), at("needs_you", "Failed: {reason}", { vars: { reason: "Its worktree could not be prepared" } }));
   check(taskPhase(task("plan_review", { plan: { status: "waiting", session_id: "p" } })), at("needs_you", "Approve the plan", { action: "approve-plan", step: "plan" }));
-  check(taskPhase(task("planning", { plan: { status: "drafting", session_id: "p" } })), at("working", "Planning", { step: "plan" }));
+  check(taskPhase(task("planning", { plan: { status: "drafting", session_id: "p" } })), at("working", "{agent} is planning", { step: "plan" }));
   check(
     taskPhase(task("planning", { plan: { status: "drafting", session_id: "p" } }), live({ p: { running: true, started: true, agent: "waiting" } })),
-    at("needs_you", "Planner is asking you"),
+    at("needs_you", "{agent} is asking you about the plan"),
   );
   check(
     taskPhase(task("planning", { plan: { status: "drafting", session_id: "p" } }), live({ p: { running: false, started: true } })),
@@ -40,29 +40,29 @@ test("waiting to start", () => {
 });
 
 test("building and fixing", () => {
-  check(taskPhase(task("building")), at("working", "Building"));
-  check(taskPhase(task("building", { attempts: 1 })), at("working", "Retrying · attempt {attempt}", { vars: { attempt: 2 } }));
-  check(taskPhase(task("building", { attempts: 2, retries: 3, started_by: "auto-retry" })), at("working", "Retrying by itself · {attempt} of {max}", { vars: { attempt: 2, max: 3 } }));
-  check(taskPhase(task("building", { round: 1 })), at("working", "Fixing · round {round}/{max}", { vars: { round: 1, max: 2 } }));
-  check(taskPhase(task("building"), live({ builder: { running: true, started: true, agent: "waiting" } })), at("needs_you", "Builder is asking you"));
+  check(taskPhase(task("building")), at("working", "{agent} is writing code"));
+  check(taskPhase(task("building", { attempts: 1 })), at("working", "{agent} is trying again · attempt {attempt}", { vars: { attempt: 2 } }));
+  check(taskPhase(task("building", { attempts: 2, retries: 3, started_by: "auto-retry" })), at("working", "{agent} is trying again by itself · {attempt} of {max}", { vars: { attempt: 2, max: 3 } }));
+  check(taskPhase(task("building", { round: 1 })), at("working", "{agent} is fixing the code · round {round}/{max}", { vars: { round: 1, max: 2 } }));
+  check(taskPhase(task("building"), live({ builder: { running: true, started: true, agent: "waiting" } })), at("needs_you", "{agent} is asking you about the code"));
   // Sent back and its builder resuming: being fixed. Not running: nothing
   // picks it up but a person.
-  check(taskPhase(task("changes", { round: 1 }), live({ builder: { running: true, started: true } })), at("working", "Fixing · round {round}/{max}"));
-  check(taskPhase(task("changes"), live({ builder: { running: true, started: true } })), at("working", "Fixing"));
+  check(taskPhase(task("changes", { round: 1 }), live({ builder: { running: true, started: true } })), at("working", "{agent} is fixing the code · round {round}/{max}"));
+  check(taskPhase(task("changes"), live({ builder: { running: true, started: true } })), at("working", "{agent} is fixing the code"));
   check(taskPhase(task("changes", { findings: "Fix the test" }), live({ builder: { running: false, started: true } })), at("needs_you", "Fixes waiting · run to apply", { action: "run" }));
   check(taskPhase(task("changes")), at("needs_you", "Sent back · run it again"));
 });
 
 test("a run at work in review, pr or testing is working", () => {
   for (const status of ["review", "pr", "testing"]) {
-    check(taskPhase(task(status, { publish_run: { status: "writing", session_id: "w" } })), at("working", "Writing the pull request", { step: "publish" }));
+    check(taskPhase(task(status, { publish_run: { status: "writing", session_id: "w" } })), at("working", "{agent} is writing the pull request", { step: "publish" }));
     check(taskPhase(task(status, { publish_run: { status: "publishing" } })), at("working", "Opening the pull request"));
-    check(taskPhase(task(status, { docs_run: { status: "writing", session_id: "d" } })), at("working", "Writing the document", { step: "document" }));
+    check(taskPhase(task(status, { docs_run: { status: "writing", session_id: "d" } })), at("working", "{agent} is writing the document", { step: "document" }));
     check(taskPhase(task(status, { qa: { status: "checking" } })), at("working", "Running checks", { step: "test" }));
     check(taskPhase(task(status, { qa: { status: "queued" } })), at("working", "Waiting for the test environment"));
-    check(taskPhase(task(status, { qa: { status: "testing", session_id: "q" } })), at("working", "QA agent testing"));
-    check(taskPhase(task(status, { review: { status: "reviewing", session_id: "r", round: 0 } })), at("working", "Reviewing", { step: "review" }));
-    check(taskPhase(task(status, { round: 1, review: { status: "reviewing", session_id: "r", round: 1 } })), at("working", "Reviewing · fix {round}/{max}"));
+    check(taskPhase(task(status, { qa: { status: "testing", session_id: "q" } })), at("working", "{agent} is testing"));
+    check(taskPhase(task(status, { review: { status: "reviewing", session_id: "r", round: 0 } })), at("working", "{agent} is reviewing", { step: "review" }));
+    check(taskPhase(task(status, { round: 1, review: { status: "reviewing", session_id: "r", round: 1 } })), at("working", "{agent} is reviewing · fix {round}/{max}"));
     check(taskPhase(task(status, { qa: { status: "waiting" } })), at("working", "Tests after the review"));
   }
   // The app was closed while QA ran: it waits for someone to resume it.
@@ -72,10 +72,10 @@ test("a run at work in review, pr or testing is working", () => {
   );
   check(
     taskPhase(task("review", { review: { status: "reviewing", session_id: "r", round: 0 } }), live({ r: { running: true, started: true, agent: "waiting" } })),
-    at("needs_you", "Reviewer is asking you"),
+    at("needs_you", "{agent} is asking you about the review"),
   );
   // A reviewer not started yet is not stalled.
-  check(taskPhase(task("review", { review: { status: "reviewing", session_id: "r", round: 0 } }), live({ r: { running: false, started: false } })), at("working", "Reviewing"));
+  check(taskPhase(task("review", { review: { status: "reviewing", session_id: "r", round: 0 } }), live({ r: { running: false, started: false } })), at("working", "{agent} is reviewing"));
 });
 
 test("everything passed: ready, with what it went through", () => {

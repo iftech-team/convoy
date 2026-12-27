@@ -6,8 +6,11 @@
 
 import { button, escape, menuItem } from "./ui.js";
 import { phaseOf, project, state } from "./state.js";
-import { PHASES } from "./phase.js";
-import { TASK_SORTS, sortTasks } from "./task-sort.js";
+import { PHASES, stepTime } from "./phase.js";
+import { since, startTimes } from "./running.js";
+import { agentIcon, icons } from "./icons.js";
+import { agentName } from "./task-defaults.js";
+import { TASK_SORTS, priorityRank, sortTasks } from "./task-sort.js";
 import { t } from "./i18n.js";
 import { when } from "./views-history.js";
 
@@ -43,12 +46,31 @@ export function syncSummary(task) {
 
 // ----------------------------------------------------------------- phase --
 
-/// The one line under a task's title: where it stands, with what it went
-/// through once it is ready ("PR #42 open · QA passed").
+/// Where a task stands, in words: who does what ("Codex is reviewing"), or
+/// what it went through once it is ready ("PR #42 open · QA passed").
 export function phaseLine(phase) {
   const parts = phase.parts ?? [[phase.label, phase.vars]];
-  return parts.map(([label, vars]) => t(label, vars)).join(" · ");
+  return parts.map(([label, vars]) => t(label, { ...vars, agent: agentName(phase.agent) })).join(" · ");
 }
+
+/// The agent's mark, with a dot for how it is: at work, asking, stopped. The
+/// dot alone while no agent works.
+export const agentMark = ({ agent, tone }) =>
+  `<span class="agent-mark" aria-hidden="true">${agent ? agentIcon(agent, 14) : ""}<span class="state__dot state__dot--${tone}"></span></span>`;
+
+/// How long the step at work has taken, counting on (`tickTimes`): by the
+/// step's own clock, else since its session started. Nothing while it waits.
+export function workTime(task, phase) {
+  if (phase.phase !== "working") return "";
+  const from = stepTime(task, phase.step)?.since ?? startTimes(state.activity).get(phase.session);
+  const [label, vars] = since(from) || [];
+  return label ? `<span class="work-time" data-counts-from="${from}">${escape(t(label, vars))}</span>` : "";
+}
+
+/// The one line on who does what on a task, the same on its card, in the
+/// list, in the sidebar and on its page; Home sets its parts apart.
+export const agentLine = (task, phase, { time = true } = {}) =>
+  `<span class="agent-line agent-line--${phase.tone}">${agentMark(phase)}<span class="agent-line__text">${escape(phaseLine(phase))}</span>${time ? workTime(task, phase) : ""}</span>`;
 
 /// The issue key, marked with how its last push went; `compact` drops the
 /// key where the row already shows it.
@@ -116,20 +138,30 @@ const bareTitle = (task) => {
   return key && task.title.startsWith(`${key}: `) ? task.title.slice(key.length + 2) : task.title;
 };
 
-/// Where a task stands, in a word or two after its dot.
-const standing = (phase) => `<span class="state__dot state__dot--${phase.tone}"></span><span class="task-line">${escape(phaseLine(phase))}</span>`;
+/// Each phase's mark, by its key.
+const PHASE_ICONS = { todo: "circle", working: "clock", needs_you: "question", ready: "review", done: "checkCircle" };
+const phaseIcon = (key) => `<span class="phase-icon phase-icon--${key}" aria-hidden="true">${icons[PHASE_ICONS[key]]}</span>`;
+
+/// The priority the tracker gave a task, as bars; the urgent one as a sign.
+function priorityMark(task) {
+  const rank = priorityRank(task.source?.priority);
+  if (rank > 4) return "";
+  const title = escape(t("Priority: {priority}", { priority: task.source.priority }));
+  return `<span class="priority priority--${rank}" role="img" aria-label="${title}" title="${title}">${rank ? "<i></i><i></i><i></i>" : icons.warn}</span>`;
+}
 
 const taskData = (task, phase) =>
   `data-task="${escape(task.id)}" data-task-menu="${escape(task.id)}" data-task-card="${escape(task.id)}" data-phase="${phase.phase}"`;
 
-/// One line per task: where it stands, its title, tracker key and project.
+/// One line per task: its phase, title, tracker key and project, and who does
+/// what on it.
 const taskRow = ([task, phase]) => `
   <button class="line-row" ${taskData(task, phase)}>
-    <span class="state__dot state__dot--${phase.tone}"></span>
+    ${phaseIcon(phase.phase)}
     <span class="line-row__title">${escape(bareTitle(task))}</span>
     ${projectName(task) ? `<span class="line-row__cell line-row__cell--extra">${escape(projectName(task))}</span>` : ""}
     <span class="line-row__cell line-row__cell--extra">${escape(task.source?.key ?? "")} ${syncChip(task, { compact: true })}</span>
-    <span class="line-row__cell line-row__cell--wide">${escape(phaseLine(phase))}</span>
+    <span class="line-row__cell line-row__cell--wide line-row__cell--task">${agentLine(task, phase)}</span>
   </button>`;
 
 /// Each task with its phase, worked out once per draw.
@@ -141,34 +173,51 @@ const taskList = (tasks) =>
     .map(taskRow)
     .join("")}</div>`;
 
-/// Five columns. Cards drag between them: onto Working runs the task, onto
-/// To run puts it back, onto Accept or Done sets that; Waits for you is only
-/// ever reached by itself.
+/// A task's card: its key, project and priority where it has them, its title,
+/// and who does what. A task that only waits its turn, or is done, says no
+/// more than its column does, so its agent stands beside the title instead.
+function taskCard([task, phase]) {
+  const quiet = ["Waiting to start", "Done"].includes(phase.label);
+  const head = [
+    task.source?.key ? `<span class="card__key">${escape(task.source.key)}</span>${syncChip(task, { compact: true })}` : "",
+    projectName(task) ? `<span class="card__project">${escape(projectName(task))}</span>` : "",
+    priorityMark(task),
+  ].join("");
+  const who = escape(agentName(phase.agent));
+  return `
+    <button class="card" ${taskData(task, phase)}>
+      ${head ? `<span class="card__head">${head}</span>` : ""}
+      <span class="card__top">
+        <strong class="card__title">${escape(bareTitle(task))}</strong>
+        ${quiet ? `<span class="card__agent" role="img" aria-label="${who}" title="${who}">${agentIcon(phase.agent, 14)}</span>` : ""}
+      </span>
+      ${quiet ? "" : `<span class="card__foot">${agentLine(task, phase)}</span>`}
+    </button>`;
+}
+
+/// Five columns, each with a scroll of its own. Cards drag between them: onto
+/// In progress runs the task, onto To do puts it back, onto Ready or Done sets
+/// that; Needs you is only ever reached by itself. Hidden, Done is a narrow
+/// column that still takes a drop, and a press opens it again.
 function board(tasks) {
   const all = withPhases(tasks);
   return `
-    <div class="board board--phases" data-scroll="board">
-      ${PHASES.filter(([key]) => !(state.hideDone && key === "done"))
-        .map(([key, label]) => {
-          const cards = all.filter(([, phase]) => phase.phase === key);
+    <div class="board board--phases${state.hideDone ? " board--done-hidden" : ""}" data-scroll="board">
+      ${PHASES.map(([key, label]) => {
+        const cards = all.filter(([, phase]) => phase.phase === key);
+        const head = `${phaseIcon(key)}<span class="board__name">${escape(t(label))}</span><span class="board__count">${cards.length}</span>`;
+        if (state.hideDone && key === "done") {
           return `
-          <section class="board__column" data-task-column="${key}">
-            <h2 class="board__head">${escape(t(label))}<span class="board__count">${cards.length}</span></h2>
-            ${
-              cards
-                .map(
-                  ([task, phase]) => `
-              <button class="card" ${taskData(task, phase)}>
-                <strong class="card__title">${escape(task.title)}</strong>
-                ${projectName(task) ? `<span class="card__project">${escape(projectName(task))}</span>` : ""}
-                <span class="card__foot">${standing(phase)}${syncChip(task)}</span>
-              </button>`,
-                )
-                .join("") || `<div class="none">${escape(t("Empty"))}</div>`
-            }
+          <section class="board__column board__column--hidden" data-task-column="done">
+            <button class="board__head" data-action="hide-done" title="${escape(t("Show done"))}">${head}</button>
           </section>`;
-        })
-        .join("")}
+        }
+        return `
+          <section class="board__column" data-task-column="${key}">
+            <h2 class="board__head">${head}</h2>
+            <div class="board__cards" data-scroll="board-${key}">${cards.map(taskCard).join("")}</div>
+          </section>`;
+      }).join("")}
     </div>`;
 }
 

@@ -22,7 +22,7 @@ import { activeAccount, anySession, chatOffered, currentTab, filesPage, isProjec
 import { groupTabs, visibleTabs } from "./tab-groups.js";
 import { sessionLabel, sessionTone, sleptBy } from "./session-state.js";
 import { stageIndex } from "./stages.js";
-import { runnable, taskFiltersMenu } from "./views-planning.js";
+import { agentLine, runnable, taskFiltersMenu } from "./views-planning.js";
 import { stageMenu } from "./stage-picker.js";
 import { composeMenu } from "./composer.js";
 import { movable, STEPS } from "./phase.js";
@@ -97,7 +97,7 @@ function shortTime(at, now = Date.now()) {
 /// A session in the sidebar: its state, its title, and how long ago it was
 /// touched, or that it waits for you, or whose it is when that is another
 /// project.
-function sideSession(item, at, child = false, name = item.title) {
+function sideSession(item, at, child = false, name = item.title, line = "") {
   const now = sessionState(item);
   const away = item.project_id !== state.projectId && item.pinned ? state.projects.find((other) => other.id === item.project_id)?.title : null;
   return `
@@ -106,7 +106,8 @@ function sideSession(item, at, child = false, name = item.title) {
               title="${escape([item.title, away, t(sessionLabel(now)), item.notes].filter(Boolean).join(" · "))}">
         ${stateDot(item)}
         <span class="side-session__title">${escape(name)}</span>
-        <span class="side-session__meta">${escape(now === "needs_you" ? t("waits") : away || shortTime(at))}</span>
+        <span class="side-session__meta">${line ? "" : escape(now === "needs_you" ? t("waits") : away || shortTime(at))}</span>
+        ${line}
       </button>
       <button class="side-session__more" data-session-more="${escape(item.id)}"
               title="${escape(t("Actions for {name}", { name: item.title }))}">${icons.more}</button>
@@ -132,8 +133,8 @@ function sideRows(items, touched, limit, tasks = new Map()) {
     const { task, stage } = tasks.get(item.id) ?? {};
     return stage && (item.title === task.title || item.title.endsWith(`: ${task.title}`)) ? t(STEPS.find(([key]) => key === stage)[1]) : item.title;
   };
-  const row = (item, child, title) =>
-    sideSession(item, touched(item), child, title) + sorted.filter((other) => other.parent_id === item.id && under(other)).map((other) => row(other, true, title && name(other))).join("");
+  const row = (item, child, title, line) =>
+    sideSession(item, touched(item), child, title, line) + sorted.filter((other) => other.parent_id === item.id && under(other)).map((other) => row(other, true, title && name(other))).join("");
   const units = new Map();
   for (const item of sorted) {
     if (under(item)) continue;
@@ -144,25 +145,33 @@ function sideRows(items, touched, limit, tasks = new Map()) {
     .slice(0, limit)
     .map(([key, roots]) => {
       // One session named as its task says it all.
-      if (key === roots[0] || (roots.length === 1 && key.title === roots[0].title)) return row(roots[0]);
+      if (key === roots[0] || (roots.length === 1 && key.title === roots[0].title)) return row(roots[0], false, undefined, key === roots[0] ? "" : sideLine(key));
       return sideTask(key, sorted.filter((item) => taskOf(item.id) === key), roots.map((item) => row(item, true, name(item))).join(""));
     })
     .join("");
 }
 
-/// A task over its sessions: a press folds them away, and then it says what
-/// they would, that one waits or runs, and how many they are.
+/// Under a task's name while an agent works on it or asks: who does what.
+function sideLine(task) {
+  const phase = phaseOf(task);
+  return phase.phase === "working" || (phase.phase === "needs_you" && phase.tone === "review") ? agentLine(task, phase) : "";
+}
+
+/// A task over its sessions: a press folds them away, and then it says how
+/// many they are, and that one waits or runs unless its line does.
 function sideTask(task, items, rows) {
   const key = `task:${task.id}`;
   const folded = state.collapsed.has(key);
+  const line = sideLine(task);
   const waits = items.find((item) => sessionState(item) === "needs_you");
-  const busy = waits ?? items.find((item) => isRunning(item.id));
+  const busy = waits ?? (line ? null : items.find((item) => isRunning(item.id)));
   const current = folded && !state.page && items.some((item) => item.id === state.sessionId);
   return `
     <button class="side-task${current ? " side-task--current" : ""}" data-expand="${escape(key)}" data-task-menu="${escape(task.id)}" aria-expanded="${!folded}" title="${escape(task.title)}">
       ${folded ? icons.chevronRight : icons.chevronDown}
       <span class="side-session__title">${escape(task.title)}</span>
       ${folded ? `${busy ? stateDot(busy) : ""}<span class="side-session__meta">${waits ? escape(t("waits")) : items.length}</span>` : ""}
+      ${line}
     </button>
     ${folded ? "" : `<div class="side-task__rows">${rows}</div>`}`;
 }

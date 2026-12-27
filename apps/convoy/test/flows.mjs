@@ -903,29 +903,32 @@ try {
   await page.locator('[data-action="import-run"]:not([disabled])').click();
   // The board is the default view.
   // Five columns, whatever the pipeline's statuses: a new task is To do.
-  assert.deepEqual(await page.locator(".board--phases .board__head").evaluateAll((all) => all.map((head) => head.firstChild.textContent)), ["To do", "In progress", "Needs you", "Ready", "Done"]);
-  await page.locator('[data-task-column="todo"] [data-task-card="task"] .card__foot', { hasText: "Waiting to start" }).waitFor();
-  // However long one column grows, the others stay as tall: scrolled to its
-  // last card, they are still there to drop on.
+  assert.deepEqual(await page.locator(".board--phases .board__name").allTextContents(), ["To do", "In progress", "Needs you", "Ready", "Done"]);
+  // A card that only waits its turn says no more than its column does: its
+  // agent stands beside the title.
+  await page.locator('[data-task-column="todo"] [data-task-card="task"] .card__agent[title="Claude Code"]').waitFor();
+  assert.equal(await page.locator('[data-task-card="task"] .card__foot').count(), 0);
+  // However long one column grows, it scrolls by itself: at its last card,
+  // the others are still there to drop on.
   {
     const layout = await page.evaluate(() => {
       const board = document.querySelector(".board--phases");
-      const todo = board.querySelector('[data-task-column="todo"]');
+      const todo = board.querySelector('[data-task-column="todo"] .board__cards');
       const card = todo.querySelector("[data-task-card]");
       const clones = Array.from({ length: 40 }, () => todo.appendChild(card.cloneNode(true)));
-      const scroller = board.closest("[data-scroll='tasks']");
-      scroller.scrollTop = scroller.scrollHeight;
+      todo.scrollTop = todo.scrollHeight;
+      const page = board.closest("[data-scroll='tasks']");
       const last = clones.at(-1).getBoundingClientRect();
       const ready = board.querySelector('[data-task-column="ready"]').getBoundingClientRect();
       const result = {
-        lastVisible: last.bottom <= scroller.getBoundingClientRect().bottom + 1,
-        readyUnderLast: ready.top <= last.top + 1 && ready.bottom >= last.bottom - 1,
+        lastVisible: last.bottom <= page.getBoundingClientRect().bottom + 1,
+        readyBesideLast: ready.top <= last.top + 1 && ready.bottom >= last.bottom - 1,
+        pageStill: page.scrollHeight <= page.clientHeight + 1,
       };
       clones.forEach((clone) => clone.remove());
-      scroller.scrollTop = 0;
       return result;
     });
-    assert.deepEqual(layout, { lastVisible: true, readyUnderLast: true });
+    assert.deepEqual(layout, { lastVisible: true, readyBesideLast: true, pageStill: true });
   }
   await page.locator('[data-task-column="todo"] [data-task-card="task"]').click();
   // A click opens the task's page: where it stands, and its steps in order,
@@ -1597,7 +1600,7 @@ try {
   await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "terminal_paste" && c.args.id === "builder" && c.args.text === "QA found problems with this task." && c.args.submit === true));
   await page.locator(".toast", { hasText: "The checks found problems with" }).waitFor();
   // Its builder runs and waits on a question, so the task needs you there.
-  await page.locator('.line-row[data-task="synced"][data-phase="needs_you"] .line-row__cell--wide', { hasText: "Builder is asking you" }).waitFor();
+  await page.locator('.line-row[data-task="synced"][data-phase="needs_you"] .line-row__cell--wide', { hasText: "Claude Code is asking you about the code" }).waitFor();
 
   // The task's page shows each check under Test, the failed one's output open.
   await page.locator('.line-row[data-task="synced"]').click();
@@ -1827,7 +1830,7 @@ try {
   await page.locator(".home h1").waitFor();
   await pickRow("project");
 
-  // A card with every badge keeps them inside it, each on one line.
+  // A card's key, project and line stay inside it, two lines of text at most.
   await page.evaluate(() => {
     window.mockTasks.push({
       id: "badges", project_id: "project", title: "LOYAL-544: Backend / API для показа остатка лимита в 5 букв за день", details: "*Я как Бэкенд-разработчик хочу*",
@@ -1848,10 +1851,10 @@ try {
     const box = node.getBoundingClientRect();
     return [...foot.children].filter((badge) => {
       const r = badge.getBoundingClientRect();
-      return r.right > box.right + 1 || r.height > 24;
+      return r.right > box.right + 1 || r.height > 40;
     }).map((badge) => badge.textContent.trim());
   });
-  assert.deepEqual(overflow, [], "badges stay inside the card, one line each");
+  assert.deepEqual(overflow, [], "the line stays inside the card");
   if (shots) await card.screenshot({ path: `${shots}/card-badges.png` });
   // Opening a card's menu keeps the board where it was scrolled.
   const boardLeft = await page.evaluate(() => {
@@ -1868,6 +1871,75 @@ try {
   await page.locator('[data-menu-act="task-edit"]').waitFor();
   assert.equal(await page.evaluate(() => document.querySelector(".board").scrollLeft), boardLeft, "the board stays scrolled");
   await page.keyboard.press("Escape");
+
+  // Who does what on a task reads the same on its card, in the list, in the
+  // sidebar and on Home: at work, in review, waiting for an answer.
+  {
+    const lines = { "line-build": "Claude Code is writing code", "line-review": "Codex is reviewing", "line-ask": "Claude Code is asking you about the code" };
+    await page.evaluate(() => {
+      window.keptTasks = [...window.mockTasks];
+      const since = new Date(Date.now() - 12 * 60000).toISOString();
+      const task = (id, title, extra) => ({ id, project_id: "project", title, details: "", findings: "", agent: "claude", status: "building", mode: "pr", auto_review: true, round: 0, max_rounds: 2, depends_on: [], related: [], skills: [], docs: [], ...extra });
+      window.mockTasks.splice(0, window.mockTasks.length,
+        task("line-build", "Line build", { session_id: "lb", times: { build: { spent: 0, since } } }),
+        task("line-review", "Line review", { status: "review", review: { status: "reviewing", session_id: "lr", round: 0 }, times: { review: { spent: 0, since } } }),
+        task("line-ask", "Line ask", { session_id: "builder" }),
+        task("line-ready", "Line ready", { status: "pr", pr_url: "https://github.com/acme/web/pull/7" }),
+        task("line-done", "Line done", { status: "done" }),
+      );
+      const session = (id, title, agent) => window.mockSessions.push({ id, project_id: "project", title, agent, provider_id: "", started: true, running: true, pinned: false, review_of: null, view: "terminal", created_at: new Date().toISOString() });
+      session("lb", "Line build", "claude");
+      session("lr", "Review: Line review", "codex");
+      window.emitTauri("session:changed", "");
+      window.emitTauri("tasks:changed", "");
+    });
+    const shows = async (where, timed = true) => {
+      for (const [id, text] of Object.entries(lines)) {
+        await page.locator(where(id), { hasText: text }).first().waitFor();
+        if (timed) assert.equal(await page.locator(where(id)).locator("[data-counts-from]").count(), id === "line-ask" ? 0 : 1, `${id}: time counts only at work`);
+      }
+    };
+    await shows((id) => `.card[data-task-card="${id}"] .agent-line`);
+    await page.locator('[data-task-column="working"] [data-task-card="line-review"] .agent-line--running .agent-icon').waitFor();
+    await page.locator('[data-task-column="needs_you"] [data-task-card="line-ask"] .agent-line--review').waitFor();
+    // The arrows move between cards, down a column and across them.
+    await page.locator('[data-task-card="line-build"]').focus();
+    const focused = () => page.evaluate(() => document.activeElement.dataset.taskCard);
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await focused(), "line-review");
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await focused(), "line-ask");
+    assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), "solid", "the focused card shows it");
+    if (shots) await page.screenshot({ path: `${shots}/agent-lines.png` });
+    // Hidden, Done is a narrow column that takes a drop and opens on a press.
+    await viewTasks('[data-action="hide-done"]');
+    await page.locator('.board__column--hidden[data-task-column="done"] .board__count', { hasText: "1" }).waitFor();
+    await page.locator('[data-task-card="line-ready"]').dragTo(page.locator(".board__column--hidden"));
+    await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "task_status" && c.args.id === "line-ready" && c.args.status === "done"));
+    // Enter opens a card, right after a drop too.
+    await page.locator('[data-task-card="line-build"]').focus();
+    await page.keyboard.press("Enter");
+    await page.locator('.task-page[data-task-page="line-build"] .agent-line', { hasText: lines["line-build"] }).waitFor();
+    await page.locator('[data-action="task-back"]').click();
+    assert.equal(await page.locator('[data-task-card="line-done"]').count(), 0);
+    await page.locator('.board__column--hidden [data-action="hide-done"]').click();
+    await page.locator('[data-task-card="line-done"]').waitFor();
+    await viewTasks('[data-task-view="list"]');
+    await shows((id) => `.line-row[data-task="${id}"] .agent-line`);
+    await viewTasks('[data-task-view="board"]');
+    await shows(() => ".sidebar .agent-line", false);
+    await page.locator('.nav [data-action="home"]').click();
+    await shows(() => ".home .home-row__text", false);
+    await pickRow("project");
+    await page.evaluate(() => {
+      window.mockTasks.splice(0, window.mockTasks.length, ...window.keptTasks);
+      for (const id of ["lb", "lr"]) window.mockSessions.splice(window.mockSessions.findIndex((item) => item.id === id), 1);
+      window.emitTauri("session:changed", "");
+      window.emitTauri("tasks:changed", "");
+    });
+    await page.locator('[data-tab="tasks"]').click();
+    await page.locator('.card[data-task-card="badges"]').waitFor();
+  }
 
   // AI Limits: the sidebar's foot shows the highest reading, and the panel
   // asks Codex on opening.
@@ -2254,7 +2326,7 @@ try {
   const calls = await page.evaluate(() => window.checkCalls);
   assert(calls.some(c => c.cmd === "terminal_paste" && c.args.id === "builder" && c.args.text === "Fix the error path before shipping." && c.args.submit === false));
   assert(calls.some(c => c.cmd === "issues_import" && c.args.options.model === "sonnet"));
-  assert.deepEqual(calls.filter((c) => c.cmd === "task_status").map((c) => c.args.status), ["review", "changes", "review", "changes", "queued", "done"]);
+  assert.deepEqual(calls.filter((c) => c.cmd === "task_status").map((c) => c.args.status), ["review", "changes", "review", "changes", "queued", "done", "done"]);
   // Remove all projects is in the sidebar's ⋯ menu, and waits while an agent runs.
   await workspaceMenu();
   await page.locator('[data-action="remove-all-projects"]').click();

@@ -387,8 +387,9 @@ button.sidebar__note:hover {
 /* A task over its sessions. */
 .side-task {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: 0 var(--space-2);
   width: 100%;
   min-height: 32px;
   padding: 0 var(--space-2) 0 var(--space-1-5);
@@ -410,12 +411,24 @@ button.sidebar__note:hover {
   background: var(--bg-active);
 }
 
+/* Who works on the task, on a line of its own under the name. */
+.side-task > .agent-line,
+.side-session__open > .agent-line {
+  flex: 1 0 100%;
+  padding: 0 0 var(--space-1-5) 20px; /* ds-allow: under the name, past the row's chevron */
+}
+
+.side-session__open > .agent-line {
+  padding-left: 17px; /* ds-allow: under the name, past the row's dot */
+}
+
 .side-session__open {
   flex: 1;
   min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2-5);
+  gap: 0 var(--space-2-5);
   min-height: 32px;
   padding: 0 var(--space-2);
   text-align: left;
@@ -1923,10 +1936,6 @@ body:has(#app .modal, #app .window) .toasts {
   background: var(--bg-hover);
 }
 
-.line-row > .state__dot {
-  flex: none;
-}
-
 .line-row__title {
   flex: 1;
   min-width: 0;
@@ -1948,6 +1957,11 @@ body:has(#app .modal, #app .window) .toasts {
 
 .line-row__cell--wide {
   width: 210px;
+}
+
+.line-row__cell--task {
+  width: 290px;
+  overflow: visible;
 }
 
 .line-row__cell--state {
@@ -2030,46 +2044,111 @@ body:has(#app .modal, #app .window) .toasts {
   }
 }
 
-/* Five phases share the window's width; a narrow one scrolls sideways. */
+/* The board: five phases side by side, each a quiet column with a scroll of
+   its own. A narrow window scrolls sideways. */
 .board {
-  flex: 1;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(200px, 1fr);
-  gap: var(--space-3-5);
+  gap: var(--space-2);
   overflow-x: auto;
+}
+
+.board--phases {
+  grid-auto-columns: minmax(244px, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 280px;
+}
+
+.board--done-hidden {
+  grid-template-columns: repeat(4, minmax(244px, 1fr)) max-content;
 }
 
 .board__column {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
   min-width: 0;
+  min-height: 0;
+  border-radius: var(--radius-md);
+  background: var(--bg-sunken);
 }
 
 .board__head {
+  flex: none;
   display: flex;
+  align-items: center;
   gap: var(--space-2);
+  min-height: 36px;
   margin: 0;
-  padding: var(--space-0-5) 0 var(--space-1);
+  padding: 0 var(--space-3);
   font-size: var(--text-base);
-  font-weight: var(--weight-semibold);
+  font-weight: var(--weight-medium);
 }
 
 .board__count {
   color: var(--text-muted);
   font-weight: var(--weight-normal);
+  font-variant-numeric: tabular-nums;
 }
 
-.card {
+.board__cards {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: var(--space-1-5);
-  padding: var(--space-3);
+  min-height: 0;
+  padding: var(--space-0-5) var(--space-1-5) var(--space-1-5);
+}
+
+.board--phases .board__cards {
+  overflow-y: auto;
+}
+
+/* Done, put away: its mark and count, still there to drop on. */
+.board__column--hidden .board__head {
+  flex: 1;
+  flex-direction: column;
+  padding: var(--space-2-5) var(--space-2);
+  border-radius: inherit;
+}
+
+.board__column--hidden .board__name {
+  writing-mode: vertical-rl;
+}
+
+.board__column--hidden .board__head:hover {
+  background: var(--bg-hover);
+}
+
+.phase-icon {
+  flex: none;
+  display: grid;
+  color: var(--state-idle);
+}
+
+.phase-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.phase-icon--working { color: var(--state-running); }
+.phase-icon--needs_you { color: var(--state-review); }
+.phase-icon--ready { color: var(--state-testing); }
+.phase-icon--done { color: var(--state-done); }
+
+.card {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  padding: var(--space-2-5);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--bg-subtle);
+  background: var(--bg);
+  box-shadow: var(--shadow-sm);
   text-align: left;
+  user-select: none;
+  transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease;
 }
 
 .card:hover {
@@ -2077,27 +2156,148 @@ body:has(#app .modal, #app .window) .toasts {
   background: var(--bg-hover);
 }
 
+.card:focus-visible {
+  outline-offset: -1px;
+}
+
+.card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-height: 16px;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.card__key {
+  flex: none;
+}
+
+.card__head .sync-chip {
+  width: auto;
+  height: auto;
+  border: 0;
+}
+
+.card__project {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card__top {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
 .card__title {
-  font-size: var(--text-md);
+  flex: 1;
+  min-width: 0;
   font-weight: var(--weight-medium);
-  line-height: 1.35;
+  line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+.card__agent {
+  flex: none;
+  display: grid;
+  margin-top: var(--space-0-5);
 }
 
 .card__foot {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
   color: var(--text-muted);
 }
 
-.card__foot .state__dot {
+/* The tracker's priority: three bars, as many filled as it is high. */
+.priority {
   flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-0-5);
+  height: 12px;
+  margin-left: auto;
 }
 
-.task-line {
+.priority i {
+  width: 3px;
+  height: 4px;
+  border-radius: var(--radius-2xs);
+  background: var(--border-strong);
+}
+
+.priority i:nth-child(2) { height: 7px; }
+.priority i:nth-child(3) { height: 10px; }
+
+.priority--1 i,
+.priority--2 i:nth-child(-n + 2),
+.priority--3 i:first-child {
+  background: var(--text-muted);
+}
+
+.priority--0 {
+  align-items: center;
+  color: var(--state-failed);
+}
+
+.priority--0 svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Who does what on a task. */
+.agent-mark {
+  position: relative;
+  flex: none;
+  display: inline-grid;
+}
+
+.agent-mark > .agent-icon + .state__dot {
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  box-shadow: 0 0 0 1.5px var(--bg);
+}
+
+.agent-line {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1-5);
+  min-width: 0;
+  font-size: var(--text-sm);
+  line-height: 16px;
+  color: var(--text-muted);
+}
+
+.agent-line > .agent-mark {
+  align-items: center;
+  height: 16px;
+}
+
+.agent-line__text {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* It waits for you, or stopped: said in words, and told from work at a glance. */
+.agent-line--review .agent-line__text { color: var(--state-review-text); }
+.agent-line--failed .agent-line__text { color: var(--state-failed-text); }
+
+.work-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* On one line where the row is one line high. */
+.line-row .agent-line__text,
+.sidebar .agent-line__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .state__dot--idle { background: var(--state-idle); }
@@ -4813,10 +5013,6 @@ body:has(#app .modal, #app .window) .toasts {
 
 /* Above a stopped session's terminal: saved output, or a lost conversation. */
 /* A task picked up by the pointer: the original fades, a copy follows. */
-.card {
-  user-select: none;
-}
-
 .task-dragging {
   opacity: 0.4;
 }
@@ -4839,14 +5035,8 @@ body:has(#app .modal, #app .window) .toasts {
 }
 
 .board__column--drop {
-  outline: 2px dashed var(--accent);
-  outline-offset: -2px;
-}
-
-.card__project {
-  margin-top: var(--space-0-5);
-  font-size: var(--text-sm);
-  color: var(--text-faint);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 /* A page under the window's edge: its name, then what it holds. */
@@ -4861,6 +5051,15 @@ body:has(#app .modal, #app .window) .toasts {
 
 .page > * {
   flex: none;
+}
+
+/* A board reaches the bottom of its page. */
+.page > .board {
+  flex: 1 0 auto;
+}
+
+.page > .board--phases {
+  flex: 1 1 0;
 }
 
 .page__head {
@@ -5066,7 +5265,7 @@ body:has(#app .modal, #app .window) .toasts {
   padding: var(--space-2-5) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--bg-subtle);
+  background: var(--bg);
   color: var(--text);
   font: inherit;
   text-align: left;
@@ -5115,19 +5314,6 @@ body:has(#app .modal, #app .window) .toasts {
 
 .home-card__actions {
   margin-top: var(--space-1);
-}
-
-.board--dashboard {
-  grid-auto-columns: minmax(200px, 1fr);
-}
-
-.board--dashboard .board__column {
-  width: auto;
-  min-width: 0;
-}
-
-.board--dashboard .board__cards {
-  gap: var(--space-2);
 }
 
 @media (max-width: 900px) {
