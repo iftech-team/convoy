@@ -13,7 +13,7 @@ import { t } from "./i18n.js";
 /// collide with the seven originals.
 export const SHORTCUTS = [
   ["palette", "mod+k", "Command palette", "General"],
-  ["projects", "mod+shift+k", "Switch project", "General"],
+  ["projects", "mod+p", "Switch project", "General"],
   ["searchAll", "mod+shift+p", "Search sessions and projects", "General"],
   ["search", "mod+f", "Find in terminal, or find anything", "General"],
   ["settings", "mod+.", "Settings", "General"],
@@ -88,13 +88,16 @@ export const describe = (action) => {
 };
 
 /// What is bound to an action right now: the saved value if there is one and
-/// it is well formed, the default otherwise.
+/// it is well formed, the default otherwise — unless another action was given
+/// that key, as one may have been before this action had it.
 export function binding(action) {
   const saved = state.settings.shortcuts?.[action];
   const fallback = SHORTCUTS.find(([name]) => name === action)?.[1] ?? "";
   // An empty value is an action unbound on purpose.
   if (saved === "") return "";
-  return saved && valid(saved) ? saved : fallback;
+  if (saved && valid(saved)) return saved;
+  const taken = Object.entries(state.settings.shortcuts ?? {}).some(([name, value]) => name !== action && value === fallback);
+  return taken ? "" : fallback;
 }
 
 /// The shape the core enforces, so nothing this writes is rejected on read.

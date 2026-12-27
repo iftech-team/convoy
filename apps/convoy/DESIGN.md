@@ -288,7 +288,7 @@ cut short, never wrapped, and Send always stays.
 | Part | Holds |
 | --- | --- |
 | Top left | Hide, back, forward, and under "All projects" Home, over every project. One row that belongs to the window: over the sidebar, and over the page's bar while the sidebar is hidden; beside a slim tab column the first button is in the corner above the column. It is never drawn twice. |
-| Sidebar, top | Search, at its end. Nowhere else: with the sidebar hidden it is ⌘K. The projects alone, in large rows with their icons and colours, are ⌘⇧K. The sidebar is always on the left. |
+| Sidebar, top | Search, at its end. Nowhere else: with the sidebar hidden it is ⌘K. The projects alone, in large rows with their icons and colours, are ⌘P. The sidebar is always on the left. |
 | Sidebar, project | The project's name, which opens its page, the arrow to the list ("All projects", which is where a window starts, every project, project settings, Open folder) and New session. All projects have no page, so there the name opens the list too. |
 | Sidebar, list | The project's sessions by day, pinned ones first; under "All projects", by project, every one of them: its name opens its page. A task's sessions are together under its name, each by its step (Build, Review); a press on the name folds them. While its agent works or waits, the task has its line on who does what under the name. |
 | Sidebar, foot | Limits (with accounts, keep awake and usage behind it) and Settings. A server's name or a new version adds a line. |

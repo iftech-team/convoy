@@ -28,10 +28,10 @@ export async function frameFlow(page, { primary, shots, paint, pickRow, openSwit
     window.emitTauri("tasks:changed", "");
   });
 
-  // ⌘⇧K: the projects alone, each with its icon in its colour, in large rows.
+  // ⌘P: the projects alone, each with its icon in its colour, in large rows.
   await pickRow("project");
   await page.waitForFunction(() => window.mockProjects.length > 24);
-  await page.keyboard.press(`${primary}+Shift+k`);
+  await page.keyboard.press(`${primary}+p`);
   await page.locator("#palette-input").waitFor();
   assert.equal(await projects.count(), await page.evaluate(() => window.mockProjects.length), "every project, and nothing else");
   assert.equal(await page.locator(".modal--palette .palette__row").count(), await projects.count());
@@ -44,12 +44,15 @@ export async function frameFlow(page, { primary, shots, paint, pickRow, openSwit
   await page.keyboard.press("Escape");
   await page.locator("#palette-input").waitFor({ state: "detached" });
   // Arrows move, typing filters by name or folder, Enter opens.
-  await page.keyboard.press(`${primary}+Shift+k`);
+  await page.keyboard.press(`${primary}+p`);
   await page.locator("#palette-input").waitFor();
-  await page.keyboard.press("ArrowDown");
+  // The same key goes down the list, and nothing prints.
+  await page.evaluate(() => addEventListener("keydown", (event) => event.code === "KeyP" && (window.printed = !event.defaultPrevented), true));
+  await page.keyboard.press(`${primary}+p`);
+  assert.equal(await page.evaluate(() => window.printed), false, "the window's own Print is kept away");
   assert.equal(await page.locator(".palette__row--project").nth(1).evaluate((row) => row.classList.contains("palette__row--on")), true);
-  await page.keyboard.press("ArrowUp");
-  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowDown");
+  for (let up = 0; up < 3; up += 1) await page.keyboard.press("ArrowUp");
   const last = await page.locator(".palette__row--on").boundingBox();
   const list = await box(".palette__list");
   assert.ok(last.y >= list.y - 1 && last.y + last.height <= list.y + list.height + 1, "the row picked by keys stays in sight");
@@ -60,6 +63,32 @@ export async function frameFlow(page, { primary, shots, paint, pickRow, openSwit
   await page.keyboard.press("Enter");
   await page.locator(".header__name", { hasText: "Sample 17" }).waitFor();
   await page.locator(".switcher", { hasText: "Sample 17" }).waitFor();
+
+  // In a terminal the key is the window's too, and the shell never gets it.
+  await pickRow("project");
+  await page.locator('.sidebar__list [data-open="builder"]').first().click();
+  await page.locator(".xterm-helper-textarea").first().focus();
+  const typed = () => page.evaluate(() => window.checkCalls.filter((entry) => entry.cmd === "terminal_write").length);
+  const before = await typed();
+  await page.keyboard.press(`${primary}+p`);
+  await projects.first().waitFor();
+  assert.equal(await typed(), before);
+  await page.keyboard.press("Escape");
+  await page.locator("#palette-input").waitFor({ state: "detached" });
+  // Whoever gave the key to something else keeps it there.
+  assert.deepEqual(
+    await page.evaluate(async () => {
+      const { state } = await import("/src/state.js");
+      const { binding } = await import("/src/shortcuts.js");
+      const was = state.settings.shortcuts;
+      const free = binding("projects");
+      state.settings.shortcuts = { shell: "mod+p" };
+      const kept = [free, binding("shell"), binding("projects")];
+      state.settings.shortcuts = was;
+      return kept;
+    }),
+    ["mod+p", "mod+p", ""],
+  );
 
   // A new session is in the project it was asked for, or the one on screen.
   const all = async () => {
@@ -187,7 +216,7 @@ export async function frameFlow(page, { primary, shots, paint, pickRow, openSwit
     assert.deepEqual(clash, [], where);
   };
   const places = {
-    page: async () => (await page.keyboard.press(`${primary}+Shift+k`), await page.locator("#palette-input").fill("Example"), await page.keyboard.press("Enter"), await page.locator(".header__name", { hasText: "Example" }).waitFor()),
+    page: async () => (await page.keyboard.press(`${primary}+p`), await page.locator("#palette-input").fill("Example"), await page.keyboard.press("Enter"), await page.locator(".header__name", { hasText: "Example" }).waitFor()),
     session: async () => (await page.keyboard.press(`${primary}+k`), await page.locator("#palette-input").fill("Release notes"), await page.keyboard.press("Enter"), await page.locator(".workbench__bar").first().waitFor()),
     start: async () => (await page.keyboard.press(`${primary}+n`), await page.locator(".start").waitFor()),
   };

@@ -1120,7 +1120,7 @@ async function showProject(id) {
   render();
 }
 
-/// Picked in the project switcher or by ⌘⇧K: the sidebar follows it.
+/// Picked in the project switcher or by ⌘P: the sidebar follows it.
 function switchProject(id) {
   state.menu = null;
   setAllProjects(false);
@@ -3095,7 +3095,9 @@ addEventListener("keydown", async (event) => {
 addEventListener(
   "keydown",
   (event) => {
-    if (state.capturing || state.dialog?.kind === "palette") return;
+    if (state.capturing) return;
+    // The palette keeps its keys, but for the one that prints elsewhere.
+    if (state.dialog?.kind === "palette" && !matches(event, binding("projects"))) return;
     // ⌘1–⌘9 (Ctrl elsewhere) open the sidebar's sessions, or the open tabs
     // while they have a column.
     const primary = /mac/i.test(navigator.platform) ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
@@ -5660,7 +5662,7 @@ function terminalEntries() {
   });
 }
 
-/// ⌘⇧K: the projects alone, in the sidebar's order, each with what tells it
+/// ⌘P: the projects alone, in the sidebar's order, each with what tells it
 /// apart.
 function projectEntries() {
   const items = [...state.projects];
@@ -5775,10 +5777,10 @@ function searchConversations(query) {
 
 /// "all" is the command palette; "terminals" is the ⌘E switcher: open tabs,
 /// most recently used first and the one on screen last, as on macOS;
-/// "projects" is ⌘⇧K, the projects alone.
+/// "projects" is ⌘P, the projects alone.
 function openPalette(mode = "all") {
-  if (state.dialog?.kind === "palette" && state.dialog.mode === mode && mode === "terminals") {
-    // ⌘E again moves down the list, like ⌘Tab.
+  if (state.dialog?.kind === "palette" && state.dialog.mode === mode && ["terminals", "projects"].includes(mode)) {
+    // ⌘E or ⌘P again moves down the list, like ⌘Tab.
     const count = state.dialog.results.length || 1;
     state.dialog.index = (state.dialog.index + 1) % count;
     return render();

@@ -144,7 +144,7 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("usage", "mod+shift+u"),
     ("foldTabs", "mod+alt+["),
     ("foldOtherTabs", "mod+alt+]"),
-    ("projects", "mod+shift+k"),
+    ("projects", "mod+p"),
 ];
 
 /// `mod+shift+p` → `<Primary><Shift>p`. Returns nothing for anything the

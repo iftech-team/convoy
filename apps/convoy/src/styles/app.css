@@ -1551,7 +1551,7 @@ body:has(#app .modal, #app .window) .toasts {
   color: var(--text-muted);
 }
 
-/* ⌘⇧K: a project is told by its icon and colour first, so both are large. */
+/* ⌘P: a project is told by its icon and colour first, so both are large. */
 .palette__row--project {
   min-height: 56px;
   gap: var(--space-3);
