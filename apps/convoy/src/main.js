@@ -453,11 +453,11 @@ async function openTab(id) {
     if (state.page === "project") closeProjectSettings();
     state.page = null;
     state.capturing = null;
-    await selectProject(info.project_id);
+    await quietly(() => selectProject(info.project_id));
     return showTab(info.view ?? state.tab);
   }
   state.page = null;
-  if (info.project_id && info.project_id !== state.projectId) await selectProject(info.project_id);
+  if (info.project_id && info.project_id !== state.projectId) await quietly(() => selectProject(info.project_id));
   if (!state.sessions.some((item) => item.id === id)) {
     // The session is gone — removed or archived elsewhere.
     state.tabs = state.tabs.filter((tab) => tab !== id);
@@ -913,7 +913,37 @@ function shellClass() {
   return classes.join(" ");
 }
 
+/// Set while a way to something reads its lists: it draws once, at the end.
+let held = 0;
+async function quietly(load) {
+  held += 1;
+  try {
+    return await load();
+  } finally {
+    held -= 1;
+  }
+}
+
+/// A redraw for what goes on beside the work: a figure, a feed, another
+/// agent's state. It waits until the typing, the scrolling or the answer on
+/// screen pauses, five seconds at most, and joins a redraw that comes sooner.
+let aside = 0;
+let busyAt = -Infinity;
+for (const name of ["keydown", "wheel"]) window.addEventListener(name, () => (busyAt = performance.now()), { capture: true, passive: true });
+function renderAside() {
+  if (aside) return;
+  const latest = performance.now() + 5000;
+  const wait = () => {
+    const left = Math.min(busyAt + 600, latest) - performance.now();
+    if (left > 0) aside = setTimeout(wait, left);
+    else render();
+  };
+  aside = setTimeout(wait, 50);
+}
+
 function render() {
+  clearTimeout(aside);
+  aside = 0;
   if (openSelect) {
     if (openSelect.isConnected) {
       renderWaiting = true;
@@ -1076,7 +1106,7 @@ function render() {
   remote.watch();
 }
 
-observe(() => sliding || render());
+observe(() => sliding || held || render());
 onIconLoaded(() => render());
 
 // -------------------------------------------------------------- selection --
@@ -1110,7 +1140,7 @@ async function showProject(id) {
     state.sessionId = null;
     state.files = null;
   }
-  await selectProject(id);
+  await quietly(() => selectProject(id));
   if (!state.sessionId && !filesPage()) keepProjectTab();
   render();
 }
@@ -1120,7 +1150,7 @@ async function openAnywhere(id) {
   const target = anySession(id);
   if (!target) return;
   state.page = null;
-  if (target.project_id !== state.projectId) await selectProject(target.project_id);
+  if (target.project_id !== state.projectId) await quietly(() => selectProject(target.project_id));
   if (!state.sessions.some((item) => item.id === id)) return render();
   openSession(id);
 }
@@ -1199,7 +1229,7 @@ async function refreshGitStatus() {
   const next = result.ok ? { branch: result.value.branch, changed: result.value.changed_files } : null;
   if (JSON.stringify(next) !== JSON.stringify(state.git)) {
     state.git = next;
-    render();
+    renderAside();
   }
   if (!tools.shows("diff") || !state.files?.snapshot) return;
   // The list follows the agent's work, unless it is being read or written in.
@@ -1207,7 +1237,7 @@ async function refreshGitStatus() {
   const now = await attempt("files_snapshot", { id: files.id });
   if (!now.ok || state.files !== files || files.selection || JSON.stringify(now.value) === JSON.stringify(files.snapshot)) return;
   files.snapshot = now.value;
-  render();
+  renderAside();
 }
 
 // ------------------------------------------------------------- dialogs ----
@@ -3853,8 +3883,10 @@ async function createSession(draft) {
   const base = (draft.base ?? "").trim();
   const setup = draft.setup;
   state.start = null;
-  await loadWorkspace();
-  if (target !== state.projectId) await selectProject(target);
+  await quietly(async () => {
+    await loadWorkspace();
+    if (target !== state.projectId) await selectProject(target);
+  });
   openSession(id);
 
   if (wantsWorktree) {
@@ -4445,7 +4477,7 @@ async function loadActivity() {
   const changed = events.length !== (state.activity?.length ?? -1) || events[0]?.id !== state.activity?.[0]?.id;
   state.activity = events;
   noteSleep(events);
-  if (changed) render();
+  if (changed) renderAside();
 }
 
 // The last event seen in the feed, kept per machine like the macOS badge.
@@ -4794,7 +4826,7 @@ async function loadAllTasks() {
 
 /// Reloads whichever task lists are on screen.
 async function reloadTasks() {
-  await loadPlanning();
+  await quietly(loadPlanning);
   // Every project's tasks fold their sessions in the sidebar, so the list
   // stays current once loaded.
   if (state.taskScope === "all" || state.allTasks) await loadAllTasks();
@@ -5693,7 +5725,7 @@ async function loadSpend() {
   const spent = await attempt("usage_sessions");
   if (!spent.ok) return;
   state.sessionSpend = spent.value ?? {};
-  render();
+  renderAside();
 }
 
 /// Search also looks inside conversations: what you and the agents said, in
@@ -5816,6 +5848,7 @@ function quickInChat(id, commandId) {
 function onChatEvent(payload) {
   const chat = chatEvent(payload);
   const { id, event } = payload;
+  if (event.type === "text" && id === state.sessionId) busyAt = performance.now();
   // In a window on another host the state arrives as its own event.
   if (isRemote) {
     if (event.type === "session") loadSessions();
@@ -5840,7 +5873,7 @@ function onChatEvent(payload) {
   setAgentState(id, next);
   if (next === "done") sleepClosed();
   if (next === "waiting" || next === "done") notify({ id, state: next, title: anySession(id)?.title ?? "" });
-  render();
+  id === state.sessionId ? render() : renderAside();
   updateBadge();
 }
 
@@ -5888,8 +5921,8 @@ async function monitorTick() {
     await terminal.hibernate(id);
   }
   await sleepClosed();
-  if (report.changed) await loadSessions();
-  else if (touched) render();
+  if (report.changed) await quietly(loadSessions);
+  if (report.changed || touched) renderAside();
   updateBadge();
 }
 
@@ -6020,7 +6053,7 @@ async function pollProjects() {
   const next = read.filter(([, value]) => value);
   if (JSON.stringify(next) === JSON.stringify([...state.projectGit])) return;
   state.projectGit = new Map(next);
-  render();
+  renderAside();
 }
 
 // ------------------------------------------------------------- AI limits --
@@ -6042,7 +6075,7 @@ async function refreshLimits(codex = false) {
         loading: false,
       }
     : { ...previous, loading: false, error: reading.error };
-  render();
+  codex ? render() : renderAside();
 }
 
 function openLimits() {
@@ -6279,17 +6312,17 @@ try {
   loadAcpAgents()
     .then(() => loadAcpRegistry())
     .then(() => loadAcpAgents(true))
-    .then(render, () => {});
+    .then(renderAside, () => {});
   // For Settings, and an update that arrived before the window listened.
   getVersion().then((version) => {
     state.version = version;
-    render();
+    renderAside();
   }, () => {});
   if (!isRemote) {
     attempt("update_status").then((result) => {
       if (result.ok && result.value) {
         state.update = result.value;
-        render();
+        renderAside();
       }
     });
   }
@@ -6314,7 +6347,7 @@ try {
   refreshLimits(false);
   if (!isRemote) setInterval(() => refreshLimits(false), 60000);
   scheduleGitPolling();
-  pullRequests.loadSummaries().then(render);
+  pullRequests.loadSummaries().then(renderAside);
   loadActivity();
   setInterval(loadActivity, 5000);
   setInterval(tickTimes, 1000);
@@ -6376,14 +6409,13 @@ try {
   });
   await listen("session:changed", async () => {
     // A device started or stopped an agent: what runs is read again.
-    await loadWorkspace();
-    await loadSessions();
-    if (state.tab === "tasks") await loadPlanning();
-    // A new reviewer or QA agent folds under its task.
-    if (state.allTasks) {
-      await loadAllTasks();
-      render();
-    }
+    await quietly(async () => {
+      await loadWorkspace();
+      if (state.tab === "tasks") await loadPlanning();
+      // A new reviewer or QA agent folds under its task.
+      if (state.allTasks) await loadAllTasks();
+    });
+    renderAside();
   });
   // A QA run moved on: a check ended, or the run started or settled.
   for (const name of ["task:qa", "task:qa-check"]) {

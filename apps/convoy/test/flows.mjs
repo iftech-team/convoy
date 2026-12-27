@@ -3254,6 +3254,19 @@ try {
   await sessionAct("view");
   await page.locator(".modal").getByRole("button", { name: "Switch" }).click();
   await page.locator(".composer__input").waitFor();
+  // What goes on beside the work does not redraw the window under someone
+  // typing; it follows once they pause.
+  await page.waitForTimeout(700);
+  assert(await page.evaluate(async () => {
+    window.drawn = document.querySelector(".shell");
+    for (let key = 0; key < 10; key += 1) {
+      document.querySelector(".composer__input").dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
+      window.emitTauri("usage:updated", null);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return window.drawn.isConnected;
+  }), "a figure from the background redrew the window while typing");
+  await page.waitForFunction(() => !window.drawn.isConnected);
   await browserPanel(page);
 
   assert.equal(await page.locator(".toast--error").count(), 0);
