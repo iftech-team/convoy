@@ -2212,10 +2212,10 @@ try {
     await page.locator('.vtabs [data-action="tabs-clean"]').click();
     await page.locator(".toast").first().waitFor();
     assert.ok((await columnIds()).length <= own && (await openIds()).includes("notes"), "another project's tab stays open");
-    // Under "All projects" every project's are there.
+    // Under "All projects" every project is there, folded as it was left.
     await openSwitcher();
     await page.locator('.projects-menu [data-action="all-projects"]').click();
-    await page.locator('.vtabs [data-tab-open="notes"]').waitFor({ state: "attached" });
+    await page.locator('.vtabs [data-tab-group="other"]').waitFor();
     // Fold automatically: opening another project's tab folds the rest.
     await page.locator('.sidebar__list [data-open="notes"]').click();
     await page.locator('.vtabs .tab-item--selected[data-tab-open="notes"]').waitFor();
@@ -2224,6 +2224,7 @@ try {
     await page.locator('.vtabs [data-tab-group-toggle="project"]').click();
     await page.locator('.vtabs [data-tab-close="notes"]').click();
     await page.locator('.vtabs [data-tab-open="notes"]').waitFor({ state: "detached" });
+    await pickRow("project");
   }
   await frameFlow(page, { primary, shots, paint, pickRow, openSwitcher, goHome });
   await page.keyboard.press(`${primary}+Period`);
