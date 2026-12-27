@@ -432,6 +432,7 @@ pub fn task_auto_retry(
 /// until its plan is approved. A `note` is what the person adds to the brief,
 /// or says next to a session that has begun.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn task_prepare(
     id: String,
     profile_id: Option<String>,

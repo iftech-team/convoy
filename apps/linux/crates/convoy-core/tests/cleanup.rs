@@ -434,7 +434,7 @@ fn a_session_nobody_uses_moves_to_the_archive_but_never_one_that_is_needed() {
         )
     };
     assert!(after(&world, 13).is_empty());
-    assert_eq!(after(&world, 14), [old.clone()]);
+    assert_eq!(after(&world, 14), std::slice::from_ref(&old));
 
     // Done work and a worktree that has gone let their sessions go too.
     world
@@ -450,7 +450,10 @@ fn a_session_nobody_uses_moves_to_the_archive_but_never_one_that_is_needed() {
         })
         .unwrap();
     let gone = after(&world, 14);
-    assert_eq!(gone, [&old, &building, &reviewing, &tree].map(String::clone));
+    assert_eq!(
+        gone,
+        [&old, &building, &reviewing, &tree].map(String::clone)
+    );
     assert!(!gone.contains(&pinned) && !gone.contains(&told));
 
     // One taken out of the archive has been used: it does not go straight back.

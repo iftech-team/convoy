@@ -531,7 +531,9 @@ pub fn set_aside(
                 || session.qa_of.as_deref() == Some(&task.id)
                 || [
                     task.session_id.as_deref(),
-                    task.review.as_ref().and_then(|run| run.session_id.as_deref()),
+                    task.review
+                        .as_ref()
+                        .and_then(|run| run.session_id.as_deref()),
                     task.plan.as_ref().and_then(|run| run.session_id.as_deref()),
                 ]
                 .contains(&Some(session.id.as_str()))

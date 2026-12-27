@@ -173,7 +173,6 @@ pub fn access_flags(session: &Session, settings: &crate::model::Settings) -> Vec
 
 /// `--add-dir` for each other folder a session may work in; both agents
 /// take the flag once per folder.
-
 pub fn add_dir_flags(dirs: Option<&[std::path::PathBuf]>) -> Vec<String> {
     let flag = "--add-dir";
     dirs.unwrap_or_default()

@@ -447,7 +447,7 @@ pub fn handoff(
     let title = head(&format!("QA: {}", task.title), 200).to_string();
     let mut input = NewSession::new(task.project_id.clone(), agent, title);
     // Its account, model and effort are those of the stage's agent.
-    let who = crate::stage_agent::of_task(workspace, &task, crate::model::Role::Qa);
+    let who = crate::stage_agent::of_task(workspace, task, crate::model::Role::Qa);
     if who.agent == agent {
         who.give(&mut input);
     }

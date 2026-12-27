@@ -56,7 +56,6 @@ pub(crate) fn stop_agents<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     std::thread::sleep(std::time::Duration::from_millis(400));
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 /// A key held down repeats, as in Terminal, instead of offering its accents.
 /// Only this run's fallback: what a person set for the app or the Mac wins.
 #[cfg(target_os = "macos")]
@@ -65,9 +64,10 @@ fn repeat_held_keys() {
     let off = NSNumber::new_bool(false);
     let values = NSDictionary::from_slices(&[ns_string!("ApplePressAndHoldEnabled")], &[&*off]);
     // SAFETY: a property list of a string and a number, as the call asks for.
-    unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&values.cast_unchecked()) };
+    unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(values.cast_unchecked()) };
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // The remote settings a headless app starts with may hold a secret. They are
     // taken out of the environment before any thread or child process exists,
