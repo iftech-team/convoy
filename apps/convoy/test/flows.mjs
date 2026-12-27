@@ -21,6 +21,13 @@ try {
   const readClipboard = () => (process.env.CONVOY_TEST_ENGINE === "webkit" ? Promise.resolve(null) : page.evaluate(() => navigator.clipboard.readText()));
   if (process.env.CONVOY_TEST_ENGINE !== "webkit") await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: "http://127.0.0.1:1421" });
   const errors = [];
+  // The window drawn light or dark as the app does it: a theme sets its colours
+  // on the root, so the attribute alone would leave the last one's.
+  const paint = (theme) =>
+    page.evaluate(async (value) => {
+      document.documentElement.setAttribute("data-theme", value);
+      (await import("/src/themes.js")).applyThemeColors();
+    }, theme);
   // Every project sits behind the sidebar's switcher.
   const openSwitcher = async () => {
     // One that was just closed still fades, outside the app.
@@ -1122,7 +1129,7 @@ try {
   // Text fields read in either theme: the commit message is written in the
   // page's text colour, not the system's dark field text.
   for (const theme of ["dark", "light"]) {
-    await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
+    await paint(theme);
     const [field, text] = await page.evaluate(() => [
       getComputedStyle(document.querySelector("#commit-message")).color,
       getComputedStyle(document.body).color,
@@ -1130,7 +1137,7 @@ try {
     assert.equal(field, text, `commit message text in ${theme}`);
     if (process.env.CONVOY_TEST_SHOTS) await page.locator(".commit-bar").screenshot({ path: `${process.env.CONVOY_TEST_SHOTS}/commit-${theme}.png` });
   }
-  await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+  await paint("light");
   await page.locator('[data-action="commit-push"]').click();
   await page.waitForFunction(() => window.checkCalls.filter((c) => c.cmd === "files_mutate").map((c) => c.args.mutation.action).join().startsWith("stage,unstageAll,commit,push"));
   assert.deepEqual(await page.evaluate(() => window.checkCalls.find((c) => c.cmd === "files_open").args), { id: "project", path: "src/app.js", reveal: false });
@@ -1257,7 +1264,7 @@ try {
   await page.locator('.modal [data-action="confirm-generic"]').hover();
   assert.equal(
     await page.locator('.modal [data-action="confirm-generic"]').evaluate((node) => getComputedStyle(node).backgroundColor),
-    "rgb(179, 49, 58)",
+    "rgb(200, 32, 58)",
   );
   await page.locator('.modal [data-action="confirm-generic"]').click();
   await page.locator('.line-row[data-task="task"]').waitFor({ state: "detached" });
@@ -2380,7 +2387,7 @@ try {
   if (shots) {
     await page.setViewportSize({ width: 1280, height: 1360 });
     for (const theme of ["light", "dark"]) {
-      await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
+      await paint(theme);
       await page.waitForTimeout(150);
       await page.screenshot({ path: `${shots}/chat-${theme}.png` });
     }
@@ -2459,7 +2466,7 @@ try {
   if (shots) {
     await page.setViewportSize({ width: 1280, height: 1360 });
     for (const theme of ["light", "dark"]) {
-      await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
+      await paint(theme);
       await page.waitForTimeout(150);
       await page.screenshot({ path: `${shots}/chat-after-${theme}.png` });
     }
@@ -2574,11 +2581,11 @@ try {
   assert.equal(await rowB.locator("[data-inbox-expand]").getAttribute("aria-expanded"), "true");
   if (shots) {
     for (const theme of ["light", "dark"]) {
-      await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
+      await paint(theme);
       await page.waitForTimeout(200);
       await page.screenshot({ path: `${shots}/inbox-${theme}.png` });
     }
-    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+    await paint("light");
   }
   // Allow from the inbox: busy here and on the chat's card until resolved.
   await rowA.locator('[data-inbox-answer="allow"]').click();
@@ -2675,11 +2682,11 @@ try {
   await leadChat.locator(".helpers__count", { hasText: "2 · 1 working" }).waitFor();
   if (shots) {
     for (const theme of ["light", "dark"]) {
-      await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
+      await paint(theme);
       await page.waitForTimeout(150);
       await page.screenshot({ path: `${shots}/helpers-${theme}.png` });
     }
-    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+    await paint("light");
   }
   // Open goes to the helper, whose chat leads back to its manager.
   await cardOne.locator(".helper-card__open").click();
@@ -2752,11 +2759,11 @@ try {
     // Tall enough to show the whole sheet.
     await page.setViewportSize({ width: 1280, height: 1080 });
     for (const theme of ["light", "dark"]) {
-      await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
+      await paint(theme);
       await page.waitForTimeout(150);
       await page.screenshot({ path: `${shots}/automation-editor-${theme}.png` });
     }
-    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+    await paint("light");
     await page.setViewportSize({ width: 1280, height: 840 });
   }
   await editor.locator('[data-action="automation-save"]').click();
@@ -2813,11 +2820,11 @@ try {
   assert.match((await page.locator('.auto-row[data-automation="auto3"] .setting__hint').textContent()).replace(/\s+/g, " "), /Fri at 05:00 PM|Fri at 17:00/);
   if (shots) {
     for (const theme of ["light", "dark"]) {
-      await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
+      await paint(theme);
       await page.waitForTimeout(150);
       await page.screenshot({ path: `${shots}/automations-${theme}.png` });
     }
-    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+    await paint("light");
   }
   // Edit: the editor opens filled in; a new schedule is sent as one.
   await page.locator('.auto-row[data-automation="auto1"] [data-auto="edit"]').click();
@@ -2877,11 +2884,11 @@ try {
   const bothThemes = async (name) => {
     if (!shots) return;
     for (const theme of ["light", "dark"]) {
-      await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
+      await paint(theme);
       await page.waitForTimeout(150);
       await page.screenshot({ path: `${shots}/${name}-${theme}.png` });
     }
-    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+    await paint("light");
   };
   await page.locator('[data-action="settings"]').first().click();
   await page.locator('[data-settings-section="Skills"]').click();
@@ -3081,7 +3088,7 @@ try {
   if (shots) {
     await page.setViewportSize({ width: 1280, height: 1240 });
     for (const theme of ["light", "dark"]) {
-      await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
+      await paint(theme);
       await page.waitForTimeout(150);
       await page.locator(".usage-col").nth(22).hover();
       await page.waitForTimeout(150);
@@ -3092,7 +3099,7 @@ try {
       await page.screenshot({ path: `${shots}/usage-tables-${theme}.png` });
       await page.locator('[data-scroll="usage"]').evaluate((node) => (node.scrollTop = 0));
     }
-    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+    await paint("light");
     await page.setViewportSize({ width: 1280, height: 840 });
   }
   await page.mouse.move(5, 5);
@@ -3150,11 +3157,11 @@ try {
   await page.locator("#price-2-output").fill("10");
   if (shots) {
     for (const theme of ["light", "dark"]) {
-      await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
+      await paint(theme);
       await page.waitForTimeout(150);
       await page.screenshot({ path: `${shots}/usage-prices-${theme}.png` });
     }
-    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+    await paint("light");
   }
   await page.locator('[data-price-save="1"]').click();
   await page.locator(".toast", { hasText: "Prices saved" }).waitFor();

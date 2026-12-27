@@ -243,7 +243,7 @@
   place-items: center;
   width: 14px;
   height: 14px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: 50%;
   color: transparent;
   transition: border-color var(--duration-fast) ease, background-color var(--duration-fast) ease, color var(--duration-fast) ease;

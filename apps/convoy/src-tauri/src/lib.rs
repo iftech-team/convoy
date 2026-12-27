@@ -189,7 +189,7 @@ pub fn run() {
                     _ => window.theme().is_ok_and(|now| now == tauri::Theme::Dark),
                 };
                 if dark {
-                    let color = tauri::window::Color(0x28, 0x2c, 0x34, 255);
+                    let color = tauri::window::Color(0x0f, 0x10, 0x11, 255);
                     let _ = window.set_background_color(Some(color));
                 }
             }

@@ -1,54 +1,54 @@
 /* The Usage page and the price editor.
  *
- * Series colours are the data-viz reference palette's first two slots,
- * validated against this window's surfaces (#ffffff light, #131316 dark):
- * Claude is slot 1 (blue), Codex slot 2 (orange), ACP agents such as
- * Antigravity slot 3 (green), in every chart, whatever
+ * Series colours start from Linear's indigo and orange, validated against
+ * this window's surfaces (#ffffff light, #0f1011 dark) and for colour
+ * blindness: Claude is slot 1 (indigo), Codex slot 2 (orange), ACP agents
+ * such as Antigravity slot 3 (green), in every chart, whatever
  * the filters. The heatmap is one hue, light to dark. Text never wears a
  * series colour; a swatch beside it carries the identity. */
 
 :root {
-  --series-claude: #2a78d6;
+  --series-claude: #5e6ad2;
   --series-codex: #eb6834;
   --series-acp: #1f9d6e;
-  --heat-0: #f1f1f3;
-  --heat-1: #cde2fb;
-  --heat-2: #86b6ef;
-  --heat-3: #3987e5;
-  --heat-4: #1c5cab;
-  --viz-grid: #ececee;
-  --viz-baseline: #d0d0d6;
-  --viz-axis: #85858f;
+  --heat-0: #f0f0f0;
+  --heat-1: #c9cef5;
+  --heat-2: #9aa3ea;
+  --heat-3: #5e6ad2;
+  --heat-4: #3a4499;
+  --viz-grid: #eaeaeb;
+  --viz-baseline: #d4d4d6;
+  --viz-axis: #696871;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --series-claude: #3987e5;
-    --series-codex: #d95926;
+    --series-claude: #6c78e6;
+    --series-codex: #e0662f;
     --series-acp: #2fb47f;
-    --heat-0: #1f1f24;
-    --heat-1: #104281;
-    --heat-2: #1c5cab;
-    --heat-3: #3987e5;
-    --heat-4: #86b6ef;
-    --viz-grid: #232328;
-    --viz-baseline: #3a3a42;
-    --viz-axis: #85858f;
+    --heat-0: #1c1c1f;
+    --heat-1: #333a78;
+    --heat-2: #4a55b0;
+    --heat-3: #6c78e6;
+    --heat-4: #a9b1ff;
+    --viz-grid: #202122;
+    --viz-baseline: #37393a;
+    --viz-axis: #8a8f98;
   }
 }
 
 :root[data-theme="dark"] {
-  --series-claude: #3987e5;
-  --series-codex: #d95926;
+  --series-claude: #6c78e6;
+  --series-codex: #e0662f;
   --series-acp: #2fb47f;
-  --heat-0: #1f1f24;
-  --heat-1: #104281;
-  --heat-2: #1c5cab;
-  --heat-3: #3987e5;
-  --heat-4: #86b6ef;
-  --viz-grid: #232328;
-  --viz-baseline: #3a3a42;
-  --viz-axis: #85858f;
+  --heat-0: #1c1c1f;
+  --heat-1: #333a78;
+  --heat-2: #4a55b0;
+  --heat-3: #6c78e6;
+  --heat-4: #a9b1ff;
+  --viz-grid: #202122;
+  --viz-baseline: #37393a;
+  --viz-axis: #8a8f98;
 }
 
 .usage {

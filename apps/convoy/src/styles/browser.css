@@ -304,7 +304,7 @@
 
 .file-row__added,
 .file-row__staged {
-  color: var(--state-done);
+  color: var(--state-done-text);
   font-size: var(--text-sm);
 }
 
@@ -486,7 +486,7 @@
 
 .browser__bar [aria-pressed="true"] {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .browser__comment {
@@ -523,7 +523,7 @@
 }
 
 .browser__more [aria-checked="true"] {
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: var(--weight-semibold);
 }
 

@@ -72,7 +72,7 @@ select {
   font: inherit;
   color: var(--text);
   padding-right: var(--space-8);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius);
   background: var(--bg)
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%238a8a8e' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4 5 1.5 7.5 4M2.5 6 5 8.5 7.5 6'/%3E%3C/svg%3E")
@@ -118,7 +118,7 @@ select:disabled {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--bg-subtle);
+  background: var(--bg-sidebar);
   border-right: 1px solid var(--border);
 }
 
@@ -1105,7 +1105,7 @@ body:has(#app .modal, #app .window) .toasts {
   width: 100%;
   min-height: 34px;
   padding: var(--space-1-5) var(--space-3);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius);
   background: var(--bg);
   outline: none;
@@ -1243,7 +1243,7 @@ body:has(#app .modal, #app .window) .toasts {
   /* Wide enough that five digits do not collide with the stepper. */
   width: 104px;
   padding: var(--space-1-5) var(--space-1) var(--space-1-5) var(--space-2-5);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius);
   background: var(--bg);
   outline: none;
@@ -1261,7 +1261,7 @@ body:has(#app .modal, #app .window) .toasts {
 .pref-row__control > input:is([type="password"], [type="text"], :not([type])) {
   width: 220px;
   padding: var(--space-1-5) var(--space-2-5);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius);
   background: var(--bg);
   outline: none;
@@ -1278,7 +1278,7 @@ body:has(#app .modal, #app .window) .toasts {
   width: 40px;
   height: 23px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   background: var(--bg-hover);
   transition: background-color var(--duration-base) var(--ease-out), border-color var(--duration-base) var(--ease-out);
 }
@@ -1291,7 +1291,7 @@ body:has(#app .modal, #app .window) .toasts {
   width: 17px;
   height: 17px;
   border-radius: 50%;
-  background: var(--bg);
+  background: var(--border-field);
   box-shadow: var(--shadow-sm);
   transition: transform var(--duration-base) var(--ease-out);
 }
@@ -1302,6 +1302,7 @@ body:has(#app .modal, #app .window) .toasts {
 }
 
 .switch[aria-pressed="true"]::after {
+  background: var(--on-accent);
   transform: translateX(17px);
 }
 
@@ -1833,7 +1834,7 @@ body:has(#app .modal, #app .window) .toasts {
   flex: 1;
   min-height: 62px;
   padding: var(--space-2) var(--space-2-5);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius);
   background: var(--bg);
   outline: none;
@@ -2114,7 +2115,7 @@ body:has(#app .modal, #app .window) .toasts {
 
 .button--danger-solid {
   border-color: transparent;
-  background: var(--state-failed);
+  background: var(--state-failed-solid);
   color: var(--on-accent);
 }
 
@@ -2123,7 +2124,7 @@ body:has(#app .modal, #app .window) .toasts {
    pointer. */
 .button--danger-solid:hover,
 .button--danger-solid:active {
-  background: var(--state-failed);
+  background: var(--state-failed-solid);
   color: var(--on-accent);
   filter: brightness(1.08);
 }
@@ -2157,7 +2158,7 @@ body:has(#app .modal, #app .window) .toasts {
   height: 14px;
   padding: 0;
   margin: 0;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius-xs);
   background: var(--bg);
 }
@@ -2307,7 +2308,7 @@ body:has(#app .modal, #app .window) .toasts {
 
 .import__search input:not([type="checkbox"]) {
   padding: var(--space-2) var(--space-2-5);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius);
   background: var(--bg);
   color: inherit;
@@ -2408,7 +2409,7 @@ body:has(#app .modal, #app .window) .toasts {
 .import__pick input {
   width: 112px;
   padding: var(--space-1) var(--space-1-5);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius-sm);
   background: var(--bg);
   color: inherit;
@@ -2584,12 +2585,12 @@ body:has(#app .modal, #app .window) .toasts {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--border-strong);
+  background: var(--border-field);
 }
 
 .dot--idle {
   background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+  box-shadow: inset 0 0 0 1.5px var(--border-field);
 }
 
 .dot--running {
@@ -2838,7 +2839,7 @@ body:has(#app .modal, #app .window) .toasts {
   width: 88px;
   height: 32px;
   padding: 0 var(--space-2);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius);
   background: var(--bg);
   text-align: right;
@@ -2864,7 +2865,7 @@ body:has(#app .modal, #app .window) .toasts {
   min-width: 0;
   height: 30px;
   padding: 0 var(--space-2-5);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius);
   background: var(--bg);
 }
@@ -3027,7 +3028,7 @@ body:has(#app .modal, #app .window) .toasts {
   width: 180px;
   height: 28px;
   padding: 0 var(--space-2);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius);
   background: var(--bg);
   font-family: var(--font-mono);
@@ -3042,7 +3043,7 @@ body:has(#app .modal, #app .window) .toasts {
 .pref-area {
   width: 100%;
   padding: var(--space-2) var(--space-2-5);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius);
   background: var(--bg);
   font-family: var(--font-mono);
@@ -3069,7 +3070,7 @@ body:has(#app .modal, #app .window) .toasts {
 }
 
 .pref-ok {
-  color: var(--state-done);
+  color: var(--state-done-text);
 }
 
 .pref-missing {
@@ -3104,7 +3105,7 @@ body:has(#app .modal, #app .window) .toasts {
 .pref-select {
   height: 32px;
   padding: 0 var(--space-2);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius);
   background: var(--bg);
 }
@@ -3263,7 +3264,7 @@ body:has(#app .modal, #app .window) .toasts {
   min-height: 320px;
   margin: var(--space-4) 0 0;
   padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius-xl);
   outline: none;
   resize: none;
@@ -3367,7 +3368,7 @@ body:has(#app .modal, #app .window) .toasts {
 
 .activity--done .activity__icon,
 .activity--done em {
-  color: var(--state-done);
+  color: var(--state-done-text);
 }
 
 .activity--worktree .activity__icon,
@@ -3932,7 +3933,7 @@ body:has(#app .modal, #app .window) .toasts {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: var(--bg-subtle);
+  background: var(--bg-sidebar);
   border-right: 1px solid var(--border);
 }
 
@@ -4325,7 +4326,7 @@ body:has(#app .modal, #app .window) .toasts {
 }
 
 .tab-group__state--done {
-  color: var(--state-done);
+  color: var(--state-done-text);
 }
 
 .tab-group--dragging {
@@ -4430,7 +4431,7 @@ body:has(#app .modal, #app .window) .toasts {
 }
 
 .tab-glyph--done {
-  color: var(--state-done);
+  color: var(--state-done-text);
 }
 
 .tab-glyph--waiting {
@@ -4483,7 +4484,7 @@ body:has(#app .modal, #app .window) .toasts {
   height: 15px;
   border-radius: var(--radius-xs);
   background: var(--text-faint);
-  color: var(--on-accent);
+  color: var(--bg);
   font-size: var(--text-xs);
   font-weight: var(--weight-bold);
 }
@@ -5054,7 +5055,7 @@ body:has(#app .modal, #app .window) .toasts {
   width: 260px;
   height: 32px;
   padding: 0 var(--space-3);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius);
   background: var(--bg);
 }
@@ -5144,7 +5145,7 @@ body:has(#app .modal, #app .window) .toasts {
 .section__filter {
   min-width: 200px;
   padding: var(--space-1-5) var(--space-2-5);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius);
   background: var(--bg);
   color: var(--text);
@@ -5156,7 +5157,7 @@ body:has(#app .modal, #app .window) .toasts {
 .files__repo {
   max-width: 220px;
   padding: var(--space-1) var(--space-1-5);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius-sm);
   background: var(--bg);
   color: var(--text);
@@ -5851,7 +5852,7 @@ summary:focus-visible .tool__chevron,
   flex-direction: column;
   max-width: 792px;
   margin: 0 auto;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius-xl);
   background: var(--bg-subtle);
 }
@@ -6149,13 +6150,13 @@ summary:focus-visible .tool__chevron,
 
 .dot--stopped {
   background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+  box-shadow: inset 0 0 0 1.5px var(--border-field);
 }
 
 /* Asleep: stopped by Convoy, its conversation kept to resume. */
 .dot--asleep {
   background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+  box-shadow: inset 0 0 0 1.5px var(--border-field);
 }
 
 .chat__helpers {
@@ -6454,7 +6455,7 @@ summary:focus-visible .tool__chevron,
   font-weight: var(--weight-bold);
 }
 
-.sync-chip--ok .sync-chip__mark { color: var(--state-done); }
+.sync-chip--ok .sync-chip__mark { color: var(--state-done-text); }
 .sync-chip--pending .sync-chip__mark { color: var(--text-faint); }
 
 .sync-chip--failed {
@@ -6536,7 +6537,7 @@ summary:focus-visible .tool__chevron,
   padding: 0;
 }
 
-.qa-badge--done { color: var(--state-done); }
+.qa-badge--done { color: var(--state-done-text); }
 .qa-badge--failed { color: var(--state-failed-text); }
 
 @keyframes qa-pulse {
@@ -6596,7 +6597,7 @@ summary:focus-visible .tool__chevron,
 
 .qa-check__mark {
   width: 14px;
-  color: var(--state-done);
+  color: var(--state-done-text);
   font-weight: var(--weight-bold);
   text-align: center;
 }
@@ -6607,7 +6608,7 @@ summary:focus-visible .tool__chevron,
   padding: 1px var(--space-1-5);
   border: 1px solid color-mix(in srgb, var(--state-done) 45%, var(--border));
   border-radius: var(--radius-xs);
-  color: var(--state-done);
+  color: var(--state-done-text);
   font-size: var(--text-xs);
   font-weight: var(--weight-bold);
   letter-spacing: 0.04em;
@@ -6775,7 +6776,7 @@ summary:focus-visible .tool__chevron,
   width: 16px;
   height: 16px;
   margin-top: 1px;
-  border: 1px solid var(--border-strong, var(--border));
+  border: 1px solid var(--border-field);
   border-radius: var(--radius-xs);
   font-size: var(--text-xs);
   color: var(--accent-text);
@@ -6901,7 +6902,7 @@ summary:focus-visible .tool__chevron,
 }
 
 .criteria--met svg {
-  color: var(--state-done);
+  color: var(--state-done-text);
 }
 
 .facts {
@@ -6989,7 +6990,7 @@ summary:focus-visible .tool__chevron,
   width: 32px;
   height: 32px;
   margin-bottom: var(--space-1);
-  border: 2px solid var(--border-strong);
+  border: 2px solid var(--border-field);
   border-radius: 50%;
   background: var(--bg);
   color: var(--text);
@@ -7064,7 +7065,7 @@ summary:focus-visible .tool__chevron,
   color: var(--on-accent);
 }
 
-.step--failed .step__badge { background: var(--state-failed); }
+.step--failed .step__badge { background: var(--state-failed-solid); }
 
 .step__badge svg {
   width: 9px;
@@ -7354,7 +7355,7 @@ summary:focus-visible .tool__chevron,
   place-items: center;
   width: 18px;
   height: 18px;
-  border: 1.5px solid var(--border-strong);
+  border: 1.5px solid var(--border-field);
   border-radius: 50%;
   color: var(--on-accent);
 }
@@ -7501,7 +7502,7 @@ summary:focus-visible .tool__chevron,
   margin-bottom: var(--space-1);
   border-radius: var(--radius-lg);
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .flow__mark svg {
@@ -7881,7 +7882,7 @@ summary:focus-visible .tool__chevron,
 }
 
 .turns__file--added .turns__status {
-  color: var(--state-done);
+  color: var(--state-done-text);
 }
 
 .turns__file--removed .turns__status {
@@ -8006,7 +8007,7 @@ summary:focus-visible .tool__chevron,
   flex: none;
   width: var(--space-4);
   height: var(--space-4);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius-xs);
   background: var(--bg);
   cursor: pointer;
@@ -8049,7 +8050,7 @@ summary:focus-visible .tool__chevron,
   gap: var(--space-1-5);
   margin-top: var(--space-2);
   padding: var(--space-2) var(--space-2-5);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius);
   background: var(--bg);
   font-size: var(--text-sm);
@@ -8347,7 +8348,7 @@ summary:focus-visible .tool__chevron,
   min-width: 0;
   height: 30px; /* ds-allow: the height of a .button beside it */
   padding: 0 var(--space-2-5);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius);
   background: var(--bg);
   font-size: var(--text-base);

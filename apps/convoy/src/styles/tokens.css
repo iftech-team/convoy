@@ -7,60 +7,69 @@
  *
  * Every size, space, corner, shadow, layer and timing in the stylesheets is
  * one of these; test/design-tokens.test.mjs fails on a value typed by hand.
- * A theme (themes.js) replaces the surface, text and accent colours, so a
- * rule that uses the tokens follows whichever theme is chosen. */
+ * The colours here are the default pair of themes, Linear Light and Linear
+ * Dark. Another theme (themes.js) replaces the surface, text and accent, so a
+ * rule that uses the tokens follows whichever theme is chosen; the states
+ * below are the same in every theme. */
 
 :root {
   color-scheme: light dark;
 
   /* Surfaces, from the page down into wells. */
   --bg: #ffffff;
-  --bg-subtle: #fbfbfc;
-  --bg-sunken: #f6f6f7;
-  --bg-hover: #f4f4f5;
-  --bg-active: #ededf0;
+  --bg-sidebar: #f4f4f4;
+  --bg-subtle: #f8f8f8;
+  --bg-sunken: #f4f4f4;
+  --bg-hover: #eeedef;
+  --bg-active: #e9e8ea;
 
-  --border: #e8e8ea;
-  --border-strong: #d8d8dd;
+  --border: #e9e8ea;
+  --border-strong: #dcdbdd;
+  /* A field, a switch, a checkbox, a hollow mark: 3:1 where it stands. */
+  --border-field: #86848d;
 
-  --text: #18181b;
-  --text-muted: #6e6e78;
-  --text-faint: #a0a0aa;
+  --text: #282a30;
+  --text-muted: #5e5e5f;
+  --text-faint: #696871;
 
   /* The single accent. Everything else is grey. */
-  --accent: #5b5bd6;
-  --accent-hover: #5050c4;
-  --accent-active: #4646b0;
-  --accent-soft: #eeeefb;
-  --accent-soft-hover: #e5e5f9;
-  --accent-text: #4a4ac0;
-  --accent-ring: rgba(91, 91, 214, 0.35);
+  --accent: #5e6ad2;
+  --accent-hover: color-mix(in srgb, var(--accent) 88%, black);
+  --accent-active: color-mix(in srgb, var(--accent) 78%, black);
+  --accent-soft: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  --accent-soft-hover: color-mix(in srgb, var(--accent) 15%, var(--bg));
+  --accent-text: #4f5bc4;
+  --accent-ring: color-mix(in srgb, var(--accent) 35%, transparent);
 
-  /* Task and session states. Used as small dots and icons, never as fills. */
-  --state-idle: #a0a0aa;
-  --state-running: #2563c9;
-  --state-review: #a8640f;
-  --state-open: #8a4fb0;
-  --state-testing: #0f7a6e;
-  --state-done: #1c7a41;
-  --state-failed: #b3313a;
+  /* Task and session states. Used as small dots and icons, never as fills.
+   * Linear's hues, moved in lightness until any two stay apart for someone
+   * colour-blind; a label or an icon still goes with each. */
+  --state-idle: #757479;
+  --state-running: #1068c9;
+  --state-review: #a67c00;
+  --state-open: #7a78dc;
+  --state-testing: #0191a9;
+  --state-done: #1a6e2f;
+  --state-failed: #c8203a;
+  /* Under white text: a danger button. */
+  --state-failed-solid: #c8203a;
 
   /* Each state's pill: a soft fill and text dark enough to read on it. The
    * dot keeps the strong colour; a pill always carries the state's name. */
-  --state-idle-soft: #f1f1f4;
-  --state-idle-text: #55555f;
-  --state-running-soft: #e8f0fe;
-  --state-running-text: #1d4fbf;
-  --state-review-soft: #fff0e5;
-  --state-review-text: #b54708;
-  --state-open-soft: #fbe8fd;
-  --state-open-text: #a21caf;
-  --state-testing-soft: #e3f7f4;
-  --state-testing-text: #0b7a6e;
-  --state-done-soft: #e6f7ec;
-  --state-done-text: #177a3d;
-  --state-failed-soft: #fdecec;
-  --state-failed-text: #b91c1c;
+  --state-idle-soft: #f0f0f1;
+  --state-idle-text: #575758;
+  --state-running-soft: #e7f0fa;
+  --state-running-text: #0a51a0;
+  --state-review-soft: #faf3dc;
+  --state-review-text: #6e5100;
+  --state-open-soft: #efeffb;
+  --state-open-text: #4d49b3;
+  --state-testing-soft: #e2f3f6;
+  --state-testing-text: #005d6d;
+  --state-done-soft: #e6f3e9;
+  --state-done-text: #19652b;
+  --state-failed-soft: #faebed;
+  --state-failed-text: #ab172e;
 
   /* Text and marks drawn on the accent or a solid state colour. */
   --on-accent: #ffffff;
@@ -122,9 +131,9 @@
   /* Terminal. Light by default, matching the rest of the window: an agent's
    * output is text to read, not a console to admire. */
   --term-bg: #ffffff;
-  --term-fg: #26262b;
-  --term-cursor: #5b5bd6;
-  --term-selection: rgba(91, 91, 214, 0.18);
+  --term-fg: #282a30;
+  --term-cursor: #5e6ad2;
+  --term-selection: rgba(94, 106, 210, 0.2);
   --term-find: #fde68a;
   --term-find-active: #f59e0b;
 
@@ -171,57 +180,61 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #131316;
-    --bg-subtle: #171719;
-    --bg-sunken: #1b1b1f;
-    --bg-hover: #212126;
-    --bg-active: #2a2a31;
+    --bg: #0f1011;
+    --bg-sidebar: #08090a;
+    --bg-subtle: #141516;
+    --bg-sunken: #08090a;
+    --bg-hover: #1c1c1f;
+    --bg-active: #232326;
 
-    --border: #2a2a30;
-    --border-strong: #3a3a42;
+    --border: #23252a;
+    --border-strong: #34343a;
+    --border-field: #6b6f76;
 
-    --text: #ededf0;
-    --text-muted: #9c9ca6;
-    --text-faint: #6e6e78;
+    --text: #f7f8f8;
+    --text-muted: #a4a5aa;
+    --text-faint: #8a8f98;
 
-    --accent: #6868e2;
-    --accent-hover: #6262dc;
-    --accent-active: #5a5ad4;
-    --accent-soft: #23233a;
-    --accent-soft-hover: #2b2b45;
-    --accent-text: #a5a5f5;
+    --accent: #5e6ad2;
+    --accent-hover: #5561c9;
+    --accent-active: #4b57c0;
+    --accent-soft: color-mix(in srgb, var(--accent) 18%, var(--bg));
+    --accent-soft-hover: color-mix(in srgb, var(--accent) 24%, var(--bg));
+    --accent-text: #828fff;
 
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 2px 6px rgba(0, 0, 0, 0.35);
     --shadow-lg: 0 10px 34px rgba(0, 0, 0, 0.38), 0 2px 6px rgba(0, 0, 0, 0.25);
     --scrim: rgba(12, 14, 18, 0.46);
 
-    --term-bg: #131316;
-    --term-fg: #d6d6dc;
-    --term-cursor: #8b8bf0;
-    --term-selection: rgba(110, 110, 230, 0.3);
+    --term-bg: #0f1011;
+    --term-fg: #d0d6e0;
+    --term-cursor: #828fff;
+    --term-selection: rgba(94, 106, 210, 0.35);
     --term-find: #6b5a14;
     --term-find-active: #b45309;
-    --state-idle-soft: #26262c;
-    --state-idle-text: #a8a8b3;
-    --state-running: #6aa6e8;
-    --state-running-soft: #172338;
-    --state-running-text: #8fb8ff;
-    --state-review: #d8b26c;
-    --state-review-soft: #33220f;
-    --state-review-text: #fdba74;
-    --state-open: #c39bdc;
-    --state-open-soft: #2f1733;
-    --state-open-text: #f0abfc;
-    --state-testing: #6fc0b4;
-    --state-testing-soft: #0f2c2a;
-    --state-testing-text: #5eead4;
-    --state-done: #93bf78;
-    --state-done-soft: #102a1a;
-    --state-done-text: #86efac;
-    --state-failed: #e0858c;
-    --state-failed-soft: #331616;
-    --state-failed-text: #fca5a5;
+    --state-idle: #959aa3;
+    --state-idle-soft: #232326;
+    --state-idle-text: #b3b4b9;
+    --state-running: #5eb0ff;
+    --state-running-soft: #152332;
+    --state-running-text: #7cbcfd;
+    --state-review: #f0bf00;
+    --state-review-soft: #2c250f;
+    --state-review-text: #f2c94c;
+    --state-open: #8d85ff;
+    --state-open-soft: #201f34;
+    --state-open-text: #b3a9ff;
+    --state-testing: #22cfde;
+    --state-testing-soft: #102a2d;
+    --state-testing-text: #4fd8e4;
+    --state-done: #27ab44;
+    --state-done-soft: #122618;
+    --state-done-text: #5fcf7a;
+    --state-failed: #ff686d;
+    --state-failed-solid: #d03a45;
+    --state-failed-soft: #321a1d;
+    --state-failed-text: #ff989c;
   }
 }
 
@@ -236,55 +249,59 @@
 }
 
 :root[data-theme="dark"] {
-  --bg: #131316;
-  --bg-subtle: #171719;
-  --bg-sunken: #1b1b1f;
-  --bg-hover: #212126;
-  --bg-active: #2a2a31;
+  --bg: #0f1011;
+  --bg-sidebar: #08090a;
+  --bg-subtle: #141516;
+  --bg-sunken: #08090a;
+  --bg-hover: #1c1c1f;
+  --bg-active: #232326;
 
-  --border: #2a2a30;
-  --border-strong: #3a3a42;
+  --border: #23252a;
+  --border-strong: #34343a;
+  --border-field: #6b6f76;
 
-  --text: #ededf0;
-  --text-muted: #9c9ca6;
-  --text-faint: #6e6e78;
+  --text: #f7f8f8;
+  --text-muted: #a4a5aa;
+  --text-faint: #8a8f98;
 
-  --accent: #6868e2;
-  --accent-hover: #6262dc;
-  --accent-active: #5a5ad4;
-  --accent-soft: #23233a;
-  --accent-soft-hover: #2b2b45;
-  --accent-text: #a5a5f5;
+  --accent: #5e6ad2;
+  --accent-hover: #5561c9;
+  --accent-active: #4b57c0;
+  --accent-soft: color-mix(in srgb, var(--accent) 18%, var(--bg));
+  --accent-soft-hover: color-mix(in srgb, var(--accent) 24%, var(--bg));
+  --accent-text: #828fff;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 2px 6px rgba(0, 0, 0, 0.35);
   --shadow-lg: 0 10px 34px rgba(0, 0, 0, 0.38), 0 2px 6px rgba(0, 0, 0, 0.25);
     --scrim: rgba(12, 14, 18, 0.46);
 
-  --term-bg: #131316;
-  --term-fg: #d6d6dc;
-  --term-cursor: #8b8bf0;
-  --term-selection: rgba(110, 110, 230, 0.3);
+  --term-bg: #0f1011;
+  --term-fg: #d0d6e0;
+  --term-cursor: #828fff;
+  --term-selection: rgba(94, 106, 210, 0.35);
   --term-find: #6b5a14;
   --term-find-active: #b45309;
-  --state-idle-soft: #26262c;
-  --state-idle-text: #a8a8b3;
-  --state-running: #6aa6e8;
-  --state-running-soft: #172338;
-  --state-running-text: #8fb8ff;
-  --state-review: #d8b26c;
-  --state-review-soft: #33220f;
-  --state-review-text: #fdba74;
-  --state-open: #c39bdc;
-  --state-open-soft: #2f1733;
-  --state-open-text: #f0abfc;
-  --state-testing: #6fc0b4;
-  --state-testing-soft: #0f2c2a;
-  --state-testing-text: #5eead4;
-  --state-done: #93bf78;
-  --state-done-soft: #102a1a;
-  --state-done-text: #86efac;
-  --state-failed: #e0858c;
-  --state-failed-soft: #331616;
-  --state-failed-text: #fca5a5;
+  --state-idle: #959aa3;
+  --state-idle-soft: #232326;
+  --state-idle-text: #b3b4b9;
+  --state-running: #5eb0ff;
+  --state-running-soft: #152332;
+  --state-running-text: #7cbcfd;
+  --state-review: #f0bf00;
+  --state-review-soft: #2c250f;
+  --state-review-text: #f2c94c;
+  --state-open: #8d85ff;
+  --state-open-soft: #201f34;
+  --state-open-text: #b3a9ff;
+  --state-testing: #22cfde;
+  --state-testing-soft: #102a2d;
+  --state-testing-text: #4fd8e4;
+  --state-done: #27ab44;
+  --state-done-soft: #122618;
+  --state-done-text: #5fcf7a;
+  --state-failed: #ff686d;
+  --state-failed-solid: #d03a45;
+  --state-failed-soft: #321a1d;
+  --state-failed-text: #ff989c;
 }
