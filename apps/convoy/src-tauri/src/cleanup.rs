@@ -309,6 +309,14 @@ mod tests {
         let starting = terminals.reserve(&id).unwrap();
         let report = clean(app.handle(), &folders, |_| Some(false));
         assert_eq!((report.removed, report.failed.len()), (0, 1));
+        let removed = crate::commands::session::worktree_remove(
+            id.clone(),
+            app.state(),
+            app.state(),
+            app.state(),
+            app.state(),
+        );
+        assert_eq!(removed, Err("This session is already starting.".into()));
         assert!(directory.exists());
         drop(starting);
 

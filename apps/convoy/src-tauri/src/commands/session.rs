@@ -712,7 +712,7 @@ pub struct WorktreePlanView {
 /// Creates an isolated checkout on a new branch for a session that has not run
 /// yet. A review shares the builder's folder, and a session already in
 /// progress would have the ground moved under it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn worktree_create(
     id: String,
     branch: String,
@@ -722,6 +722,8 @@ pub fn worktree_create(
     chats: State<'_, Arc<Chats>>,
     repositories: State<'_, Repositories>,
 ) -> Result<WorktreePlanView, String> {
+    // The session does not start while its folder is being made.
+    let _held = terminals.reserve(&id)?;
     let running: Vec<String> = running_ids(&terminals, &chats);
     let root = workspace.storage.worktrees();
     let mut plan = workspace.act(|core| {
@@ -760,8 +762,14 @@ pub fn worktree_create(
 /// Copies the project's shared files into a new worktree and runs its setup
 /// command. Shown and confirmed by the front end first: the command runs with
 /// the user's own permissions.
-#[tauri::command]
-pub fn worktree_setup(id: String, workspace: State<'_, Workspace>) -> Result<(), String> {
+#[tauri::command(async)]
+pub fn worktree_setup(
+    id: String,
+    workspace: State<'_, Workspace>,
+    terminals: State<'_, Arc<Terminals>>,
+) -> Result<(), String> {
+    // No agent starts in a folder that is still being set up.
+    let _held = terminals.reserve(&id)?;
     let (project_path, directory, shared, command) = workspace.act(|core| {
         let session = core.session(&id)?.clone();
         let project = core.project(&session.project_id)?.clone();
@@ -815,7 +823,7 @@ pub fn worktree_plan_remove(
 /// Removes the checkout and archives the sessions that used it. Git runs
 /// without `--force`, so uncommitted work is never discarded, and the branch
 /// is kept.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn worktree_remove(
     id: String,
     workspace: State<'_, Workspace>,
@@ -823,6 +831,17 @@ pub fn worktree_remove(
     chats: State<'_, Arc<Chats>>,
     repositories: State<'_, Repositories>,
 ) -> Result<(), String> {
+    // None of the sessions that use the folder starts while it goes.
+    let users = workspace.act(|core| {
+        let directory = core.session(&id)?.working_directory.clone();
+        Ok(directory
+            .map(|directory| convoy_core::cleanup::users(core.state(), &directory))
+            .unwrap_or_default())
+    })?;
+    let _held = users
+        .iter()
+        .map(|id| terminals.reserve(id))
+        .collect::<Result<Vec<_>, _>>()?;
     let running: Vec<String> = running_ids(&terminals, &chats);
     let root = workspace.storage.worktrees();
     let plan = workspace.act(|core| {

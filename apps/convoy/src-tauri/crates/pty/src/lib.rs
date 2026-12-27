@@ -12,6 +12,7 @@
 use portable_pty::{CommandBuilder, MasterPty, NativePtySystem, PtySize, PtySystem};
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 
 /// Text from a read, with a character the read cut in half kept back for the
@@ -87,7 +88,10 @@ pub struct Launch<'a> {
 /// process-group leader used to stop the whole tree.
 struct Session {
     master: Box<dyn MasterPty + Send>,
-    writer: Box<dyn Write + Send>,
+    /// What is typed, in order, to the thread that writes it: a program that
+    /// does not read its input blocks the write, and the lock over every
+    /// session must not wait for it.
+    input: Sender<String>,
     pid: Option<u32>,
     stopping: bool,
     hibernating: bool,
@@ -302,10 +306,24 @@ impl Terminals {
         // decides a task's fate never arrives.
         drop(slave);
 
-        let writer = master.take_writer().map_err(|error| error.to_string())?;
+        let mut writer = master.take_writer().map_err(|error| error.to_string())?;
         let mut reader = master
             .try_clone_reader()
             .map_err(|error| error.to_string())?;
+
+        // Writing can block too. The thread ends with the session.
+        let (input, typed) = channel::<String>();
+        std::thread::spawn(move || {
+            for data in typed {
+                if writer
+                    .write_all(data.as_bytes())
+                    .and_then(|()| writer.flush())
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
 
         // Reading blocks, so it gets a thread of its own.
         let session_id = id.to_string();
@@ -359,7 +377,7 @@ impl Terminals {
                 id.to_string(),
                 Session {
                     master,
-                    writer,
+                    input,
                     pid,
                     stopping: false,
                     hibernating: false,
@@ -387,15 +405,14 @@ impl Terminals {
     }
 
     pub fn write(&self, id: &str, data: &str) -> Result<(), String> {
-        let mut sessions = self.sessions.lock().map_err(|_| "Terminal unavailable.")?;
-        let Some(session) = sessions.get_mut(id) else {
+        let sessions = self.sessions.lock().map_err(|_| "Terminal unavailable.")?;
+        let Some(session) = sessions.get(id) else {
             return Err("Start or resume the target session first.".into());
         };
         session
-            .writer
-            .write_all(data.as_bytes())
-            .map_err(|error| error.to_string())?;
-        session.writer.flush().map_err(|error| error.to_string())
+            .input
+            .send(data.to_string())
+            .map_err(|_| "Terminal unavailable.".into())
     }
 
     /// What the person types, which is remembered as a draft until sent.

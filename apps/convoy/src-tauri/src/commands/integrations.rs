@@ -188,7 +188,7 @@ pub struct TranscriptView {
 /// The conversations the provider already has for a folder. Nothing is copied
 /// out of the provider's own storage; importing records the identity so the
 /// conversation can be resumed exactly.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn transcripts_scan(
     project_id: String,
     agent: String,
@@ -360,7 +360,7 @@ pub struct UsageWindow {
 /// Quota windows. Claude reports them through its hooks; Codex is asked
 /// directly, with no model request involved. A missing quota is reported as
 /// unavailable and never guessed as zero.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn usage_read(id: String, workspace: State<'_, Workspace>) -> Result<UsageView, String> {
     let telemetry = workspace.storage.telemetry();
     let storage = workspace.storage.clone();
