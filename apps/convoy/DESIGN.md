@@ -283,12 +283,38 @@ cut short, never wrapped, and Send always stays.
 9. **Light changes.** Restyle in small steps on these tokens. Don't reskin
    the app.
 
+## Two modes
+
+Settings → General → Way of working switches how the window is laid out. The
+mode is kept per machine (`convoy.mode`), and **Focus** is the default.
+
+- **Focus** works in one project at a time, or lists all of them. It is "The
+  frame" below.
+- **Operator** keeps every project and every open session on screen,
+  whichever is open. It changes the frame alone: pages, sessions, panes, tools
+  and shortcuts are the same.
+
+What Operator puts elsewhere:
+
+| Part | Holds |
+| --- | --- |
+| Sidebar | The projects and no sessions: each row has the project's count of sessions, a dot while an agent works, or how many wait. A folded folder or group says how many wait inside it. The arrow by "Projects" has the list's options, the plus adds a project. The foot has Settings alone. |
+| Sidebar's side | Left or right (`sidebar_side`). The column of open sessions always takes the other side, and the window's buttons stay at the top left, over whichever is there. |
+| Column | The open sessions of every project under its name. Choosing a project, by a click or ⌘P, never narrows it. A session that waits says so in place of its number. |
+| Bottom line | Limits, the accounts new sessions use, how many sessions wait, how many run, and keep awake. It has these because the sidebar's foot does not. One waiting session is opened by a press, several open the "Needs you" list. In a narrow window the accounts go first; who waits and what runs always stay. |
+| Home | Always of every project. |
+
+Switching closes nothing: the open session, the tabs and the panes stay. Focus
+goes back to the project it was left on, or to all of them. `state.operator`
+says which mode it is; while it is on `state.allProjects` is always true, so
+what asks for "all projects" needs no case of its own.
+
 ## The frame
 
 | Part | Holds |
 | --- | --- |
 | Top left | Hide, back, forward, and under "All projects" Home, over every project. One row that belongs to the window: over the sidebar, and over the page's bar while the sidebar is hidden; beside a slim tab column the first button is in the corner above the column. It is never drawn twice. |
-| Sidebar, top | Search, at its end. Nowhere else: with the sidebar hidden it is ⌘K. The projects alone, in large rows with their icons and colours, are ⌘P. The sidebar is always on the left. |
+| Sidebar, top | Search, at its end. Nowhere else: with the sidebar hidden it is ⌘K. The projects alone, in large rows with their icons and colours, are ⌘P. In Focus the sidebar is always on the left. |
 | Sidebar, project | The project's name, which opens its page, the arrow to the list ("All projects", which is where a window starts, every project, project settings, Open folder) and New session. All projects have no page, so there the name opens the list too. |
 | Sidebar, list | The project's sessions by day, pinned ones first; under "All projects", by project, every one of them: its name opens its page. A task's sessions are together under its name, each by its step (Build, Review); a press on the name folds them. While its agent works or waits, the task has its line on who does what under the name. |
 | Sidebar, foot | Limits (with accounts, keep awake and usage behind it) and Settings. A server's name or a new version adds a line. |
@@ -297,7 +323,7 @@ cut short, never wrapped, and Send always stays.
 | Session's bar | The project, the session's menu, its panes, its tools. A stopped session says so, with Resume, in a line under the bar. |
 | Tool panel | On the right of a session. Every tool (changes, terminal, browser, files, helpers…) opens as a tab of its own; with no tab open it lists them. A browser page is one tab. |
 
-There is no status bar and no tab strip. Open sessions can have a column of
+There is no tab strip, and in Focus no status bar. Open sessions can have a column of
 their own (Settings → General): with a project chosen that project's and the
 pinned ones, under "All projects" every one. Slim, it starts under the page's bar, on either
 side: widened under the pointer it covers a part of the page, never a bar's

@@ -44,6 +44,9 @@ import {
   isProjectTab,
   currentTab,
   tabsGrouped,
+  columnRight,
+  setOperator,
+  sidebarRight,
   tabsVertical,
   saveCollapsedTabs,
   saveTabColumn,
@@ -76,6 +79,7 @@ import {
   narrow,
   nav,
   sidebarShown,
+  statusBar,
   tabInfo,
   tabProject,
   tabKey,
@@ -920,7 +924,9 @@ async function step(from, to) {
 function shellClass() {
   const classes = ["shell"];
   if (narrow() || state.sidebarHidden) classes.push("shell--nosidebar");
-  if (tabsVertical()) classes.push("shell--vtabs", state.settings.tab_side === "right" ? "shell--vtabs-right" : "shell--vtabs-left");
+  if (tabsVertical()) classes.push("shell--vtabs", columnRight() ? "shell--vtabs-right" : "shell--vtabs-left");
+  if (state.operator) classes.push("shell--operator");
+  if (sidebarRight()) classes.push("shell--sidebar-right");
   return classes.join(" ");
 }
 
@@ -1019,6 +1025,7 @@ function render() {
           ${narrow() && sidebarShown() ? `<button class="sidebar-scrim" data-action="toggle-sidebar" aria-label="${escape(t("Hide sidebar"))}"></button>` : ""}
           ${tabsVertical() ? verticalTabs() : ""}
           <main class="main">${barless() ? '<div class="strip"></div>' : ""}${filesPage() || state.page || state.sessionId || state.taskId ? "" : header()}${content()}</main>
+          ${state.operator ? statusBar() : ""}
           ${nav()}
         </div>`;
   } finally {
@@ -1035,7 +1042,7 @@ function render() {
   // A menu stays inside the window, measured rather than guessed: one opened
   // near an edge moves until all of it shows. By its layout, not its box: it
   // is still growing.
-  for (const menu of app.querySelectorAll(".menu--context, .menu--anchored")) {
+  for (const menu of app.querySelectorAll(".menu--context, .menu--anchored, .menu--awake, .menu--running, .menu--status, .limits, .inbox")) {
     const { offsetTop: top, offsetLeft: left, offsetWidth: width, offsetHeight: height } = menu;
     if (top + height > window.innerHeight - 8 && !menu.style.bottom) menu.style.top = `${Math.max(8, window.innerHeight - height - 8)}px`;
     if (left + width > window.innerWidth - 8 && menu.style.left) Object.assign(menu.style, { left: "auto", right: "8px" });
@@ -1159,11 +1166,25 @@ async function showProject(id) {
   render();
 }
 
-/// Picked in the project switcher or by ⌘P: the sidebar follows it.
+/// Picked in the project switcher or by ⌘P: the sidebar follows it, but for
+/// an operator's.
 function switchProject(id) {
   state.menu = null;
   setAllProjects(false);
   return showProject(id);
+}
+
+/// Picked in Settings, which stay open over whatever there was.
+async function switchMode(operator) {
+  const back = setOperator(operator);
+  // Home was every project's; the one gone back to has its own.
+  if (back && state.behind === "home") state.behind = null;
+  if (back && back !== state.projectId) {
+    state.taskId = null;
+    await quietly(() => selectProject(back));
+  }
+  render();
+  terminal.refit();
 }
 
 /// The project on screen, for what is started without naming one: with the
@@ -2187,7 +2208,8 @@ function remember(key, value) {
 function anchorTo(target) {
   const box = (target.closest(".switcher") ?? target).getBoundingClientRect();
   state.anchor = { top: box.bottom + 4, right: Math.max(8, window.innerWidth - box.right), left: box.left };
-  if (target.closest(".chat__composer, .launch")) state.anchor.bottom = window.innerHeight - box.top + 6;
+  if (target.closest(".chat__composer, .launch, .status")) state.anchor.bottom = window.innerHeight - box.top + 6;
+  state.anchor.status = !!target.closest(".status");
 }
 
 app.addEventListener("click", async (event) => {
@@ -2368,6 +2390,7 @@ app.addEventListener("click", async (event) => {
       state.profileAgent = data.value;
       return render();
     }
+    if (data.prefSet === "mode") return switchMode(data.value === "operator");
     if (data.prefSet) return savePref({ [data.prefSet]: data.value });
     // Kept per machine, not in the workspace file.
     if (data.prefToggle === "fleet") {
@@ -4286,7 +4309,7 @@ function openMenu(kind) {
 /// The sidebar over a narrow window comes in from its edge and leaves by it.
 function slideOver() {
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const away = still ? { opacity: 0 } : { transform: "translateX(-100%)" };
+  const away = still ? { opacity: 0 } : { transform: `translateX(${sidebarRight() ? "" : "-"}100%)` };
   const slide = (frames, duration) => {
     const options = { duration, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "both" };
     app.querySelector(".sidebar-scrim")?.animate([{ opacity: 0 }, { opacity: 1 }], { ...options, direction: frames[0] === away ? "normal" : "reverse" });
@@ -4305,6 +4328,7 @@ function slideOver() {
 
 /// Whether the sidebar lists every project's sessions or the current one's.
 function setAllProjects(on) {
+  if (state.operator) return;
   state.allProjects = on;
   try {
     localStorage.setItem("convoy.allProjects", on ? "1" : "0");
@@ -6772,7 +6796,7 @@ let columnDrag = null;
 app.addEventListener("pointerdown", (event) => {
   if (event.button !== 0 || !event.target.closest?.("[data-vtabs-resize]")) return;
   event.preventDefault();
-  columnDrag = { x: event.clientX, width: state.tabColumnWidth, right: state.settings.tab_side === "right" };
+  columnDrag = { x: event.clientX, width: state.tabColumnWidth, right: columnRight() };
   document.body.classList.add("is-resizing-column");
 });
 window.addEventListener("pointermove", (event) => {

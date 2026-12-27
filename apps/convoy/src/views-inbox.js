@@ -138,11 +138,11 @@ function rowHead(row, glyph, jump = false) {
 }
 
 /// The panel at the top right. Esc closes it, as any menu.
-export function approvalsPanel() {
+export function approvalsPanel(style = "") {
   const rows = inboxItems();
   return `
     <div class="scrim scrim--clear" data-dismiss="1">
-      <section class="menu inbox" role="dialog" aria-label="${escape(t("Needs you"))}" tabindex="-1">
+      <section class="menu inbox" style="${style}" role="dialog" aria-label="${escape(t("Needs you"))}" tabindex="-1">
         <header class="inbox__head">
           <strong>${escape(t("Needs you"))}</strong>
           ${rows.length ? `<span class="inbox__count">${rows.length}</span>` : ""}

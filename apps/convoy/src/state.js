@@ -180,11 +180,14 @@ export const state = {
   })(),
   // The sidebar lists every project's sessions rather than the current
   // one's, until one is picked; per machine.
-  allProjects: (() => {
+  allProjects: true,
+  // The second way of working (DESIGN.md, "Two modes"): every project and
+  // every open session on screen, whichever is chosen; per machine.
+  operator: (() => {
     try {
-      return localStorage.getItem("convoy.allProjects") !== "0";
+      return localStorage.getItem("convoy.mode") === "operator";
     } catch {
-      return true;
+      return false;
     }
   })(),
   // In a narrow window the sidebar opens over the page.
@@ -419,8 +422,40 @@ export function currentTab() {
   return state.projectId ? projectTab(state.projectId) : null;
 }
 /// Open tabs in a column of their own; without it the sidebar's sessions
-/// are the only list.
-export const tabsVertical = () => state.settings.tab_layout === "vertical";
+/// are the only list. An operator's sidebar has no sessions, so the column is
+/// always there.
+export const tabsVertical = () => state.operator || state.settings.tab_layout === "vertical";
+/// Only an operator's sidebar has a side; the column takes the other one.
+export const sidebarRight = () => state.operator && state.settings.sidebar_side === "right";
+export const columnRight = () => (state.operator ? !sidebarRight() : state.settings.tab_side === "right");
+
+/// What Focus lists: every project, or the chosen one alone. An operator
+/// always has them all, and what Focus was left on is kept for the way back.
+const focusAll = () => {
+  try {
+    return localStorage.getItem("convoy.allProjects") !== "0";
+  } catch {
+    return true;
+  }
+};
+state.allProjects = state.operator || focusAll();
+
+/// Switches between the two modes. Tabs, panes and the open session stay as
+/// they are. Returns the project Focus goes back to, when it was on one.
+export function setOperator(on) {
+  if (on === state.operator) return null;
+  let back = null;
+  try {
+    if (on) localStorage.setItem("convoy.focusProject", (!state.allProjects && state.projectId) || "");
+    else back = localStorage.getItem("convoy.focusProject");
+    localStorage.setItem("convoy.mode", on ? "operator" : "focus");
+  } catch {
+    /* not remembered */
+  }
+  state.operator = on;
+  state.allProjects = on || focusAll();
+  return !state.allProjects && state.projects.some((item) => item.id === back) ? back : null;
+}
 /// Tabs drawn under a header per project, which folds.
 export const tabsGrouped = () => state.settings.tab_grouping !== false;
 /// The group key pinned tabs share, never a project id.

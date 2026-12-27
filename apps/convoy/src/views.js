@@ -294,8 +294,9 @@ export function nav() {
     <button class="nav__button${dot ? " nav__button--dot" : ""}" data-action="${action}" title="${escape(title)}" aria-label="${escape(title)}"
             ${on ? 'aria-pressed="true"' : ""} ${off ? "disabled" : ""}>${icons[icon]}</button>`;
   const home = ["home", "dashboard"].includes(state.page);
-  // What waits and is not in the list below, where its own row says so.
-  const hidden = sidebarShown() ? 0 : inboxItems().length;
+  // What waits and is not in the list below, where its own row says so, nor on
+  // the line at the bottom.
+  const hidden = sidebarShown() || state.operator ? 0 : inboxItems().length;
   // A project has its Home among its sections: only all of them need a button.
   const all = state.allProjects || !project();
   return `
@@ -307,9 +308,9 @@ export function nav() {
     </div>`;
 }
 
-/// The project the window works in, or all of them, with every other one
-/// behind it: folders, groups, their order and their menus.
-export function projectsMenu() {
+/// Every project as a row: folders, groups, their order and their menus. It
+/// is the project switcher's list, and an operator's sidebar.
+function projectTree() {
   const groups = new Map();
   const loose = [];
   // As on macOS, a project found inside a folder sits under that folder's
@@ -339,15 +340,22 @@ export function projectsMenu() {
     for (const items of children.values()) items.sort(byName);
   }
 
+  const waitingIn = (items) => items.flatMap((item) => sessionsOf(item.id)).filter((entry) => entry.running && state.agentState.get(entry.id) === "waiting").length;
+  // Folded away, a project that waits is still said by what hides it.
+  const family = (item, depth = 0) => [item, ...(depth < 12 ? (children.get(item.id) ?? []).flatMap((kid) => family(kid, depth + 1)) : [])];
+  const waits = (count) => `<span class="project-row__count${state.operator ? " project-row__count--waits" : ""}">${escape(plural(count, "waiting"))}</span>`;
+
   const row = (item, depth = 0) => {
-    const current = !state.allProjects && item.id === state.projectId;
+    const current = item.id === state.projectId && (state.operator ? !state.page || state.page === "project" : !state.allProjects);
     // A project is one row: its sessions are on its Sessions page, in the
     // tabs and on Home. A folder still folds away the projects inside it.
     const sessions = sessionsOf(item.id);
     const kids = depth < 12 ? (children.get(item.id) ?? []) : [];
     const foldable = kids.length > 0;
     const expanded = foldable && !state.collapsed.has(item.id);
-    const waiting = sessions.filter((entry) => entry.running && state.agentState.get(entry.id) === "waiting").length;
+    // A second line with no branch to show has the count already.
+    const counted = state.settings.compact_sidebar === false && !state.projectGit.get(item.id);
+    const waiting = waitingIn(state.operator && foldable && !expanded ? family(item) : [item]);
     return `
       <div class="project-row${current ? " project-row--current" : ""}"
            data-menu-project="${escape(item.id)}"
@@ -357,7 +365,7 @@ export function projectsMenu() {
                 ${foldable ? "" : 'style="visibility:hidden"'}>
           ${expanded ? icons.chevronDown : icons.chevronRight}
         </button>
-        <button class="project-row__main" data-project="${escape(item.id)}" title="${escape(item.path)}">
+        <button class="project-row__main" data-project="${escape(item.id)}" title="${escape(item.path)}"${state.operator ? ` aria-current="${current ? "page" : "false"}"` : ""}>
           ${projectIcon(item)}
           <span class="project-row__text">
             <span class="project-row__title">${escape(item.title)}</span>
@@ -366,12 +374,12 @@ export function projectsMenu() {
         </button>
         ${
           waiting
-            ? `<span class="project-row__count">${escape(plural(waiting, "waiting"))}</span>`
+            ? waits(waiting)
             : item.running
               ? `<span class="dot dot--running" title="${escape(t("{count} running", { count: item.running }))}"></span>`
               : ""
         }
-        ${current ? `<span class="project-row__tick">${icons.check}</span>` : ""}
+        ${state.operator ? `<span class="project-row__total" title="${escape(plural(sessions.length, "session"))}">${counted ? "" : sessions.length}</span>` : current ? `<span class="project-row__tick">${icons.check}</span>` : ""}
         <button class="project-row__more" data-project-more="${escape(item.id)}"
                 title="${escape(t("Actions for {name}", { name: item.title }))}">${icons.more}</button>
       </div>
@@ -382,22 +390,29 @@ export function projectsMenu() {
       }`;
   };
 
-  const body = [
+  return [
     // With the hierarchy on, a group is a row that folds its projects away,
     // as on macOS; off, its projects sit in the list like any other.
     ...(state.groupHierarchy === false
       ? [...groups.values()].flat().map((item) => row(item))
       : [...groups].map(([name, items]) => {
           const folded = state.collapsed.has(`group:${name}`);
+          const waiting = state.operator && folded ? waitingIn(items.flatMap((item) => family(item))) : 0;
           return `
             <button class="sidebar__group sidebar__group--fold" data-group-toggle="${escape(name)}" aria-expanded="${!folded}">
               ${folded ? icons.chevronRight : icons.chevronDown}<span>${escape(name)}</span>
-              <span class="project-row__count">${items.length}</span>
+              ${waiting ? waits(waiting) : `<span class="project-row__count">${items.length}</span>`}
             </button>
             ${folded ? "" : `<div class="sidebar__children">${items.map((item) => row(item)).join("")}</div>`}`;
         })),
     ...loose.map((item) => row(item)),
   ].join("");
+}
+
+/// The project the window works in, or all of them, with every other one
+/// behind it.
+export function projectsMenu() {
+  const body = projectTree();
   return `
     <div class="scrim scrim--clear" data-dismiss="1">
       <div class="menu menu--anchored projects-menu" role="menu" aria-label="${escape(t("Projects"))}" style="${anchorStyle()}">
@@ -434,6 +449,7 @@ function switcher(current, name) {
 }
 
 export function sidebar() {
+  if (state.operator) return projectsSidebar();
   const current = state.allProjects ? null : project();
   const name = current?.title ?? (state.projects.length ? t("All projects") : t("No projects yet."));
   const ready = gettingStarted().complete;
@@ -465,6 +481,30 @@ export function sidebar() {
     </aside>`;
 }
 
+/// An operator's sidebar: the projects and nothing under them. Their open
+/// sessions have the column, their limits the line at the bottom.
+function projectsSidebar() {
+  const ready = gettingStarted().complete;
+  const gear = ready ? titled(t("Settings"), "settings") : t("Settings · setup is not finished");
+  const add = titled(t("Add a project…"), "openFolder");
+  return `
+    <aside class="sidebar${narrow() ? " sidebar--over" : ""}" aria-label="${escape(t("Projects"))}">
+      <div class="sidebar__top">
+        <button class="nav__button" data-action="palette" title="${escape(titled(t("Find or do anything"), "palette"))}" aria-label="${escape(t("Find or do anything"))}">${icons.search}</button>
+      </div>
+      <div class="sidebar__project">
+        <div class="switcher"><button class="switcher__open" data-action="workspace-menu" aria-haspopup="menu" aria-expanded="${state.menu?.kind === "workspace"}" title="${escape(t("List options"))}">${appMark(20)}<span class="switcher__name">${escape(t("Projects"))}</span>${icons.chevronDown}</button></div>
+        <button class="nav__button" data-action="open-folder" title="${escape(add)}" aria-label="${escape(add)}">${icons.plus}</button>
+      </div>
+      <nav class="sidebar__list" data-scroll="sidebar" aria-label="${escape(t("Projects"))}">
+        ${projectTree() || `<p class="sidebar__none">${escape(t("No projects yet."))}</p>`}
+      </nav>
+      <div class="sidebar__footer">
+        <button class="sidebar__limits" data-action="settings" title="${escape(gear)}">${icons.gear}<span>${escape(t("Settings"))}</span>${ready ? "" : '<span class="dot dot--waiting" aria-hidden="true"></span>'}</button>
+      </div>
+    </aside>`;
+}
+
 /// Right-click and "…" menus for a project or a sidebar session, opened at
 /// the pointer. Entries mirror the macOS app's.
 export function contextMenu(menu) {
@@ -482,7 +522,7 @@ export function contextMenu(menu) {
   if (menu.kind === "tab") return tabMenu(menu);
   if (menu.kind === "tab-group") return tabGroupMenu(menu);
   if (menu.kind === "activity") return activityPanel();
-  if (menu.kind === "approvals") return approvalsPanel();
+  if (menu.kind === "approvals") return approvalsPanel(statusStyle());
   if (menu.kind === "task-filters") return taskFiltersMenu(anchorStyle());
   if (menu.kind === "stage") return stageMenu(menu, anchorStyle());
   if (menu.kind === "compose") return composeMenu(menu, anchorStyle());
@@ -972,6 +1012,37 @@ export function quickMenu() {
 
 // ----------------------------------------------------------------- status --
 
+/// An operator's line along the bottom: the limits, whose accounts new
+/// sessions use, who waits, what runs, and whether the computer may sleep.
+export function statusBar() {
+  const item = (action, title, body, { menu = "menu", kind = "", data = "" } = {}) => `
+      <button class="status__item" data-action="${action}" ${data} aria-haspopup="${menu}" aria-expanded="${state.menu?.kind === kind}" title="${escape(title)}">${body}</button>`;
+  const limits = [["Claude", state.limits?.claude], ["Codex", state.limits?.codex]]
+    .map(([name, reading]) => [name, peak(reading)])
+    .filter(([, percent]) => percent !== null)
+    .map(([name, percent]) => `<span class="status__limit${percent >= 90 ? " status__limit--high" : ""}">${name} ${Math.round(percent)}%</span>`)
+    .join("");
+  const account = (agent) => {
+    if (!(state.profiles ?? []).some((profile) => profile.agent === agent)) return "";
+    const name = state.profiles.find((profile) => profile.id === activeAccount(agent))?.label ?? t("System login");
+    return item("account-menu", t("{agent} account", { agent: agentName(agent) }), `${agentIcon(agent, 12)}<span>${escape(name)}</span>`, { data: `data-agent="${agent}"`, kind: "account" });
+  };
+  // Sessions, not questions: one that asks twice is still one to go to.
+  const waiting = [...new Set(inboxItems().map((entry) => entry.id))];
+  const target = waiting.length === 1 ? `data-open="${escape(waiting[0])}"` : 'data-action="approvals" aria-haspopup="dialog"';
+  return `
+    <footer class="status" aria-label="${escape(t("Status"))}">
+      ${hostChip()}
+      ${item("limits", titled(t("Usage limits"), "limits"), `${icons.limits}${limits || `<span>${escape(t("Limits"))}</span>`}`, { menu: "dialog", kind: "limits" })}
+      ${account("claude")}${account("codex")}
+      <span class="status__spacer"></span>
+      ${updateButton()}
+      ${waiting.length ? `<button class="status__item status__item--waits" ${target} title="${escape(waiting.map((id) => anySession(id)?.title).filter(Boolean).join(", "))}">${icons.warn}<span>${escape(plural(waiting.length, "needs you", "need you"))}</span></button>` : ""}
+      ${item("running-menu", t("What is running, and why"), `${icons.terminal}<span>${escape(t("{count} running", { count: state.running.length }))}</span>`, { kind: "running" })}
+      ${isRemote ? "" : item("awake-menu", titled(t("Keep the computer awake"), "wake"), `${icons.cup}<span>${escape(awakeActive() ? t("Awake") : t("Keep awake"))}</span>`, { kind: "awake" })}
+    </footer>`;
+}
+
 /// In a window on another host, whose it is and whether it answers.
 function hostChip() {
   if (!isRemote) return "";
@@ -1056,7 +1127,7 @@ export function limitsPanel() {
   const limits = state.limits ?? {};
   return `
     <div class="scrim scrim--clear" data-dismiss="1">
-      <div class="menu limits" role="dialog" aria-label="${escape(t("Usage limits"))}">
+      <div class="menu limits" style="${statusStyle()}" role="dialog" aria-label="${escape(t("Usage limits"))}">
         <div class="limits__header">
           <strong>${escape(t("Usage limits"))}</strong>
           <span class="section__spacer"></span>
@@ -1305,7 +1376,7 @@ function tabItem(id, number, grouped = false) {
           ? `<span class="tab-item__pane" style="background:${owner ? projectTint(owner) : "var(--text-faint)"}" title="${escape(t("In pane {number}", { number: pane + 1 }))}">${pane + 1}</span>`
           : ""
       }
-      ${selected || (state.layout > 1 && state.panes.includes(id)) ? "" : numberHint(number)}
+      ${state.operator && running && state.agentState.get(id) === "waiting" ? `<span class="tab-item__waits">${escape(t("waits"))}</span>` : selected || (state.layout > 1 && state.panes.includes(id)) ? "" : numberHint(number)}
       <button class="tab-item__close" data-tab-close="${escape(id)}" tabindex="-1"
               title="${escape(running ? t("Hide tab — the agent keeps running") : t("Close tab"))}">${icons.close}</button>
     </div>`;
@@ -1525,7 +1596,7 @@ function accountMenu(agent) {
     </button>`;
   return `
     <div class="scrim scrim--clear" data-dismiss="1">
-      <div class="menu menu--status" role="menu">
+      <div class="menu menu--status" role="menu" style="${statusStyle()}">
         <div class="menu__heading">${escape(t("{agent} account", { agent: agentName(agent) }))}</div>
         ${item("", t("System login"))}
         ${(state.profiles ?? []).filter((profile) => profile.agent === agent).map((profile) => item(profile.id, profile.label)).join("")}
@@ -1555,7 +1626,7 @@ export function reasonText(item) {
 function runningMenu() {
   const started = startTimes(state.activity);
   // Opened from a project's Home, it is about that project.
-  const only = homeProject();
+  const only = state.anchor?.status ? null : homeProject();
   const rows = state.running
     .map((id) => anySession(id))
     .filter((item) => item && (!only || item.project_id === only))
@@ -1591,7 +1662,7 @@ function runningMenu() {
     .join("");
   return `
     <div class="scrim scrim--clear" data-dismiss="1">
-      <div class="menu menu--running" role="menu" style="${anchorStyle()}" aria-label="${escape(t("Running"))}">
+      <div class="menu menu--running" role="menu" data-scroll="running" style="${anchorStyle()}" aria-label="${escape(t("Running"))}">
         <div class="menu__heading">${escape(t("Running"))}</div>
         ${rows || `<div class="menu__empty">${escape(t("Nothing is running."))}</div>`}
         ${queues ? `<div class="menu__divider"></div>${queues}` : ""}
@@ -1611,7 +1682,7 @@ function awakeMenu() {
     </button>`;
   return `
     <div class="scrim scrim--clear" data-dismiss="1">
-      <div class="menu menu--awake" role="menu">
+      <div class="menu menu--awake" role="menu" style="${statusStyle()}">
         <div class="menu__heading">${escape(t("Keep awake"))}</div>
         ${item("always", "Always while Convoy is open")}
         ${item("sessions", "While a session is running")}
@@ -1623,6 +1694,10 @@ function awakeMenu() {
       </div>
     </div>`;
 }
+
+/// Places what the status bar opened above its button; anywhere else the
+/// stylesheet has its place.
+export const statusStyle = () => (state.operator && state.anchor?.status ? anchorStyle() : "");
 
 /// Places a menu under the control that opened it, kept on screen.
 export const anchorStyle = () => {

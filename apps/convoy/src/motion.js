@@ -22,7 +22,7 @@ addEventListener("keydown", () => (press = null), true);
 const CONTROLS = ".switch, .segmented button, .choice button, .tab";
 const STATES = ["aria-pressed", "aria-selected", "aria-checked"];
 // A task in the sidebar, over the sessions it folds away.
-const FOLDS = ".sidebar__list [data-expand]";
+const FOLDS = ".sidebar__list .side-task[data-expand]";
 const isOpen = (head) => head.getAttribute("aria-expanded") === "true";
 const stateOf = (node) => STATES.map((name) => node.getAttribute(name)).join();
 

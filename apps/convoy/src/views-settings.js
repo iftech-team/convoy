@@ -5,7 +5,7 @@ import { catalog, storageNote } from "./integrations-catalog.js";
 import { agentIcon, icons, maskIcon } from "./icons.js";
 import { bigWindow, button, escape, hint, plural, shorten } from "./ui.js";
 import { GLOSSARY, GLOSSARY_ORDER } from "./glossary.js";
-import { activeAccount, state } from "./state.js";
+import { activeAccount, state, tabsVertical } from "./state.js";
 import { acpAgents, agentOptions } from "./agents.js";
 import { SHORTCUTS, SHORTCUT_GROUPS, label } from "./shortcuts.js";
 import { LANGUAGES, languageChoice, t } from "./i18n.js";
@@ -191,37 +191,72 @@ function setup() {
 function general(settings) {
   return `
     ${groupBox(
+      t("Way of working"),
+      row(
+        t("Mode"),
+        state.operator
+          ? t("Operator: every project in the sidebar, their open sessions in a column, and a line below on who waits and what runs.")
+          : t("Focus: one project at a time, or all of them in one list. Operator keeps every project and session on screen."),
+        segmented(
+          "mode",
+          [
+            ["focus", t("Focus")],
+            ["operator", t("Operator")],
+          ],
+          state.operator ? "operator" : "focus",
+        ),
+      ) +
+        (state.operator
+          ? row(
+              t("Sidebar side"),
+              t("The column of open sessions takes the other side. Drag its edge to change its width."),
+              segmented(
+                "sidebar_side",
+                [
+                  ["left", t("Left")],
+                  ["right", t("Right")],
+                ],
+                settings.sidebar_side === "right" ? "right" : "left",
+              ),
+            )
+          : ""),
+    )}
+    ${groupBox(
       t("Sidebar"),
       row(t("Sort projects by name"), t("Otherwise projects keep the order they were added in."), toggle("sort_projects", settings.sort_projects, t("Sort projects by name"))) +
         row(t("Compact rows"), t("Hides the branch and status line under projects and sessions."), toggle("compact_sidebar", settings.compact_sidebar !== false, t("Compact rows"))),
     )}
     ${groupBox(
       t("Tabs"),
-      row(
-        t("Open sessions"),
-        t("The sidebar lists the sessions. A column beside the content lists only the open ones."),
-        segmented(
-          "tab_layout",
-          [
-            ["horizontal", t("In the sidebar")],
-            ["vertical", t("In a column")],
-          ],
-          settings.tab_layout === "vertical" ? "vertical" : "horizontal",
-        ),
-      ) +
-        (settings.tab_layout === "vertical"
-          ? row(
-              t("Column side"),
-              t("Drag the column's edge to change its width."),
-              segmented(
-                "tab_side",
-                [
-                  ["left", t("Left")],
-                  ["right", t("Right")],
-                ],
-                settings.tab_side === "right" ? "right" : "left",
-              ),
-            ) +
+      (state.operator
+        ? ""
+        : row(
+            t("Open sessions"),
+            t("The sidebar lists the sessions. A column beside the content lists only the open ones."),
+            segmented(
+              "tab_layout",
+              [
+                ["horizontal", t("In the sidebar")],
+                ["vertical", t("In a column")],
+              ],
+              settings.tab_layout === "vertical" ? "vertical" : "horizontal",
+            ),
+          )) +
+        (tabsVertical()
+          ? (state.operator
+              ? ""
+              : row(
+                  t("Column side"),
+                  t("Drag the column's edge to change its width."),
+                  segmented(
+                    "tab_side",
+                    [
+                      ["left", t("Left")],
+                      ["right", t("Right")],
+                    ],
+                    settings.tab_side === "right" ? "right" : "left",
+                  ),
+                )) +
             row(
               t("Group tabs by project"),
               t("Each project's tabs sit under its name. Click the name to hide them."),

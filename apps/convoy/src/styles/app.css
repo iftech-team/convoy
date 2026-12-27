@@ -7938,6 +7938,207 @@ summary:focus-visible .tool__chevron,
   pointer-events: none;
 }
 
+/* ------------------------------------------------------------- operator -- */
+
+/* The second mode: the projects on one side, the column of open sessions on
+ * the other, and a line below both the page and the column. */
+.shell--operator {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.shell--operator.shell--vtabs-right {
+  grid-template-areas:
+    "sidebar main vtabs"
+    "sidebar status status";
+}
+
+.shell--operator.shell--vtabs-left {
+  grid-template-columns: var(--vtabs-width, 240px) minmax(0, 1fr) var(--sidebar-col);
+  grid-template-areas:
+    "vtabs main sidebar"
+    "status status sidebar";
+}
+
+@media (max-width: 900px) {
+  .shell--operator.shell--vtabs-right {
+    grid-template-areas:
+      "main vtabs"
+      "status status";
+  }
+
+  .shell--operator.shell--vtabs-left {
+    grid-template-columns: var(--vtabs-width, 240px) minmax(0, 1fr);
+    grid-template-areas:
+      "vtabs main"
+      "status status";
+  }
+}
+
+.shell--sidebar-right .sidebar {
+  border-right: none;
+  border-left: 1px solid var(--border);
+}
+
+.shell--sidebar-right .sidebar--over {
+  left: auto;
+  right: 0;
+}
+
+/* With the sidebar on the right the window's buttons are over the column,
+ * whether the sidebar is there or not, so the page's bar has nothing to make
+ * room for. */
+.shell--sidebar-right:not(:has(.vtabs--slim)) {
+  --nav-width: 0px;
+}
+
+.shell--sidebar-right:not(:has(.vtabs--slim)) .vtabs {
+  padding-top: 44px; /* ds-allow: the height of the buttons over it */
+}
+
+.shell.shell--sidebar-right:not(:has(.vtabs--slim)) > .nav {
+  --nav-x: 0;
+  --nav-y: 0;
+}
+
+/* A slim column has room for the first alone: the rest start the page's bar,
+ * as they do without a sidebar. */
+.shell--sidebar-right:has(.vtabs--slim) {
+  --nav-width: 102px;
+}
+
+.shell--sidebar-right:has(.vtabs--slim) :is(.workbench__bar, .task-bar) {
+  padding-left: calc(var(--nav-width) + var(--space-4));
+}
+
+.shell--sidebar-right:has(.vtabs--slim) .header {
+  padding-left: calc(var(--nav-width) + var(--space-7));
+}
+
+.shell--sidebar-right:has(.vtabs--slim) .strip {
+  height: 44px;
+}
+
+.shell--sidebar-right:has(.vtabs--slim) > .nav > :not(:first-child) {
+  translate: var(--space-5);
+}
+
+.sidebar .project-row--current {
+  background: var(--bg-active);
+}
+
+.sidebar .project-row:has(.project-row__detail) {
+  min-height: 42px;
+}
+
+.project-row__count--waits {
+  color: var(--state-review-text);
+}
+
+/* How many sessions, until the pointer or the keyboard wants the row's menu. */
+.project-row__total {
+  flex: none;
+  min-width: 24px;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.project-row:hover .project-row__total,
+.project-row:has(.project-row__more:focus-visible) .project-row__total,
+.project-row:not(:hover) .project-row__total + .project-row__more:not(:focus-visible) {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tab-item__waits {
+  flex: none;
+  font-size: var(--text-xs);
+  color: var(--state-review-text);
+}
+
+.tab-item:hover .tab-item__waits,
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .tab-item__waits {
+  display: none;
+}
+
+.status {
+  container-type: inline-size;
+  grid-area: status;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  height: 36px;
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  border-top: 1px solid var(--border);
+  background: var(--bg-sidebar);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.status__spacer {
+  flex: 1;
+}
+
+.status :is(.status__item, .sidebar__note) {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-height: 0;
+  height: 24px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+
+.status__item:hover,
+.status__item[aria-expanded="true"] {
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+.status__item:focus-visible {
+  outline-offset: -2px;
+}
+
+.status__item svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+.status__item--waits,
+.status__item--waits:hover {
+  color: var(--state-review-text);
+  font-weight: var(--weight-medium);
+}
+
+/* What is said first stays longest: who waits, then what runs. */
+@container (max-width: 820px) {
+  .status [data-action="account-menu"] {
+    display: none;
+  }
+}
+
+@container (max-width: 560px) {
+  .status [data-action="awake-menu"] span,
+  .status .status__limit + .status__limit {
+    display: none;
+  }
+}
+
+@container (max-width: 400px) {
+  .status :is([data-action="limits"], [data-action="awake-menu"]) {
+    display: none;
+  }
+}
+
+/* --------------------------------------------- sidebar: on its way ----- */
+
 /* On its way in or out. The column's own width moves, not only a picture of
  * it, because the page beside it has to give the room or take it: a page
  * that is centred, one in columns and a terminal all move differently. */
@@ -7964,6 +8165,10 @@ summary:focus-visible .tool__chevron,
 .shell--sliding .sidebar {
   align-items: flex-end;
   transition: opacity var(--duration-base) var(--ease-out);
+}
+
+.shell--sliding.shell--sidebar-right .sidebar {
+  align-items: flex-start;
 }
 
 .shell--sliding .sidebar > * {

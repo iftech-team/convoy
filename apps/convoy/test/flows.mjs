@@ -3,6 +3,7 @@ import { createServer } from "vite";
 import assert from "node:assert/strict";
 import { browserPanel } from "./browser-panel.mjs";
 import { frameFlow } from "./frame-flow.mjs";
+import { operatorFlow } from "./operator-flow.mjs";
 import { shellFlow } from "./shell-flow.mjs";
 
 // Real DOM, mocked IPC: native PTY and persistence are tested by cargo test.
@@ -2141,7 +2142,6 @@ try {
   await page.locator('[data-pref-set="tab_layout"][data-value="vertical"]').click();
   await page.waitForFunction(() => window.savedSettings.tab_layout === "vertical");
   await page.locator('[data-pref-set="tab_side"][data-value="left"][aria-pressed="true"]').waitFor();
-  assert.equal(await page.locator('[data-pref-set="sidebar_side"]').count(), 0);
   await page.locator('[data-pref-toggle="tab_auto_fold"]').click();
   await page.waitForFunction(() => window.savedSettings.tab_auto_fold === true);
   await page.locator('[data-action="close-settings"]').click();
@@ -2227,6 +2227,7 @@ try {
     await pickRow("project");
   }
   await frameFlow(page, { primary, shots, paint, pickRow, openSwitcher, goHome });
+  await operatorFlow(page, { primary, shots, paint, pickRow, goHome });
   await page.keyboard.press(`${primary}+Period`);
   await page.locator('[data-settings-section="General"]').click();
   await page.locator('[data-pref-set="tab_side"][data-value="right"]').click();
@@ -2240,7 +2241,6 @@ try {
     const main = await page.locator(".main").boundingBox();
     assert.ok(column.x > main.x, "on the right, the column sits after the content");
   }
-  // The sidebar has one side, whatever an earlier version saved.
   await page.keyboard.press(`${primary}+Period`);
   await page.locator('[data-settings-section="General"]').click();
   await page.locator('[data-pref-toggle="tab_auto_fold"]').click();
