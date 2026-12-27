@@ -4,7 +4,7 @@
 // panels stacked above the fields, and the sessions were only in menus.
 
 import { button, escape } from "./ui.js";
-import { anySession, phaseOf, sessionState, state, stepsOf } from "./state.js";
+import { agentAt, anySession, phaseOf, sessionState, state, stepsOf } from "./state.js";
 import { agentIcon, icons } from "./icons.js";
 import { agentName, splitDetails } from "./task-defaults.js";
 import { markdown } from "./markdown.js";
@@ -12,7 +12,7 @@ import { t } from "./i18n.js";
 import { STEP_STATES, prNumber, stepTime } from "./phase.js";
 import { since } from "./running.js";
 import { sessionLabel } from "./session-state.js";
-import { phaseLine, runnable } from "./views-planning.js";
+import { agentLine, runnable } from "./views-planning.js";
 import { docsPanel, planPanel, publishPanel, qaPanel, reviewPanel, syncNotice } from "./dialogs.js";
 import { SPECS } from "./views-docs.js";
 import { prStrip } from "./pull-requests.js";
@@ -120,7 +120,7 @@ function road(steps, task, shown) {
     };
     const landed = changed("state", step.state);
     const moved = changed("arrow", step.arrow);
-    const agent = anySession(step.session)?.agent ?? step.agent;
+    const agent = agentAt(step);
     const who = agent ? agentName(agent) : "";
     return `
     <li class="step step--${step.state}${step.current ? " step--current" : ""} step--begun${step === shown ? " step--shown" : ""}${landed ? " step--changed" : ""}" data-step="${step.key}"${step.current ? ' aria-current="step"' : ""}
@@ -238,7 +238,7 @@ export function taskPage() {
         ${primary}
         ${button({ icon: "more", kind: "quiet", title: t("Task actions"), data: { "task-more": task.id } })}
       </div>
-      <div class="task-page__phase"><span class="state__dot state__dot--${phase.tone}"></span><span>${escape(phaseLine(phase))}</span></div>
+      <div class="task-page__phase">${agentLine(task, phase, { time: false })}</div>
       ${prStrip(task)}
       ${syncNotice(task)}
       ${road(steps, task, shown)}

@@ -88,7 +88,7 @@ import { leaveTaskPage, pageTask, showStep, taskPage, tickTimes } from "./views-
 import { SECTIONS, settingsWindow, settingsSectionOf } from "./views-settings.js";
 import { projectSettingsWindow } from "./views-project.js";
 import { forgetIcon, onIconLoaded } from "./icons.js";
-import { runnable, tasksView } from "./views-planning.js";
+import { phaseLine, runnable, tasksView } from "./views-planning.js";
 import { checklistCard, dashboardView, gettingStarted, homeView } from "./views-home.js";
 import { welcomeView } from "./views-welcome.js";
 import { toggleHistoryCollapsed } from "./views-history.js";
@@ -2984,6 +2984,19 @@ addEventListener("keydown", (event) => {
   }
 });
 
+/// A focused card: the arrows move along its column and to the next one that
+/// has cards.
+addEventListener("keydown", (event) => {
+  const card = event.target.closest?.(".card[data-task-card]");
+  const [across, along] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key] ?? [];
+  if (!card || across === undefined || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+  event.preventDefault();
+  const columns = [...card.closest(".board").querySelectorAll(".board__cards")].map((column) => [...column.children]).filter((cards) => cards.length);
+  const at = columns.findIndex((cards) => cards.includes(card));
+  const cards = columns[at + across];
+  cards?.[Math.min(columns[at].indexOf(card) + along, cards.length - 1)]?.focus();
+});
+
 addEventListener("keydown", async (event) => {
   // The shortcut editor on the settings page takes the next press whole.
   if (state.page === "settings" && state.capturing && !state.dialog) {
@@ -5495,7 +5508,7 @@ function paletteEntries() {
     entries.push({ kind: "Project", group: "Projects", title: item.title, subtitle: item.path, run: () => showProject(item.id) });
   }
   for (const item of [...(state.planning?.tasks ?? []), ...(state.allTasks ?? []).filter((task) => task.project_id !== state.projectId)]) {
-    entries.push({ kind: "Task", group: "Tasks", title: item.title, note: item.source?.key || t(phaseOf(item).label, phaseOf(item).vars), run: () => openTask(item.id) });
+    entries.push({ kind: "Task", group: "Tasks", title: item.title, note: item.source?.key || phaseLine(phaseOf(item)), run: () => openTask(item.id) });
   }
   const bound = (action) => label(binding(action));
   const inFiles = (then) => async () => {
@@ -6446,9 +6459,23 @@ app.addEventListener("dragend", () => {
 // WebKit will not drag a <button>, and the webview's own file drop handler
 // takes drops before the page sees them.
 let taskDrag = null;
+/// A card held at the board's edge scrolls it, to reach the columns past it.
+function edgeScroll() {
+  const board = taskDrag?.ghost && app.querySelector(".board--phases");
+  if (!board) return;
+  const { left, right } = board.getBoundingClientRect();
+  const [x] = taskDrag.at;
+  board.scrollLeft += x > right - 40 ? 10 : x < left + 40 ? -10 : 0;
+  markTaskDrop();
+  requestAnimationFrame(edgeScroll);
+}
 const taskDropAt = (x, y) => document.elementFromPoint(x, y)?.closest("[data-task-column]");
 function clearTaskDrop() {
   for (const other of app.querySelectorAll(".board__column--drop")) other.classList.remove("board__column--drop");
+}
+function markTaskDrop() {
+  clearTaskDrop();
+  taskDropAt(...taskDrag.at)?.classList.add("board__column--drop");
 }
 function endTaskDrag() {
   if (!taskDrag) return;
@@ -6478,11 +6505,11 @@ window.addEventListener("pointermove", (event) => {
     Object.assign(taskDrag, { ghost, dx: taskDrag.x - box.left, dy: taskDrag.y - box.top });
     taskDrag.item.classList.add("task-dragging");
     document.body.classList.add("is-dragging-task");
+    requestAnimationFrame(edgeScroll);
   }
+  taskDrag.at = [event.clientX, event.clientY];
   taskDrag.ghost.style.transform = `translate(${event.clientX - taskDrag.dx}px, ${event.clientY - taskDrag.dy}px)`;
-  const column = taskDropAt(event.clientX, event.clientY);
-  clearTaskDrop();
-  column?.classList.add("board__column--drop");
+  markTaskDrop();
 });
 window.addEventListener("pointerup", (event) => {
   if (!taskDrag) return;
@@ -6494,13 +6521,14 @@ window.addEventListener("pointerup", (event) => {
   if (column) moveTask(id, column.dataset.taskColumn);
 });
 // The click that follows a drop must not open the task. Any later press
-// clears this, so a drop that ends without a click swallows nothing.
+// clears this, so a drop that ends without a click swallows nothing; nor does
+// it swallow Enter on a card, a click with no presses in `detail`.
 let justDropped = false;
 window.addEventListener("pointerdown", () => (justDropped = false), { capture: true });
 window.addEventListener(
   "click",
   (event) => {
-    if (!justDropped) return;
+    if (!justDropped || !event.detail) return;
     justDropped = false;
     event.stopPropagation();
     event.preventDefault();

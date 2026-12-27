@@ -187,6 +187,25 @@ Build with `src/ui.js` before writing new markup.
 documents, automations); `.line-item` is that line where it also has buttons of
 its own. A list with nothing in it says so in one `.none` line.
 
+**The board.** A task's phases side by side (`board()` in
+`src/views-planning.js`): quiet `--bg-sunken` columns with no outline, each the
+height of the page and with a scroll of its own; the head is the phase's icon,
+name and count. An empty column stays empty. A card holds only what its task
+has: the tracker's key, project and priority, the title, then who does what. A
+card that only waits its turn, or is done, shows its agent's logo beside the
+title instead. Hide done folds Done to a narrow column that still takes a card
+and opens on a press. The arrow keys move between cards; a card dragged to the
+edge scrolls the board. The agents' dashboard uses the same columns.
+
+**Who does what.** `agentLine(task, phase)` is the one line on a task's work:
+the agent's logo with a dot for its state, a sentence ("Codex is reviewing"),
+and the time, which counts only while it works. The card, the list, the sidebar
+and the task's page all draw it; Home and the dashboard set its parts
+(`agentMark`, `phaseLine`, `workTime`) in their own rows. The words come from
+`src/phase.js` with `{agent}` in them, so a new step is named there and
+nowhere else. Waiting for you is `--state-review-text`, a stop is
+`--state-failed-text`, and work stays muted.
+
 **Icons.** Filled Solar icons (Solar Bold), by name from `src/solar.js` through
 `icons` in `src/icons.js`. No other set, and no outlined ones beside them, but
 for the arrows back and forward, which are plain lines. They are
@@ -226,8 +245,8 @@ cut short, never wrapped, and Send always stays.
 6. **Readable text.** Text that must be read is `--text` or `--text-muted`.
    Coloured text uses an `-text` token.
 7. **Everything works from the keyboard.** Controls are real `<button>`s,
-   focus is visible, and lists such as tabs and the heatmap move with the
-   arrow keys.
+   focus is visible, and lists such as tabs, the board and the heatmap move
+   with the arrow keys.
 8. **Quiet notices.** What waits for a person is a dot and a word in its row,
    and a small dot on Home when it is in another project. No coloured bars.
 9. **Light changes.** Restyle in small steps on these tokens. Don't reskin
@@ -240,7 +259,7 @@ cut short, never wrapped, and Send always stays.
 | Top left | Hide, Home, back, forward. One row that belongs to the window: over the sidebar, and over the page's bar while the sidebar is hidden. It is never drawn twice. |
 | Sidebar, top | Search, at its end. Nowhere else: with the sidebar hidden it is ⌘K. The sidebar is always on the left. |
 | Sidebar, project | The project's name, which opens its page, the arrow to the list ("All projects", which is where a window starts, every project, project settings, Open folder) and New session. All projects have no page, so there the name opens the list too. |
-| Sidebar, list | The project's sessions by day, pinned ones first; under "All projects", by project, every one of them: its name opens its page. A task's sessions are together under its name, each by its step (Build, Review); a press on the name folds them. |
+| Sidebar, list | The project's sessions by day, pinned ones first; under "All projects", by project, every one of them: its name opens its page. A task's sessions are together under its name, each by its step (Build, Review); a press on the name folds them. While its agent works or waits, the task has its line on who does what under the name. |
 | Sidebar, foot | Limits (with accounts, keep awake and usage behind it) and Settings. A server's name or a new version adds a line. |
 | A task's bar | Only the way back. Its title and actions are on the page, once. |
 | Project's row | Its name, its sections, and the open section's one action. |

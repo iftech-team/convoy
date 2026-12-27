@@ -3,14 +3,14 @@
 
 import { agentIcon, icons, projectIcon } from "./icons.js";
 import { button, escape, plural } from "./ui.js";
-import { isRunning, phaseOf, sessionState, state, stepsOf } from "./state.js";
+import { agentAt, isRunning, phaseOf, sessionState, state, stepsOf } from "./state.js";
 import { sessionLabel, sessionTone } from "./session-state.js";
 import { eventText, reasonText } from "./views.js";
 import { ASKS, inboxItems } from "./views-inbox.js";
 import { language, t } from "./i18n.js";
 import { exact, relative } from "./views-automations.js";
 import { checklist } from "./onboarding.js";
-import { phaseLine } from "./views-planning.js";
+import { agentMark, phaseLine, workTime } from "./views-planning.js";
 import { since, startTimes } from "./running.js";
 
 const ownerOf = (item) => state.projects.find((entry) => entry.id === item.project_id);
@@ -50,7 +50,7 @@ export function checklistCard({ dismissible = true } = {}) {
 
 /// One session as a card: its state, project and agent, and the one action
 /// that fits — open it, or resume it.
-function sessionCard(item) {
+function sessionCard(item, work) {
   const owner = ownerOf(item);
   const now = sessionState(item);
   const label = t(sessionLabel(now));
@@ -63,7 +63,7 @@ function sessionCard(item) {
         ${agentIcon(item.agent, 13)}
       </div>
       <div class="home-card__meta">${escape([owner?.title, label, item.branch ? `⎇ ${item.branch}` : ""].filter(Boolean).join(" · "))}</div>
-      ${isRunning(item.id) ? `<div class="home-card__why">${escape(reasonText(item))}</div>` : ""}
+      ${isRunning(item.id) ? `<div class="home-card__why">${work ? [escape(phaseLine(work[1])), workTime(...work)].filter(Boolean).join(" · ") : escape(reasonText(item))}</div>` : ""}
       ${
         isRunning(item.id)
           ? ""
@@ -91,9 +91,12 @@ function decisions(tasks) {
   const asks = inboxItems().map(({ type, id, item }) => {
     const about = state.allSessions.find((entry) => entry.id === id);
     const open = `data-open="${escape(id)}"`;
-    if (type !== "chat") return row(dot("review"), open, about?.title ?? t("Session"), ownerOf(about ?? {})?.title, escape(t("Waiting in the terminal")), acts(button({ label: t("Answer"), data: { open: id } })));
+    const mark = agentMark({ agent: agentAt({ session: id }), tone: "review" });
+    // A task's agent asks in the words its card uses.
+    const asking = tasks.map(phaseOf).find((phase) => phase.session === id && phase.phase === "needs_you");
+    if (type !== "chat") return row(mark, open, about?.title ?? t("Session"), ownerOf(about ?? {})?.title, escape(asking ? phaseLine(asking) : t("Waiting in the terminal")), acts(button({ label: t("Answer"), data: { open: id } })));
     const answer = (label, decision, kind = "") => button({ label, kind, disabled: !!item.busy, data: { "inbox-answer": decision, "inbox-session": id, "inbox-request": item.request } });
-    return row(dot("review"), open, about?.title ?? t("Session"), ownerOf(about ?? {})?.title, `${escape(t(ASKS[item.approval] ?? ASKS.tool))} <code>${escape(String(item.detail || item.title || "").split("\n")[0].slice(0, 90))}</code>`, acts(answer(t("Deny"), "deny", "quiet"), answer(t("Allow"), "allow")));
+    return row(mark, open, about?.title ?? t("Session"), ownerOf(about ?? {})?.title, `${escape(t(ASKS[item.approval] ?? ASKS.tool))} <code>${escape(String(item.detail || item.title || "").split("\n")[0].slice(0, 90))}</code>`, acts(answer(t("Deny"), "deny", "quiet"), answer(t("Allow"), "allow")));
   });
   const listed = new Set(inboxItems().map(({ id }) => id));
   const about = tasks
@@ -111,7 +114,7 @@ function decisions(tasks) {
               : phase.session
                 ? acts(button({ label: t("Open session"), data: { open: phase.session } }))
                 : "";
-      return row(dot(phase.tone), open, task.title, ownerOf(task)?.title, escape(phaseLine(phase)), action);
+      return row(agentMark(phase), open, task.title, ownerOf(task)?.title, escape(phaseLine(phase)), action);
     });
   return [...asks, ...about];
 }
@@ -132,11 +135,10 @@ export function homeView() {
   };
   const alone = state.allSessions.filter((item) => sessionState(item) === "working" && !mine.has(item.id));
   const work = [
-    ...working.map(([task, phase]) => {
-      const step = stepsOf(task).find((item) => item.current);
-      return row(agentIcon(step?.agent ?? task.agent, 15), `data-task="${escape(task.id)}"`, task.title, ownerOf(task)?.title, escape(phaseLine(phase)), `<span class="home-row__when">${progress(task)}<span>${escape(passed(phase.session ?? task.session_id))}</span></span>`);
-    }),
-    ...alone.map((item) => row(agentIcon(item.agent, 15), `data-open="${escape(item.id)}"`, item.title, ownerOf(item)?.title, escape(reasonText(item)), `<span class="home-row__when"><span>${escape(passed(item.id))}</span></span>`)),
+    ...working.map(([task, phase]) =>
+      row(agentMark(phase), `data-task="${escape(task.id)}"`, task.title, ownerOf(task)?.title, escape(phaseLine(phase)), `<span class="home-row__when">${progress(task)}${workTime(task, phase)}</span>`),
+    ),
+    ...alone.map((item) => row(agentMark({ agent: agentAt({ session: item.id }), tone: "running" }), `data-open="${escape(item.id)}"`, item.title, ownerOf(item)?.title, escape(reasonText(item)), `<span class="home-row__when"><span>${escape(passed(item.id))}</span></span>`)),
   ];
   const lines = state.projects.map((item) => [item, tasks.filter((task) => task.project_id === item.id && task.status === "queued")]).filter(([, queued]) => queued.length);
   // Tools not found, and every other check that is not fine. A missing gh is
@@ -208,6 +210,8 @@ export function dashboardView() {
   const sessions = state.allSessions.filter(
     (item) => !needle || `${item.title} ${ownerOf(item)?.title ?? ""}`.toLowerCase().includes(needle),
   );
+  // What each does for its task, in the words the task's own card uses.
+  const work = new Map((state.allTasks ?? []).map((task) => [task, phaseOf(task)]).filter(([, phase]) => phase.session).map((pair) => [pair[1].session, pair]));
   const columns = [
     ["Needs you", "waiting", sessions.filter((item) => sessionState(item) === "needs_you")],
     ["Working", "running", sessions.filter((item) => sessionState(item) === "working")],
@@ -232,7 +236,7 @@ export function dashboardView() {
               <span class="board__title">${escape(t(title))}</span>
               <span class="board__count">${items.length}</span>
             </div>
-            <div class="board__cards">${items.length ? items.map(sessionCard).join("") : `<div class="none">${escape(t("Empty"))}</div>`}</div>
+            <div class="board__cards">${items.map((item) => sessionCard(item, work.get(item.id))).join("")}</div>
           </div>`,
           )
           .join("")}

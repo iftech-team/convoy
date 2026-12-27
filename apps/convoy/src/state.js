@@ -373,8 +373,24 @@ const live = {
   },
 };
 
-/// Where a task stands, in five phases (phase.js), from what is running now.
-export const phaseOf = (task) => taskPhase(task, live);
+/// Who does a step: its session's agent, DeepSeek when it runs on that
+/// account, or the one expected to while there is no session.
+export function agentAt({ session: id, agent }) {
+  const item = id ? anySession(id) : null;
+  if (!item) return agent ?? null;
+  return (state.profiles ?? []).find((profile) => profile.id === item.profile_id)?.provider === "deepseek" ? "deepseek" : item.agent;
+}
+
+/// Where a task stands, in five phases (phase.js), from what is running now,
+/// and its `agent`: the one at that step, or the builder when nothing more
+/// runs. Null while Convoy itself works, as when it opens a pull request.
+export function phaseOf(task) {
+  const phase = taskPhase(task, live);
+  if (phase.phase === "working" && !phase.label.startsWith("{agent}")) return { ...phase, agent: null };
+  const at = ["ready", "done"].includes(phase.phase) ? "build" : phase.step;
+  const step = stepsOf(task, state.projects.find((item) => item.id === task.project_id)).find((item) => item.key === at);
+  return { ...phase, agent: (step && agentAt(step)) ?? task.agent };
+}
 /// Its six steps (phase.js), from what is running now.
 export const stepsOf = (task, project) => taskSteps(task, project, live);
 
