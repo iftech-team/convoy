@@ -136,6 +136,7 @@ pub fn api_provider_remove(
                         project.review_agent = None;
                         project.review_profile = None;
                     }
+                    project.stages.retain(|_, who| !gone(&who.profile_id));
                 }
                 if gone(&state.settings.default_profile) {
                     state.settings.default_profile = None;
@@ -144,6 +145,7 @@ pub fn api_provider_remove(
                     if gone(&task.profile_id) {
                         task.profile_id = None;
                     }
+                    task.stages.retain(|_, who| !gone(&who.profile_id));
                 }
                 Ok(())
             })?;

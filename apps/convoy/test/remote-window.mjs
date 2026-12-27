@@ -58,7 +58,8 @@ try {
   assert.ok(first.includes("workspace_read") && first.includes("remote_agent_states"), first.join());
   // Approvals asked before the window opened are waiting on the host.
   assert.ok(first.includes("chat_approvals"), first.join());
-  await page.locator(".inbox-button__badge", { hasText: "1" }).waitFor();
+  await page.locator('.nav [data-action="home"]').click();
+  await page.locator(".home h1", { hasText: "1 decision waits for you" }).waitFor();
   assert.ok(await page.evaluate(() => window.checkCalls.some((c) => c.cmd === "remote_invoke" && c.args.host === "h1")));
 
   // The host's own window runs the drivers; this one must not run them twice.
@@ -93,7 +94,8 @@ try {
   await page.evaluate((online) => window.emitTauri("remote:hosts", [online]), host(true));
   await page.waitForFunction((was) => window.checkCalls.filter((c) => c.cmd === "remote_invoke" && c.args.cmd === "chat_approvals").length > was, before.approvals);
   assert.ok((await count("workspace_read")) > before.workspace, "the workspace is read again");
-  await page.locator(".inbox-button__badge").waitFor({ state: "detached" });
+  await page.locator('.nav [data-action="home"]').click();
+  await page.locator(".home h1", { hasText: "No decision waits for you" }).waitFor();
   assert.ok((await count("remote_agent_states")) > before.states, "the agents' states are read again");
   assert.deepEqual(errors, []);
   console.log("PASS: a window on another host talks only to that host, runs no drivers, takes a folder as a path, follows the host's events, and reads everything again when the host comes back.");

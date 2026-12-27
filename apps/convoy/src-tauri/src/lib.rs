@@ -57,6 +57,17 @@ pub(crate) fn stop_agents<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// A key held down repeats, as in Terminal, instead of offering its accents.
+/// Only this run's fallback: what a person set for the app or the Mac wins.
+#[cfg(target_os = "macos")]
+fn repeat_held_keys() {
+    use objc2_foundation::{ns_string, NSDictionary, NSNumber, NSUserDefaults};
+    let off = NSNumber::new_bool(false);
+    let values = NSDictionary::from_slices(&[ns_string!("ApplePressAndHoldEnabled")], &[&*off]);
+    // SAFETY: a property list of a string and a number, as the call asks for.
+    unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&values.cast_unchecked()) };
+}
+
 pub fn run() {
     // The remote settings a headless app starts with may hold a secret. They are
     // taken out of the environment before any thread or child process exists,
@@ -106,6 +117,8 @@ pub fn run() {
         std::process::exit(code);
     }
 
+    #[cfg(target_os = "macos")]
+    repeat_held_keys();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -162,6 +175,23 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             if let Ok(folder) = app.path().app_log_dir() {
                 exceptions::install(folder);
+            }
+            // The first moments are dark too, before the page is there to
+            // colour the window itself (state.js, paintFrame).
+            if let Some(window) = app.get_webview_window("main") {
+                use convoy_core::model::Theme;
+                let chosen = app
+                    .state::<commands::Workspace>()
+                    .with(|core| Ok(core.settings().theme));
+                let dark = match chosen {
+                    Ok(Theme::Dark) => true,
+                    Ok(Theme::Light) => false,
+                    _ => window.theme().is_ok_and(|now| now == tauri::Theme::Dark),
+                };
+                if dark {
+                    let color = tauri::window::Color(0x28, 0x2c, 0x34, 255);
+                    let _ = window.set_background_color(Some(color));
+                }
             }
             helpers::start_poller(app.handle().clone());
             helpers::start_post(app.handle().clone());
@@ -277,6 +307,7 @@ pub fn run() {
             chat::chat_models,
             chat::chat_set_model,
             chat::chat_set_effort,
+            chat::session_set_permission_mode,
             commands::session::session_snapshot,
             commands::session::terminal_write,
             commands::clipboard::clipboard_write,
@@ -291,6 +322,7 @@ pub fn run() {
             commands::session::worktree_create,
             commands::session::git_refs,
             commands::session::account_login,
+            commands::session::shell_open,
             commands::session::worktree_setup,
             commands::session::worktree_plan_remove,
             commands::session::worktree_remove,
@@ -320,6 +352,7 @@ pub fn run() {
             commands::planning::task_related,
             commands::planning::task_link_session,
             commands::planning::task_account,
+            commands::agents::stage_agent_set,
             commands::planning::tasks_all,
             commands::planning::task_prepare,
             commands::planning::queue_summary,
@@ -436,13 +469,13 @@ pub fn run() {
         });
 }
 
-/// Agents running now. A login terminal is not an agent.
+/// Agents running now. A login terminal or a shell is not an agent.
 fn agents_running<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> usize {
     chat::running_ids(
         &app.state::<Arc<pty::Terminals>>(),
         &app.state::<Arc<chat::Chats>>(),
     )
     .iter()
-    .filter(|id| !id.starts_with("login:"))
+    .filter(|id| !pty::beside(id))
     .count()
 }

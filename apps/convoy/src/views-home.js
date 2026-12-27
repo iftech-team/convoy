@@ -3,24 +3,17 @@
 
 import { agentIcon, icons, projectIcon } from "./icons.js";
 import { button, escape, plural } from "./ui.js";
-import { isRunning, phaseOf, sessionState, state } from "./state.js";
+import { isRunning, phaseOf, sessionState, state, stepsOf } from "./state.js";
 import { sessionLabel, sessionTone } from "./session-state.js";
-import { limitsBlock, reasonText } from "./views.js";
-import { t } from "./i18n.js";
-import { exact, nextAutomation, relative } from "./views-automations.js";
-import { checklist, PITCH } from "./onboarding.js";
-import { PHASES } from "./phase.js";
+import { eventText, reasonText } from "./views.js";
+import { ASKS, inboxItems } from "./views-inbox.js";
+import { language, t } from "./i18n.js";
+import { exact, relative } from "./views-automations.js";
+import { checklist } from "./onboarding.js";
 import { phaseLine } from "./views-planning.js";
-import { flow } from "./views-welcome.js";
+import { since, startTimes } from "./running.js";
 
 const ownerOf = (item) => state.projects.find((entry) => entry.id === item.project_id);
-const reported = (item) => (isRunning(item.id) ? state.agentState.get(item.id) : null);
-const waiting = (item) => reported(item) === "waiting";
-
-function greeting() {
-  const hour = new Date().getHours();
-  return t(hour < 5 ? "Good night" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening");
-}
 
 /// The first-run checklist from what the window has read.
 export const gettingStarted = () =>
@@ -79,130 +72,133 @@ function sessionCard(item) {
     </div>`;
 }
 
-function block(title, body, count = null) {
-  return `
-    <section class="home-block">
-      <h3 class="home-block__title">${escape(title)}${count === null ? "" : ` <span class="section__count">${count}</span>`}</h3>
-      ${body}
-    </section>`;
+/// One line: what it is and where, what it says, and what to do about it.
+const row = (mark, open, title, where, text, actions = "") => `
+  <li class="home-row">${mark}
+    <button class="home-row__main" ${open}>
+      <span class="home-row__title"><strong>${escape(title)}</strong><span>${escape(where ?? "")}</span></span>
+      <span class="home-row__text">${text}</span>
+    </button>${actions}
+  </li>`;
+const dot = (tone) => `<span class="state__dot state__dot--${tone}"></span>`;
+const acts = (...buttons) => `<span class="home-row__acts">${buttons.join("")}</span>`;
+const section = (title, rows, aside = "") => `
+  <section class="home-part"><div class="home-part__head"><h2>${escape(title)}</h2>${aside}</div>${rows}</section>`;
+
+/// What only you can decide, each with its answer beside it: a question an
+/// agent asks, a plan, a task that stopped, work ready to accept.
+function decisions(tasks) {
+  const asks = inboxItems().map(({ type, id, item }) => {
+    const about = state.allSessions.find((entry) => entry.id === id);
+    const open = `data-open="${escape(id)}"`;
+    if (type !== "chat") return row(dot("review"), open, about?.title ?? t("Session"), ownerOf(about ?? {})?.title, escape(t("Waiting in the terminal")), acts(button({ label: t("Answer"), data: { open: id } })));
+    const answer = (label, decision, kind = "") => button({ label, kind, disabled: !!item.busy, data: { "inbox-answer": decision, "inbox-session": id, "inbox-request": item.request } });
+    return row(dot("review"), open, about?.title ?? t("Session"), ownerOf(about ?? {})?.title, `${escape(t(ASKS[item.approval] ?? ASKS.tool))} <code>${escape(String(item.detail || item.title || "").split("\n")[0].slice(0, 90))}</code>`, acts(answer(t("Deny"), "deny", "quiet"), answer(t("Allow"), "allow")));
+  });
+  const listed = new Set(inboxItems().map(({ id }) => id));
+  const about = tasks
+    .map((task) => [task, phaseOf(task)])
+    .filter(([, phase]) => ["needs_you", "ready"].includes(phase.phase) && !(phase.session && listed.has(phase.session)))
+    .map(([task, phase]) => {
+      const open = `data-task="${escape(task.id)}"`;
+      const action =
+        task.status === "plan_review"
+          ? acts(button({ label: t("Look"), kind: "quiet", data: { task: task.id } }), button({ label: t("Approve plan"), data: { "plan-approve": task.id } }))
+          : phase.phase === "ready"
+            ? acts(button({ label: t("Accept"), data: { "task-done": task.id } }))
+            : phase.action === "retry"
+              ? acts(button({ label: t("Retry"), data: { "task-retry": task.id } }))
+              : phase.session
+                ? acts(button({ label: t("Open session"), data: { open: phase.session } }))
+                : "";
+      return row(dot(phase.tone), open, task.title, ownerOf(task)?.title, escape(phaseLine(phase)), action);
+    });
+  return [...asks, ...about];
 }
 
-const cards = (items, none) =>
-  items.length ? `<div class="home-grid">${items.map(sessionCard).join("")}</div>` : `<p class="home-none">${escape(none)}</p>`;
-
-/// A task that needs you, as a card: where it stands and its project.
-function taskCard(task) {
-  const owner = ownerOf(task);
-  return `
-    <div class="home-card home-card--task" data-task="${escape(task.id)}">
-      <div class="home-card__head">
-        <span class="dot dot--review"></span>
-        <span class="home-card__title">${escape(task.title)}</span>
-        ${agentIcon(task.agent, 13)}
-      </div>
-      <div class="home-card__meta">${escape([owner?.title, phaseLine(phaseOf(task))].filter(Boolean).join(" · "))}</div>
-    </div>`;
-}
-
-/// Every project's tasks by phase, left to right as a task moves: the
-/// factory floor at a glance. Each phase opens the task list.
-function pipeline(tasks) {
-  const count = (phase) => tasks.filter((task) => phaseOf(task).phase === phase).length;
-  return `
-    <div class="pipeline" role="list" aria-label="${escape(t("Tasks in every project"))}">
-      ${PHASES.map(
-        ([phase, name, tone]) => `
-        <button class="pipeline__phase pipeline__phase--${tone}${count(phase) ? "" : " pipeline__phase--none"}" role="listitem" data-home-tasks="${phase}">
-          <strong>${count(phase)}</strong><span>${escape(t(name))}</span>
-        </button>`,
-      ).join('<span class="pipeline__arrow" aria-hidden="true">→</span>')}
-    </div>`;
-}
+/// How far along the road a task is, one mark a step.
+const progress = (task) =>
+  `<span class="home-steps" aria-hidden="true">${stepsOf(task).filter((step) => step.state !== "off").map((step) => `<i class="home-steps__${step.state}"></i>`).join("")}</span>`;
 
 export function homeView() {
-  const sessions = state.allSessions;
-  const needs = sessions.filter(waiting);
-  const running = sessions.filter((item) => isRunning(item.id) && !waiting(item));
-  // Most recently created first; the ones on screen above are left out.
-  const recent = [...sessions].reverse().filter((item) => !isRunning(item.id)).slice(0, 6);
   const tasks = state.allTasks ?? [];
-  const waitingTasks = tasks.filter((task) => phaseOf(task).phase === "needs_you");
-  // Tools not found, and every other check that is not fine, as on macOS.
-  // A missing gh is counted once, not again as a missing gh login.
+  const waits = decisions(tasks);
+  const working = tasks.map((task) => [task, phaseOf(task)]).filter(([, phase]) => phase.phase === "working");
+  const mine = new Set(working.flatMap(([task, phase]) => [task.session_id, phase.session]));
+  const started = startTimes(state.activity);
+  const passed = (id) => {
+    const [label, vars] = since(started.get(id)) || [];
+    return label ? t(label, vars) : "";
+  };
+  const alone = state.allSessions.filter((item) => sessionState(item) === "working" && !mine.has(item.id));
+  const work = [
+    ...working.map(([task, phase]) => {
+      const step = stepsOf(task).find((item) => item.current);
+      return row(agentIcon(step?.agent ?? task.agent, 15), `data-task="${escape(task.id)}"`, task.title, ownerOf(task)?.title, escape(phaseLine(phase)), `<span class="home-row__when">${progress(task)}<span>${escape(passed(phase.session ?? task.session_id))}</span></span>`);
+    }),
+    ...alone.map((item) => row(agentIcon(item.agent, 15), `data-open="${escape(item.id)}"`, item.title, ownerOf(item)?.title, escape(reasonText(item)), `<span class="home-row__when"><span>${escape(passed(item.id))}</span></span>`)),
+  ];
+  const lines = state.projects.map((item) => [item, tasks.filter((task) => task.project_id === item.id && task.status === "queued")]).filter(([, queued]) => queued.length);
+  // Tools not found, and every other check that is not fine. A missing gh is
+  // counted once, not again as a missing gh login.
   const noGh = (state.diagnostics ?? []).some((check) => check.name === "gh" && !check.found);
   const missing =
     (state.diagnostics ?? []).filter((check) => !check.found).length +
     (state.setupChecks ?? []).filter((check) => check.status !== "ok" && !(noGh && check.id === "gh")).length;
   // Until the first run is done, its checklist stands in for the problems.
   const showChecklist = !state.checklistDismissed && !gettingStarted().complete;
-  // How a task moves through Convoy, until there are tasks to show it.
-  const showFlow = state.homeFlow ?? !tasks.length;
-  const limits = state.limits ?? {};
-  const activity = (state.activity ?? []).slice(0, 6);
-  const upcoming = nextAutomation();
-  const needCount = needs.length + waitingTasks.length;
-
+  if (missing && !showChecklist) {
+    waits.push(row(dot("review"), 'data-settings-open="Get started"', plural(missing, "setup problem"), "", escape(t("Something Convoy needs is missing or out of date.")), acts(button({ label: t("Look"), data: { "settings-open": "Get started" } }))));
+  }
+  const events = (state.activity ?? []).slice(0, 7);
+  const planned = (state.allAutomations ?? []).filter((item) => item.enabled && item.next_run).sort((a, b) => a.next_run - b.next_run).slice(0, 5);
+  const today = new Date().toDateString();
+  const clock = (at) => {
+    const date = new Date(at);
+    return date.toDateString() === today ? date.toLocaleTimeString(language(), { hour: "2-digit", minute: "2-digit" }) : date.toLocaleDateString(language(), { day: "numeric", month: "short" });
+  };
+  const agents = state.running.length;
   return `
-    <div class="home" data-scroll="home">
-      <div class="home__head">
-        <h1 class="home__greeting">${escape(greeting())}</h1>
-        <div class="home__summary">
-          ${escape(t("{agents} running", { agents: plural(running.length + needs.length, "agent") }))}${needCount ? ` · <strong>${escape(plural(needCount, "needs you", "need you"))}</strong>` : ""}
-          ${missing && !showChecklist ? `<button class="chip chip--warn" data-settings-open="Get started">${icons.warn} ${escape(plural(missing, "setup problem"))}</button>` : ""}
-          ${upcoming ? `<button class="home__next" data-auto="tab" data-auto-project="${escape(upcoming.project_id)}" title="${escape(exact(upcoming.next_run))}">${icons.clock}<span>${escape(t("Next automation: {title}, {when}", { title: upcoming.title, when: relative(upcoming.next_run) }))}</span></button>` : ""}
-        </div>
-        <span class="section__spacer"></span>
-        ${button({ label: t("How it works"), kind: "quiet", action: "home-flow" })}
-        ${button({ label: t("Usage"), icon: "limits", action: "usage-page" })}
-        ${button({ label: t("Agent Dashboard"), icon: "board", action: "dashboard" })}
-        ${state.projects.length ? button({ label: t("New task"), icon: "plus", action: "home-new-task", kind: "primary" }) : ""}
-      </div>
-      ${showFlow ? `<section class="home-flow"><p class="home-flow__lead">${escape(t(PITCH))}</p>${flow()}</section>` : ""}
+    <div class="page home" data-scroll="home">
+      <header class="home__head">
+        <h1>${escape(waits.length ? plural(waits.length, "decision waits for you", "decisions wait for you") : t("No decision waits for you"))}</h1>
+        <p>${agents ? `<button class="link-button home__running" data-action="running-menu" aria-haspopup="menu" title="${escape(t("What is running, and why"))}">${escape(plural(agents, "agent is running", "agents are running"))}</button>` : escape(t("No agent is running."))}</p>
+      </header>
       ${showChecklist ? checklistCard() : ""}
-      ${block(t("Tasks"), pipeline(tasks), tasks.length)}
-      ${
-        needCount
-          ? block(
-              t("Needs you"),
-              `<div class="home-grid">${waitingTasks.map(taskCard).join("")}${needs.map(sessionCard).join("")}</div>`,
-              needCount,
-            )
-          : ""
-      }
-      ${block(t("Running"), cards(running, t("Nothing is running.")), running.length)}
-      <div class="home-columns">
-        ${block(t("Usage limits"), `<div class="home-limits">${limitsBlock("Claude", "claude", limits.claude, limits.loading)}${limitsBlock("Codex", "codex", limits.codex, limits.loading)}</div>`)}
-        ${block(
-          t("Activity"),
-          activity.length
-            ? `<ul class="home-activity">${activity
-                .map(
-                  (event) => `
-                <li><button data-activity-open="${escape(event.session_id)}">
-                  <span>${escape(event.title)}</span>
-                  <span class="home-activity__detail">${escape(event.detail)}</span>
-                </button></li>`,
+      <div class="home__columns">
+        <div>
+          ${waits.length ? section(t("Needs you"), `<ul>${waits.join("")}</ul>`) : ""}
+          ${section(t("In progress"), work.length ? `<ul>${work.join("")}</ul>` : `<p>${escape(t("The tasks and sessions agents work on will show here."))}</p>`)}
+          ${
+            lines.length
+              ? section(
+                  t("Queue"),
+                  `<ul>${lines
+                    .map(([item, queued]) => {
+                      const on = state.queues.has(item.id);
+                      return row(projectIcon(item), `data-queue-open="${escape(item.id)}"`, item.title, plural(queued.length, "task"), escape(on ? t("Next: {task}", { task: queued[0].title }) : t("First: {task}", { task: queued[0].title })), acts(button({ label: on ? t("Stop") : t("Start"), icon: on ? "pause" : "play", data: { "queue-toggle": item.id } })));
+                    })
+                    .join("")}</ul>`,
                 )
-                .join("")}</ul>`
-            : `<p class="home-none">${escape(t("Nothing yet."))}</p>`,
-        )}
+              : ""
+          }
+        </div>
+        <aside>
+          ${section(
+            t("What happened"),
+            events.length
+              ? `<ul class="home-events">${events.map((event) => `<li><button data-activity-open="${escape(event.session_id)}" data-activity-project="${escape(event.project_id ?? "")}"><time>${escape(clock(event.at))}</time><span>${escape(eventText(event))}</span></button></li>`).join("")}</ul>`
+              : `<p>${escape(t("Nothing yet."))}</p>`,
+            events.length ? button({ label: t("All"), kind: "quiet", action: "activity" }) : "",
+          )}
+          ${section(
+            t("On schedule"),
+            planned.length
+              ? `<ul class="home-events">${planned.map((item) => `<li><button data-auto="tab" data-auto-project="${escape(item.project_id)}" title="${escape(exact(item.next_run))}"><span>${escape(item.title)}<small>${escape([relative(item.next_run), ownerOf(item)?.title].filter(Boolean).join(", "))}</small></span></button></li>`).join("")}</ul>`
+              : `<p>${escape(t("Nothing is planned."))}</p>`,
+          )}
+        </aside>
       </div>
-      ${block(t("Recent sessions"), cards(recent, t("No sessions yet. Tasks start them, or start one with New session.")))}
-      ${block(
-        t("Projects"),
-        state.projects.length
-          ? `<div class="home-grid">${state.projects
-              .map(
-                (item) => `
-            <button class="home-card home-card--project" data-project="${escape(item.id)}">
-              <div class="home-card__head">${projectIcon(item)}<span class="home-card__title">${escape(item.title)}</span></div>
-              <div class="home-card__meta">${escape(plural(item.sessions, "session"))}${item.running ? ` · ${escape(t("{count} running", { count: item.running }))}` : ""}</div>
-            </button>`,
-              )
-              .join("")}</div>`
-          : `<p class="home-none">${escape(t("Open a folder to add a project."))}</p>`,
-        state.projects.length,
-      )}
     </div>`;
 }
 
@@ -219,15 +215,14 @@ export function dashboardView() {
     ["Not running", "stopped", sessions.filter((item) => !isRunning(item.id))],
   ];
   return `
-    <div class="home" data-scroll="dashboard">
-      <div class="home__head">
-        <h1 class="home__greeting">${escape(t("Agent Dashboard"))}</h1>
+    <div class="page home" data-scroll="dashboard">
+      <div class="page__head">
+        <h1>${escape(t("Agent Dashboard"))}</h1>
+        <span class="section__spacer"></span>
         <input id="dashboard-filter" class="home__filter" type="search" placeholder="${escape(t("Filter sessions and projects"))}"
                value="${escape(state.dashboardFilter ?? "")}" spellcheck="false" />
-        <span class="section__spacer"></span>
-        ${button({ label: t("Home"), icon: "home", action: "home" })}
       </div>
-      <div class="board board--dashboard">
+      <div class="board board--dashboard" data-scroll="dashboard-board">
         ${columns
           .map(
             ([title, tone, items]) => `
@@ -237,7 +232,7 @@ export function dashboardView() {
               <span class="board__title">${escape(t(title))}</span>
               <span class="board__count">${items.length}</span>
             </div>
-            <div class="board__cards">${items.length ? items.map(sessionCard).join("") : `<div class="board__empty">${escape(t("None"))}</div>`}</div>
+            <div class="board__cards">${items.length ? items.map(sessionCard).join("") : `<div class="none">${escape(t("Empty"))}</div>`}</div>
           </div>`,
           )
           .join("")}

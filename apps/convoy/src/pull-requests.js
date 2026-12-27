@@ -70,7 +70,7 @@ function threadRow(dialog, thread) {
     </li>`;
 }
 
-export function prDialog(dialog) {
+export function prBody(dialog) {
   const view = dialog.view;
   const pr = view?.pr;
   let body;
@@ -78,7 +78,10 @@ export function prDialog(dialog) {
     body = `<p class="modal__hint">${escape(t("Reading the pull request…"))}</p>`;
   } else if (!view?.url) {
     body = `<p class="modal__hint">${escape(t("No pull request is linked to this session yet."))}</p>
-      ${button({ label: t("Find the pull request of this branch"), kind: "primary", action: "pr-find" })}`;
+      <div class="tools__acts">
+        ${dialog.owner === "session" ? button({ label: t("Open a pull request"), icon: "pull", action: "pr-create" }) : ""}
+        ${button({ label: t("Find the pull request of this branch"), kind: "quiet", action: "pr-find" })}
+      </div>`;
   } else {
     const [words, tone] = SUMMARIES[view.summary] ?? ["Not read yet", "idle"];
     const open = (pr?.threads ?? []).filter((thread) => !thread.resolved && !thread.outdated);
@@ -115,18 +118,17 @@ export function prDialog(dialog) {
           : ""
       }`;
   }
-  const count = dialog.picked.size;
-  return modal({
-    title: t("Pull request"),
-    hint: dialog.title,
-    wide: true,
-    body,
-    foot: `
-      ${view?.url ? button({ label: dialog.loading ? t("Reading…") : t("Refresh"), icon: "refresh", action: "pr-refresh", disabled: dialog.loading }) : ""}
-      ${button({ label: t("Close"), data: { dismiss: "1" } })}
-      ${view?.pr ? button({ label: count ? t("Send {count} to the agent", { count }) : t("Send to the agent"), kind: "primary", action: "pr-send", disabled: !count || dialog.busy }) : ""}`,
-  });
+  return body;
 }
+
+export function prFoot(dialog) {
+  const count = dialog.picked.size;
+  return `
+      ${dialog.view?.url ? button({ label: dialog.loading ? t("Reading…") : t("Refresh"), icon: "refresh", kind: "quiet", action: "pr-refresh", disabled: dialog.loading }) : ""}
+      ${dialog.view?.pr ? button({ label: count ? t("Send {count} to the agent", { count }) : t("Send to the agent"), kind: "primary", action: "pr-send", disabled: !count || dialog.busy }) : ""}`;
+}
+
+export const prDialog = (dialog) => modal({ title: t("Pull request"), hint: dialog.title, wide: true, body: prBody(dialog), foot: prFoot(dialog) });
 
 export function installPullRequests({ render, openModal, applyPipeline }) {
   state.prSummaries = {};
@@ -146,11 +148,15 @@ export function installPullRequests({ render, openModal, applyPipeline }) {
     for (const thread of pr.threads) if (!thread.resolved && !thread.outdated) dialog.picked.add(`thread:${thread.id}`);
   }
 
+  /// Whether a request being read is still on screen: a task's in a window, a
+  /// session's in the panel beside it.
+  const shown = (dialog) => state.dialog === dialog || state.beside?.pr === dialog;
+
   async function load(dialog, refresh) {
     dialog.loading = true;
     render();
     const result = await attempt("pr_show", { owner: dialog.owner, id: dialog.id, refresh });
-    if (state.dialog !== dialog) return;
+    if (!shown(dialog)) return;
     dialog.loading = false;
     if (result.ok) {
       dialog.view = result.value;
@@ -161,12 +167,13 @@ export function installPullRequests({ render, openModal, applyPipeline }) {
     render();
   }
 
-  function open(owner, id, title) {
+  const begin = (owner, id, title) => {
     const dialog = { kind: "pr", owner, id, title, loading: true, view: null, picked: new Set(), logs: {} };
-    openModal(dialog);
     // Shown at once from what was last read, then read again.
-    load(dialog, false).then(() => state.dialog === dialog && dialog.view?.url && load(dialog, true));
-  }
+    queueMicrotask(() => load(dialog, false).then(() => shown(dialog) && dialog.view?.url && load(dialog, true)));
+    return dialog;
+  };
+  const open = (owner, id, title) => openModal(begin(owner, id, title));
 
   async function onClick(target) {
     const data = target.dataset ?? {};
@@ -178,8 +185,8 @@ export function installPullRequests({ render, openModal, applyPipeline }) {
       open(data.prOwner, id, title);
       return true;
     }
-    const dialog = state.dialog;
-    if (dialog?.kind !== "pr" || !data.action?.startsWith("pr-")) return false;
+    const dialog = state.dialog?.kind === "pr" ? state.dialog : state.beside?.pr;
+    if (!dialog || !data.action?.startsWith("pr-")) return false;
     switch (data.action) {
       case "pr-refresh":
         await load(dialog, true);
@@ -191,13 +198,21 @@ export function installPullRequests({ render, openModal, applyPipeline }) {
         dialog.loading = true;
         render();
         const view = await call("pr_find", { id: dialog.id });
-        if (state.dialog !== dialog) return true;
+        if (!shown(dialog)) return true;
         dialog.loading = false;
         if (view) {
           dialog.view = view;
           pickAll(dialog);
         }
         render();
+        return true;
+      }
+      case "pr-create": {
+        target.disabled = true;
+        const url = await call("pr_create", { id: dialog.id });
+        if (url) toast(url);
+        await load(dialog, false);
+        if (url && !dialog.view?.url) return onClick({ dataset: { action: "pr-find" } });
         return true;
       }
       case "pr-pick":
@@ -223,7 +238,7 @@ export function installPullRequests({ render, openModal, applyPipeline }) {
         dialog.logs[name] = null;
         render();
         const result = await attempt("pr_log", { owner: dialog.owner, id: dialog.id, check: name });
-        if (state.dialog !== dialog) return true;
+        if (!shown(dialog)) return true;
         dialog.logs[name] = result.ok ? result.value || t("The log is empty.") : result.error;
         render();
         return true;
@@ -274,5 +289,5 @@ export function installPullRequests({ render, openModal, applyPipeline }) {
     }
   }
 
-  return { open, onClick, tick, loadSummaries };
+  return { open, begin, onClick, tick, loadSummaries };
 }

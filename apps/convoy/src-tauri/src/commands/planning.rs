@@ -82,6 +82,10 @@ pub struct TaskView {
     pub extra_projects: Vec<String>,
     pub extra_checkouts: Vec<convoy_core::model::ExtraCheckout>,
     pub extra_pr_urls: Vec<String>,
+    /// Who does each of its stages, by role, and which of them it chose
+    /// itself rather than its project.
+    pub stages: std::collections::BTreeMap<convoy_core::model::Role, super::agents::StageAgentView>,
+    pub own_stages: Vec<convoy_core::model::Role>,
 }
 
 fn task_view(state: &convoy_core::model::State, task: &convoy_core::model::Task) -> TaskView {
@@ -138,6 +142,11 @@ fn task_view(state: &convoy_core::model::State, task: &convoy_core::model::Task)
         extra_projects: task.extra_projects.clone(),
         extra_checkouts: task.extra_checkouts.clone(),
         extra_pr_urls: task.extra_pr_urls.clone(),
+        stages: convoy_core::stage_agent::all(state, task)
+            .into_iter()
+            .map(|(role, who)| (role, super::agents::stage_view(&state.profiles, who)))
+            .collect(),
+        own_stages: task.stages.keys().copied().collect(),
         blocked_by: convoy_core::queue::blocked_by(state, task)
             .into_iter()
             .map(|other| other.title.clone())
@@ -420,12 +429,14 @@ pub fn task_auto_retry(
 
 /// Writes the brief from the approved specification and the task, and returns
 /// the session it belongs to. A task planned first gets its planner instead,
-/// until its plan is approved.
+/// until its plan is approved. A `note` is what the person adds to the brief,
+/// or says next to a session that has begun.
 #[tauri::command]
 pub async fn task_prepare(
     id: String,
     profile_id: Option<String>,
     by: Option<String>,
+    note: Option<String>,
     workspace: State<'_, Workspace>,
     terminals: State<'_, std::sync::Arc<crate::pty::Terminals>>,
     chats: State<'_, std::sync::Arc<crate::chat::Chats>>,
@@ -443,6 +454,9 @@ pub async fn task_prepare(
     // itself when it readied the task.
     if let Some(by) = by.filter(|by| by == "you" || by == "queue") {
         workspace.act(|core| convoy_core::retry::mark_started_by(core, &id, &by))?;
+    }
+    if let Some(note) = note.filter(|note| !note.trim().is_empty()) {
+        workspace.act(|core| core.add_note(&session, &note).map(|_| ()))?;
     }
     // A new builder in a project that gives each task a worktree gets one,
     // set up, before it starts.

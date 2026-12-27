@@ -94,7 +94,7 @@ test("Catppuccin comes in all four flavours, Latte light and the rest dark", () 
 });
 
 test("Convoy's own look stays in tokens.css", () => {
-  for (const id of Object.values(DEFAULT_THEME)) {
+  for (const id of ["convoy-light", "convoy-dark"]) {
     assert.deepEqual(uiVariables(themeFor(id.endsWith("light") ? "light" : "dark", id)), {});
   }
 });

@@ -121,7 +121,7 @@ pub fn begin(workspace: &mut Workspace, task_id: &str) -> Result<Plan> {
         task.status != TaskStatus::Building,
         "Stop the task's session before testing it."
     );
-    let project = crate::project_file::effective(workspace.project(&task.project_id)?);
+    let project = crate::stage_agent::project_for(workspace.project(&task.project_id)?, &task);
     ensure!(
         configured(&project),
         "Set up test commands or a QA agent in the project's settings first."
@@ -302,7 +302,8 @@ pub fn record_checks(
         task.qa.as_ref().is_some_and(|run| run.id == run_id),
         "A newer QA run replaced this one."
     );
-    let agent = workspace.project(&task.project_id)?.qa_agent;
+    let agent =
+        crate::stage_agent::project_for(workspace.project(&task.project_id)?, &task).qa_agent;
     let failure = checks.iter().find(|check| !check.ok).map(|check| {
         format!(
             "The check `{}` failed{}.\n\n```\n{}\n```",
@@ -445,14 +446,10 @@ pub fn handoff(
     let task = find(workspace, task_id)?;
     let title = head(&format!("QA: {}", task.title), 200).to_string();
     let mut input = NewSession::new(task.project_id.clone(), agent, title);
-    // An ACP QA agent is the one the project names, and the account it
-    // runs on is the project's too.
-    let project = &crate::project_file::effective(workspace.project(&task.project_id)?);
-    if agent == Agent::Acp {
-        input.acp_agent = project.qa_acp_agent.clone();
-    }
-    if project.qa_agent == Some(agent) {
-        input.profile_id = project.qa_profile.clone();
+    // Its account, model and effort are those of the stage's agent.
+    let who = crate::stage_agent::of_task(workspace, &task, crate::model::Role::Qa);
+    if who.agent == agent {
+        who.give(&mut input);
     }
     input.prompt = prompt;
     input.qa_of = Some(task_id.to_string());

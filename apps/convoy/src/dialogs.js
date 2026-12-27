@@ -17,16 +17,16 @@ import { markdown } from "./markdown.js";
 import { TASK_MODES, agentName } from "./task-defaults.js";
 import { phaseLine, syncState, syncSummary } from "./views-planning.js";
 import { when } from "./views-history.js";
-import { chatOffered, isRunning, phaseOf, sessionState, state, project, session } from "./state.js";
+import { isRunning, phaseOf, sessionState, state, project, session } from "./state.js";
 import { sessionLabel } from "./session-state.js";
 import { agentIcon, icons } from "./icons.js";
 import { t } from "./i18n.js";
 import { automationEditor } from "./views-automations.js";
 import { installedAgents } from "./onboarding.js";
-import { agentOptions, hasTerminal, isAcp, isProviderAccount, pickedAgent } from "./agents.js";
+import { agentOptions, isAcp, isProviderAccount, pickedAgent } from "./agents.js";
 import { SPECS } from "./views-docs.js";
 import { autoSkills, skillEditor, skillImport, skillPicker } from "./views-skills.js";
-import { turnBackDialog, turnsDialog } from "./turns.js";
+import { turnBackDialog } from "./turns.js";
 import { prDialog } from "./pull-requests.js";
 import { mcpAskDialog, mcpDialog } from "./mcp-connect.js";
 import { handoffDialog } from "./handoff.js";
@@ -55,7 +55,7 @@ export function dialogView() {
 }
 
 const foot = (confirmLabel, action, kind = "primary") => `
-  ${button({ label: t("Cancel"), data: { dismiss: "1" } })}
+  ${button({ label: t("Cancel"), data: { dismiss: "1" }, kind: "quiet" })}
   ${button({ label: confirmLabel, action, kind })}`;
 
 // ---------------------------------------------------------------- sessions --
@@ -148,119 +148,32 @@ function knowledgeField(dialog) {
   );
 }
 
-function newSession(dialog) {
-  const target = state.projects.find((item) => item.id === dialog.projectId);
-  const refs = dialog.refs ?? [];
-  const agentLabel = agentName(dialog.agent);
-  const yolo = !!state.settings[`yolo_${dialog.agent}`];
-  const worktree = dialog.repo
-    ? `<div class="sheet-box">
-        ${setting(
-          t("Isolated git worktree"),
-          t("Own checkout and branch, so parallel sessions never touch each other's files."),
-          toggle("worktree", dialog.worktree, t("Isolated git worktree")),
-          "worktree",
-        )}
-        ${
-          dialog.worktree
-            ? `<div class="field-row">
-                ${field(
-                  t("Create from"),
-                  `<input id="draft-base" list="draft-refs" value="${escape(dialog.base)}"
-                          placeholder="${escape(dialog.defaultBase || t("current branch"))}" spellcheck="false" />
-                   <datalist id="draft-refs">${refs
-                     .map((ref) => `<option value="${escape(ref.replace(/^tag:/, ""))}">${escape(t(ref.startsWith("tag:") ? "tag" : ref.startsWith("origin/") ? "remote" : "branch"))}</option>`)
-                     .join("")}</datalist>`,
-                )}
-                ${field(t("Branch"), textInput("draft-branch", dialog.branch, "branch-name"))}
-              </div>`
-            : ""
-        }
-      </div>`
-    : "";
-  const advanced = dialog.advanced
-    ? `<div class="sheet-box">
-        ${field(t("Note"), textInput("draft-notes", dialog.notes, t("Where you left off, links, context for later")))}
-        ${
-          dialog.repo && dialog.worktree
-            ? field(
-                t("Worktree setup"),
-                `${choice("setup", [["run", t("Run")], ["skip", t("Skip")]], dialog.setup)}
-                 ${
-                   dialog.setupPreview
-                     ? `<pre class="sheet-preview" data-scroll="setup-preview">${escape(dialog.setupPreview)}</pre>`
-                     : `<span class="field__note">${escape(t("None configured. Add it in Project settings or Settings → Worktrees."))}</span>`
-                 }`,
-              )
-            : ""
-        }
-        ${setting(t("Keep this dialog open to create more"), "", toggle("keepOpen", dialog.keepOpen, t("Keep open")))}
-      </div>`
-    : "";
-  const more = `
-      ${field(
-        t("Project"),
-        select("draft-project", state.projects.map((item) => [item.id, item.title]), dialog.projectId),
-      )}
-      ${field(t("Name (optional)"), textInput("draft-title", dialog.title, t("Leave empty to name it after the first message")))}
+/// What a new session can be given besides what the start page asks.
+const newSession = (dialog) =>
+  modal({
+    title: t("Name, notes and more"),
+    hint: t("For the session on the start page. Nothing here is required."),
+    body: `
+      ${field(t("Name"), textInput("draft-title", dialog.title, t("Leave empty to name it after the first message")))}
+      ${field(t("Note"), textInput("draft-notes", dialog.notes, t("Where you left off, links, context for later")))}
+      ${dialog.repo && dialog.worktree ? field(t("Branch"), textInput("draft-branch", dialog.branch, "branch-name")) : ""}
       ${
-        // With the chat off only an ACP agent has a choice to make.
-        chatOffered() || isAcp(dialog.agent)
+        dialog.repo && dialog.worktree && dialog.setupPreview
           ? field(
-              t("Open in"),
-              hasTerminal(dialog.agent)
-                ? choice("view", [["chat", t("Chat")], ["terminal", t("Terminal")]], dialog.view ?? "terminal")
-                : choice("view", [["chat", t("Chat")]], "chat"),
+              t("Worktree setup"),
+              `${choice("setup", [["run", t("Run")], ["skip", t("Skip")]], dialog.setup)}
+               <pre class="sheet-preview" data-scroll="setup-preview">${escape(dialog.setupPreview)}</pre>`,
             )
           : ""
       }
-      ${worktree}
-      ${skillPicker(dialog.skills ?? [], dialog.agent, dialog.projectId)}
-      <div class="sheet-box sheet-box--manager">
-        ${setting(
-          t("Supervises the other sessions"),
-          t("Every session already knows the others in its project. This one also follows every project, starts and stops their queues and marks tasks done."),
-          toggle("supervisor", dialog.supervisor, t("Supervisor")),
-        )}
-      </div>
-      ${
-        // An ACP agent signs in its own way and lists its models once its
-        // chat opens, where they can be switched.
-        isAcp(dialog.agent)
-          ? `<p class="modal__hint">${escape(t("This agent signs in its own way and lists its models once its chat opens."))}</p>`
-          : `${isProviderAccount(dialog.account) ? `<p class="modal__hint">${escape(t("Claude Code, running on DeepSeek with the key from Settings → Agents."))}</p>` : field(t("Account"), select("draft-account", accountOptions(dialog.agent), dialog.account ?? ""))}
-      <div class="field-row">
-        ${field(t("Model"), modelSelect("draft-model", dialog.agent, dialog.account ?? "", dialog.model ?? ""))}
-        ${field(t("Effort"), effortSelect("draft-effort", dialog.agent, dialog.account ?? "", dialog.model ?? "", dialog.effort ?? ""))}
-      </div>`
-      }
-      ${knowledgeField(dialog)}
-      <button class="sheet-disclosure" data-toggle="advanced" aria-expanded="${!!dialog.advanced}">
-        ${dialog.advanced ? "▾" : "▸"} ${escape(t("Advanced"))}
-      </button>
-      ${advanced}`;
-  return modal({
-    title: t("New session"),
-    hint: target ? t("In {project}", { project: target.title }) : "",
-    body: `
-      ${field(t("Agent"), agentPicker(dialog, dialog.account))}
-      ${field(
-        t("First message (optional)"),
-        textArea("draft-prompt", dialog.prompt, t("Sent once, when the agent starts. Resuming never replays it.")),
-      )}
-      ${
-        dialog.more
-          ? more
-          : `<button class="sheet-disclosure" data-toggle="more" aria-expanded="false">▸ ${escape(t("More options"))}</button>`
-      }`,
-    note: escape(
-      yolo
-        ? t("Starts without permission prompts (Yolo is on in Settings → Agents).")
-        : t("Uses your installed agent, its login and its approval settings."),
-    ),
-    foot: foot(dialog.busy ? t("Starting…") : t("Start {agent}", { agent: agentLabel }), "create-session"),
+      ${dialog.projectId ? knowledgeField(dialog) : ""}
+      ${setting(
+        t("Supervises the other sessions"),
+        t("Every session already knows the others in its project. This one also follows every project, starts and stops their queues and marks tasks done."),
+        toggle("supervisor", dialog.supervisor, t("Supervisor")),
+      )}`,
+    foot: button({ label: t("Done"), action: "start-more-done", kind: "primary" }),
   });
-}
 
 const editSession = (dialog) =>
   modal({
@@ -389,7 +302,7 @@ const removeAllProjects = (dialog) =>
           : ""
       }`,
     foot: `
-      ${button({ label: t("Cancel"), data: { dismiss: "1" } })}
+      ${button({ label: t("Cancel"), kind: "quiet", data: { dismiss: "1" } })}
       ${button({ label: t("Remove all"), action: "confirm-remove-all-projects", kind: "danger-solid", disabled: dialog.running > 0 })}`,
   });
 
@@ -598,7 +511,7 @@ const specForm = (dialog) =>
       ${field(t("Plan"), textArea("spec-plan", dialog.plan, "", 4))}
       ${dialog.id ? specWork(dialog) : ""}`,
     foot: `
-      ${button({ label: t("Cancel"), data: { dismiss: "1" } })}
+      ${button({ label: t("Cancel"), kind: "quiet", data: { dismiss: "1" } })}
       ${dialog.id ? button({ label: t("Convert to file"), icon: "doc", action: "spec-to-file", title: t("Write it to .specdesk/specs in the repository") }) : ""}
       ${dialog.id ? button({ label: t("New task for this spec"), icon: "plus", action: "spec-new-task" }) : ""}
       ${dialog.id && !dialog.approved ? button({ label: t("Approve revision"), action: "approve-spec" }) : ""}
@@ -729,17 +642,6 @@ function attachmentList(dialog) {
     </div>`;
 }
 
-/// The steps a task will go through, as the form is set: the line a new
-/// task shows instead of every option.
-const taskSteps = (dialog, project) =>
-  [
-    dialog.plan_first && "Plan",
-    "Build",
-    dialog.auto_review && "Review",
-    project?.qa_auto && "Test",
-    dialog.mode === "pr" ? "Pull request" : dialog.mode === "push" ? "Push" : null,
-  ].filter(Boolean);
-
 const taskForm = (dialog) => {
   const specs = state.planning?.specs ?? [];
   const projectId = dialog.project_id ?? state.projectId;
@@ -749,12 +651,10 @@ const taskForm = (dialog) => {
   const specFiles = state.docs?.projectId === projectId ? state.docs.files.filter((file) => file.startsWith(SPECS)) : [];
   // A new task starts with the automatic skills.
   if (!Array.isArray(dialog.skills)) dialog.skills = autoSkills(dialog.agent, projectId);
-  // A new task asks for a title and what to do; the rest follows the
-  // project's settings until More options is opened. Editing shows it all.
+  // A new task asks what to do and when it is done; who does it and how
+  // follows the project's settings. The rest is under More options.
   const more = !!dialog.id || !!dialog.more;
-  const runLabel = dialog.plan_first && dialog.plan?.status !== "approved" ? t("Plan now") : t("Run now");
   const options = `
-      ${field(t("Agent"), agentPicker(dialog, dialog.profile_id))}
       ${skillPicker(dialog.skills, dialog.agent, projectId)}
       ${
         // A list, not a row of buttons: a project may have a hundred specs.
@@ -812,55 +712,20 @@ const taskForm = (dialog) => {
         dialog.id || dialog.findings
           ? field(t("Reviewer's findings"), textArea("task-findings", dialog.findings, "", 3))
           : ""
-      }
-      <button class="sheet-disclosure" data-toggle="advanced" aria-expanded="${!!dialog.advanced}">
-        ${dialog.advanced ? "▾" : "▸"} ${escape(t("Advanced"))}
-      </button>
-      ${
-        dialog.advanced
-          ? `<div class="sheet-box"><div class="field-row">
-               ${field(t("Model"), modelSelect("task-model", dialog.agent, dialog.profile_id ?? "", dialog.model ?? ""))}
-               ${field(t("Effort"), effortSelect("task-effort", dialog.agent, dialog.profile_id ?? "", dialog.model ?? "", dialog.effort ?? ""))}
-             </div>
-             ${isProviderAccount(dialog.profile_id) || isAcp(dialog.agent) ? "" : field(t("Account"), select("task-account", accountOptions(dialog.agent), dialog.profile_id ?? ""))}
-             </div>`
-          : ""
       }`;
   return modal({
-    title: dialog.id ? t("Edit task") : t("New task"),
-    hint: dialog.id ? phaseLine(phaseOf(dialog)) : project && !dialog.pickProject ? t("In {project}", { project: project.title }) : "",
-    wide: true,
+    title: dialog.id ? t("Edit task") : project && !dialog.pickProject ? t("New task, {project}", { project: project.title }) : t("New task"),
     body: `
       ${
         dialog.pickProject && !dialog.id
           ? field(t("Project"), select("task-project", state.projects.filter((item) => !item.is_group).map((item) => [item.id, item.title]), projectId))
           : ""
       }
-      ${field(t("Title"), textInput("task-title", dialog.title, t("e.g. Fix the login error when a password has a space")))}
-      ${field(
-        t("Details"),
-        textArea("task-details", dialog.details, t("What to change, where, and how to know it is done. Optional for a small task."), 4),
-      )}
-      ${
-        more
-          ? options
-          : `<div class="task-summary">
-               <span class="task-summary__text">${escape(agentName(dialog.agent))} · ${taskSteps(dialog, project)
-                 .map((step) => escape(t(step)))
-                 .join(" → ")}</span>
-               <button class="sheet-disclosure" data-toggle="more" aria-expanded="false">▸ ${escape(t("More options"))}</button>
-             </div>`
-      }`,
-    foot: dialog.id
-      ? `
-      ${button({ icon: "trash", kind: "quiet", title: t("Delete task"), action: "delete-task", disabled: phaseOf(dialog).phase === "working" })}
-      ${button({ label: t("Cancel"), data: { dismiss: "1" } })}
-      ${["queued", "failed", "changes", "attention"].includes(dialog.status) ? button({ label: runLabel, icon: "play", action: "run-task-now" }) : ""}
-      ${button({ label: t("Save"), action: "save-task", kind: "primary" })}`
-      : `
-      ${button({ label: t("Cancel"), data: { dismiss: "1" } })}
-      ${button({ label: t("Save for later"), action: "save-task" })}
-      ${button({ label: runLabel, icon: "play", action: "run-task-now", kind: "primary" })}`,
+      ${field(t("Title"), textInput("task-title", dialog.title))}
+      ${field(t("What needs doing"), textArea("task-details", dialog.details, "", 4))}
+      ${field(t("Done when (one condition per line)"), textArea("task-criteria", dialog.criteria ?? "", "", 3))}
+      ${more ? options : `<button class="sheet-disclosure" data-toggle="more" aria-expanded="false">${icons.chevronRight}${escape(t("More options"))}</button>`}`,
+    foot: foot(dialog.id ? t("Save") : t("Add to the queue"), "save-task"),
   });
 };
 
@@ -1136,6 +1001,7 @@ const palette = (dialog) => `
   <div class="scrim" data-dismiss="1">
     <div class="modal modal--palette" role="dialog" aria-modal="true" aria-label="${escape(t("Commands"))}">
       <div class="palette__search">
+        ${icons.search}
         <input id="palette-input" type="search"
                placeholder="${escape(
                  dialog.mode === "terminals"
@@ -1144,7 +1010,7 @@ const palette = (dialog) => `
                      ? t("Send a quick command to this terminal…")
                      : dialog.mode === "search"
                        ? t("Search sessions, projects and what was said…")
-                       : t("Jump to a session or project, or run a command…"),
+                       : t("What to do, or where to go?"),
                )}"
                value="${escape(dialog.query)}" spellcheck="false" />
       </div>
@@ -1154,14 +1020,14 @@ const palette = (dialog) => `
             ? dialog.results
                 .map(
                   (entry, index) => `
-          <button class="palette__row${index === dialog.index ? " palette__row--on" : ""}"
-                  data-palette="${index}">
+          ${entry.group && entry.group !== dialog.results[index - 1]?.group ? `<div class="menu__caption">${escape(t(entry.group))}</div>` : ""}
+          <button class="palette__row${index === dialog.index ? " palette__row--on" : ""}" data-palette="${index}">
             <span class="palette__text">
-              <span class="palette__title">${entry.needsYou ? '<span class="dot dot--waiting"></span>' : entry.running ? '<span class="dot dot--running"></span>' : ""}${escape(entry.title)}</span>
-              ${entry.subtitle ? `<span class="palette__subtitle">${marked(entry.subtitle, entry.mark)}</span>` : ""}
+              <span class="palette__title">${escape(entry.title)}</span>
+              ${entry.mark ? `<span class="palette__subtitle">${marked(entry.subtitle, entry.mark)}</span>` : ""}
               ${entry.detail ? `<span class="palette__subtitle palette__detail">${escape(entry.detail)}</span>` : ""}
             </span>
-            <span class="palette__kind">${escape(entry.shortcut || t(entry.kind))}</span>
+            <span class="palette__kind">${escape(entry.shortcut || (entry.note ?? (entry.group ? "" : entry.subtitle || t(entry.kind))))}</span>
           </button>`,
                 )
                 .join("") + (dialog.searching ? `<div class="menu__empty palette__searching" role="status">${escape(t("Searching conversations…"))}</div>` : "")
@@ -1212,7 +1078,7 @@ function splitPicker(dialog) {
              .join("")}
          </div>`
       : `<p class="modal__hint">${escape(t("There is no other session."))}</p>`,
-    foot: button({ label: t("Cancel"), data: { dismiss: "1" } }),
+    foot: button({ label: t("Cancel"), kind: "quiet", data: { dismiss: "1" } }),
   });
 }
 
@@ -1286,7 +1152,7 @@ function macosImport(dialog) {
       )}
       ${warnings ? `<ul class="import-warnings">${warnings}</ul>` : ""}`,
     foot: `
-      ${button({ label: dialog.offer ? t("Not now") : t("Cancel"), data: { dismiss: "1" } })}
+      ${button({ label: dialog.offer ? t("Not now") : t("Cancel"), kind: "quiet", data: { dismiss: "1" } })}
       ${button({ label: dialog.busy ? t("Importing…") : t("Import"), action: "macos-import-run", kind: "primary", disabled: dialog.busy })}`,
   });
 }
@@ -1439,7 +1305,7 @@ function historySweep(dialog) {
     wide: true,
     body,
     foot: `
-      ${button({ label: t("Cancel"), data: { dismiss: "1" } })}
+      ${button({ label: t("Cancel"), kind: "quiet", data: { dismiss: "1" } })}
       ${button({
         label: dialog.busy ? t("Importing…") : t("Import {count}", { count }),
         action: "history-sweep-run",
@@ -1486,7 +1352,6 @@ const VIEWS = {
   automation: automationEditor,
   skill: skillEditor,
   "skill-import": skillImport,
-  turns: turnsDialog,
   "turn-back": turnBackDialog,
   pr: prDialog,
   mcp: mcpDialog,

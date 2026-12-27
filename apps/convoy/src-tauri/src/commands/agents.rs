@@ -22,6 +22,72 @@ pub fn resolve(
     workspace.act(|core| convoy_core::provider::api::resolve_key(&core.state().profiles, key))
 }
 
+/// Who does a stage, as the window names agents.
+#[derive(Serialize, serde::Deserialize)]
+pub struct StageAgentView {
+    pub agent: String,
+    #[serde(default)]
+    pub profile_id: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
+}
+
+pub fn stage_view(
+    profiles: &[convoy_core::model::Profile],
+    who: convoy_core::stage_agent::StageAgent,
+) -> StageAgentView {
+    StageAgentView {
+        agent: convoy_core::provider::api::role_key(
+            profiles,
+            who.agent,
+            who.acp_agent.as_deref(),
+            who.profile_id.as_deref(),
+        ),
+        profile_id: who.profile_id,
+        model: who.model,
+        effort: who.effort,
+    }
+}
+
+/// Sets who does a stage, `plan` to `docs`, of a task or, with none named,
+/// of a project's tasks. No `who` goes back to the default.
+#[tauri::command]
+pub fn stage_agent_set(
+    project_id: Option<String>,
+    task_id: Option<String>,
+    role: convoy_core::model::Role,
+    who: Option<StageAgentView>,
+    workspace: State<'_, Workspace>,
+) -> Result<(), String> {
+    let who = match who {
+        Some(who) => {
+            let (agent, acp_agent, key_profile) = resolve(&workspace, &who.agent)?;
+            Some(convoy_core::stage_agent::StageAgent {
+                agent,
+                acp_agent,
+                profile_id: key_profile.or(who.profile_id),
+                model: who.model,
+                effort: who.effort,
+            })
+        }
+        None => None,
+    };
+    workspace.act(|workspace| {
+        match (task_id, project_id) {
+            (Some(id), _) => workspace.set_task_stage(&id, role, who),
+            (None, Some(id)) => workspace.set_project_stage(&id, role, who),
+            (None, None) => {
+                return Err(convoy_core::ConvoyError::message(
+                    "Name a project or a task.",
+                ))
+            }
+        }
+        .map(|_| ())
+    })
+}
+
 #[derive(Serialize)]
 pub struct AcpAgentView {
     /// `acp:<id>`, as sessions and tasks name it.

@@ -11,12 +11,35 @@ fn root(workspace: &Workspace, project_id: &str) -> Result<PathBuf, String> {
     workspace.act(|core| Ok(core.project(project_id)?.path.clone()))
 }
 
+#[derive(Serialize)]
+pub struct DocFile {
+    pub path: String,
+    /// When it was last written, in ms.
+    pub at: Option<u64>,
+}
+
 #[tauri::command]
 pub fn docs_list(
     project_id: String,
     workspace: State<'_, Workspace>,
-) -> Result<Vec<String>, String> {
-    Ok(convoy_core::docs::files(&root(&workspace, &project_id)?))
+) -> Result<Vec<DocFile>, String> {
+    let root = root(&workspace, &project_id)?;
+    let at = |path: &str| {
+        let written = root.join(path).metadata().ok()?.modified().ok()?;
+        Some(
+            written
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?
+                .as_millis() as u64,
+        )
+    };
+    Ok(convoy_core::docs::files(&root)
+        .into_iter()
+        .map(|path| DocFile {
+            at: at(&path),
+            path,
+        })
+        .collect())
 }
 
 #[tauri::command]

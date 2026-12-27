@@ -389,3 +389,9 @@ fn a_message_is_sent_only_once_the_agent_shows_it() {
     );
     terminals.stop("asks");
 }
+
+#[test]
+fn the_system_names_a_shell_that_is_there() {
+    let shell = convoy_pty::system_shell();
+    assert!(std::path::Path::new(&shell).exists(), "{shell}");
+}

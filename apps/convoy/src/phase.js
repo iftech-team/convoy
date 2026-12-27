@@ -12,14 +12,12 @@
 /// The board's columns, left to right: [key, label, tone].
 export const PHASES = [
   ["todo", "To do", "idle"],
-  ["working", "Working", "running"],
+  ["working", "In progress", "running"],
   ["needs_you", "Needs you", "review"],
   ["ready", "Ready", "testing"],
   ["done", "Done", "done"],
 ];
 
-/// The list's groups, what needs a person first.
-export const LIST_ORDER = ["needs_you", "working", "ready", "todo", "done"];
 
 /// The steps a task can go through, in order: [key, label].
 export const STEPS = [
@@ -170,6 +168,9 @@ function ready(task) {
   return result("ready", step, parts[0][0], parts[0][1], null, { action: "mark-done", parts });
 }
 
+/// The step a task that has not begun, or was stopped, goes to next.
+export const nextStep = (task) => (task.plan_first && task.plan?.status !== "approved" ? "plan" : "build");
+
 /// Where a task stands. `live.session(id)` answers, for a session the window
 /// knows, `{ running, started, agent }`; without it nothing is called stalled.
 export function taskPhase(task, live = null) {
@@ -187,7 +188,7 @@ export function taskPhase(task, live = null) {
     case "planning":
       return working("plan", "Planning", task.plan?.session_id, live);
     case "queued": {
-      const step = task.plan_first && task.plan?.status !== "approved" ? "plan" : "build";
+      const step = nextStep(task);
       if (task.blocked_by?.length) return result("todo", step, "Waits for {tasks}", { tasks: task.blocked_by.join(", ") }, null, { action: "run" });
       if (task.plan?.status === "approved") return result("todo", "build", "Plan approved · waiting to build", {}, null, { action: "run" });
       if (task.plan?.status === "changes_requested") return result("todo", "plan", "Task changed · will plan again", {}, null, { action: "run" });
@@ -281,6 +282,17 @@ export const STEP_STATES = {
 /// only run commands, a plain push.
 function stepAgents(task, project) {
   const own = task.agent ?? null;
+  const by = task.stages;
+  if (by) {
+    return {
+      plan: by.plan?.agent,
+      build: by.build?.agent,
+      review: by.review?.agent,
+      test: project?.qa_agent || task.own_stages?.includes("qa") ? by.qa?.agent : null,
+      publish: task.mode === "push" ? null : by.pr?.agent,
+      document: by.docs?.agent,
+    };
+  }
   return {
     plan: own,
     build: own,

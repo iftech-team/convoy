@@ -334,7 +334,7 @@ export const TERMINAL_THEMES = [
     id: "one-dark",
     name: "One Dark",
     kind: "dark",
-    ui: { bg: "#282c34", subtle: "#21252b", sunken: "#1e2227", hover: "#2c313a", active: "#3e4451", border: "#3a3f4b", borderStrong: "#4b5263", text: "#d7dae0", muted: "#abb2bf", faint: "#7f848e", accent: "#4d78cc", accentText: "#61afef" },
+    ui: { bg: "#282c34", subtle: "#21252b", sunken: "#1e2227", hover: "#2f343e", active: "#373d49", border: "#353a45", borderStrong: "#4b5263", text: "#d7dae0", muted: "#a3aab8", faint: "#7f848e", accent: "#4d78cc", accentText: "#7ab8f5" },
     colors: {
       background: "#282c34",
       foreground: "#abb2bf",
@@ -400,7 +400,7 @@ export const TERMINAL_THEMES = [
   },
 ];
 
-export const DEFAULT_THEME = { light: "convoy-light", dark: "convoy-dark" };
+export const DEFAULT_THEME = { light: "convoy-light", dark: "one-dark" };
 
 const KEY = { light: "convoy.terminal.light", dark: "convoy.terminal.dark" };
 

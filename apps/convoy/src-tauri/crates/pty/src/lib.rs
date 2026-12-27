@@ -154,6 +154,15 @@ fn leaves_draft(data: &str) -> Option<bool> {
     }
 }
 
+/// The shell the system has for the user: the one in their account on macOS
+/// and Linux, `%ComSpec%` on Windows. `$SHELL` is left out, since it keeps the
+/// old one until the next login.
+pub fn system_shell() -> String {
+    let mut command = CommandBuilder::new_default_prog();
+    command.env_remove("SHELL");
+    command.get_shell()
+}
+
 #[derive(Default)]
 pub struct Terminals {
     sessions: Mutex<HashMap<String, Session>>,

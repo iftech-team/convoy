@@ -10,10 +10,9 @@ import { anySession, state } from "./state.js";
 import { escape } from "./ui.js";
 import { t } from "./i18n.js";
 import { icons } from "./icons.js";
-import { binding, label } from "./shortcuts.js";
 import { viewOf, waitingApprovals } from "./views-chat.js";
 
-const ASKS = {
+export const ASKS = {
   command: "Run this command?",
   edit: "Make this change?",
   tool: "Use this tool?",
@@ -53,21 +52,6 @@ export function waited(at, now = Date.now()) {
 const domId = (key, part) => `inbox-${key.replace(/[^A-Za-z0-9_-]/g, "_")}-${part}`;
 
 const inline = (text) => escape(text).replace(/`([^`]+)`/g, "<code>$1</code>");
-
-/// The tab bar's button: muted with nothing waiting, a count otherwise.
-export function approvalsButton() {
-  const count = inboxItems().length;
-  const shortcut = binding("approvals");
-  const name = t("Needs you");
-  return `
-    <button class="button button--icon counted inbox-button${count ? " inbox-button--waiting" : ""}" data-action="approvals"
-            aria-pressed="${state.menu?.kind === "approvals"}" aria-haspopup="dialog"
-            aria-label="${escape(count ? t("Needs you: {count} waiting", { count }) : name)}"
-            title="${escape(shortcut ? `${name} (${label(shortcut)})` : name)}">
-      ${icons.approvals}
-      ${count ? `<span class="counted__badge inbox-button__badge">${Math.min(99, count)}</span>` : ""}
-    </button>`;
-}
 
 function where(id) {
   const item = anySession(id);
@@ -153,7 +137,7 @@ function rowHead(row, glyph, jump = false) {
     </div>`;
 }
 
-/// The panel under the tab bar's button. Esc closes it, as any menu.
+/// The panel at the top right. Esc closes it, as any menu.
 export function approvalsPanel() {
   const rows = inboxItems();
   return `

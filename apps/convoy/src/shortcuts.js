@@ -14,13 +14,16 @@ import { t } from "./i18n.js";
 export const SHORTCUTS = [
   ["palette", "mod+k", "Command palette", "General"],
   ["searchAll", "mod+shift+p", "Search sessions and projects", "General"],
-  ["search", "mod+f", "Find in terminal, or find a project", "General"],
-  ["settings", "mod+,", "Settings", "General"],
+  ["search", "mod+f", "Find in terminal, or find anything", "General"],
+  ["settings", "mod+.", "Settings", "General"],
   ["sidebar", "mod+b", "Toggle sidebar", "General"],
+  ["back", "mod+[", "Back", "General"],
+  ["forward", "mod+]", "Forward", "General"],
   ["home", "mod+shift+h", "Home", "General"],
   ["dashboard", "mod+alt+d", "Agent Dashboard", "General"],
   ["usage", "mod+shift+u", "Usage", "General"],
-  ["files", "mod+shift+g", "Files & Changes", "General"],
+  ["files", "mod+shift+d", "Changes", "General"],
+  ["fileList", "mod+shift+f", "Files", "General"],
   ["theme", "mod+alt+t", "Cycle theme", "General"],
   ["wake", "mod+alt+k", "Toggle keep awake", "General"],
   ["newSession", "mod+n", "New session", "Sessions"],
@@ -34,18 +37,20 @@ export const SHORTCUTS = [
   ["foldTabs", "mod+alt+[", "Hide or show this project's tabs", "Sessions"],
   ["foldOtherTabs", "mod+alt+]", "Hide other projects' tabs", "Sessions"],
   ["resume", "mod+shift+r", "Resume session", "Sessions"],
-  ["stop", "mod+.", "Stop session", "Sessions"],
+  ["stop", "mod+alt+.", "Stop session", "Sessions"],
   ["sleep", "mod+alt+z", "Sleep session", "Sessions"],
   ["pin", "mod+alt+p", "Pin or unpin session", "Sessions"],
   ["rename", "mod+alt+e", "Rename session", "Sessions"],
   ["edit", "mod+i", "Edit name and notes", "Sessions"],
   ["review", "mod+alt+r", "Start review", "Sessions"],
-  ["feedback", "mod+shift+b", "Send feedback to builder", "Sessions"],
+  ["browser", "mod+shift+b", "Browser", "Sessions"],
+  ["shell", "mod+j", "Terminal", "Sessions"],
+  ["feedback", "mod+alt+b", "Send feedback to builder", "Sessions"],
   ["quick", "mod+/", "Quick commands", "Sessions"],
   ["split", "mod+\\", "Toggle two panes", "Panes"],
-  ["layout1", "ctrl+shift+1", "One pane", "Panes"],
-  ["layout2", "ctrl+shift+2", "Two panes", "Panes"],
-  ["layout4", "ctrl+shift+4", "Four panes", "Panes"],
+  ["layout1", "ctrl+shift+1", "One session", "Panes"],
+  ["layout2", "ctrl+shift+2", "Two side by side", "Panes"],
+  ["layout4", "ctrl+shift+4", "Four sessions", "Panes"],
   ["paneNext", "mod+alt+right", "Focus next pane", "Panes"],
   ["panePrevious", "mod+alt+left", "Focus previous pane", "Panes"],
   ["paneClose", "mod+shift+w", "Close focused pane", "Panes"],
@@ -97,7 +102,7 @@ export function binding(action) {
 export const valid = (value) =>
   /^(mod\+(ctrl\+)?(alt\+)?(shift\+)?([a-z0-9,./;\[\]\\]|left|right|up|down|tab)|ctrl\+(alt\+)?(shift\+)?([0-9,./;\[\]\\]|left|right|up|down|tab))$/.test(value);
 
-const isMac = () => /mac/i.test(navigator.platform);
+export const isMac = () => /mac/i.test(navigator.platform);
 
 /// The key a press names, independent of what the modifiers type: on a Mac,
 /// Option turns N into "˜" and Shift turns ] into "}", so `event.key` alone

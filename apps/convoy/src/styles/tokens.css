@@ -38,12 +38,12 @@
 
   /* Task and session states. Used as small dots and icons, never as fills. */
   --state-idle: #a0a0aa;
-  --state-running: #3b82f6;
-  --state-review: #f97316;
-  --state-open: #c026d3;
-  --state-testing: #14b8a6;
-  --state-done: #22c55e;
-  --state-failed: #ef4444;
+  --state-running: #2563c9;
+  --state-review: #a8640f;
+  --state-open: #8a4fb0;
+  --state-testing: #0f7a6e;
+  --state-done: #1c7a41;
+  --state-failed: #b3313a;
 
   /* Each state's pill: a soft fill and text dark enough to read on it. The
    * dot keeps the strong colour; a pill always carries the state's name. */
@@ -65,7 +65,7 @@
   /* Text and marks drawn on the accent or a solid state colour. */
   --on-accent: #ffffff;
   /* Behind a dialog. */
-  --scrim: rgba(24, 24, 27, 0.35);
+  --scrim: rgba(24, 24, 27, 0.24);
   /* Stays white in every theme: a QR code must be dark on light to scan. */
   --qr-light: #ffffff;
   /* Behind a web page in the browser, in either theme. */
@@ -75,16 +75,17 @@
    * concentric: a control inside a card is one step rounder than its gap. */
   --radius-2xs: 2px;
   --radius-xs: 4px;
-  --radius-sm: 6px;
+  --radius-sm: 7px;
   --radius: 8px;
-  --radius-lg: 10px;
+  --radius-md: 10px;
+  --radius-lg: 11px;
   --radius-xl: 14px;
   --radius-2xl: 18px;
   --radius-pill: 999px;
 
   --shadow-sm: 0 1px 2px rgba(24, 24, 27, 0.05);
   --shadow: 0 1px 2px rgba(24, 24, 27, 0.04), 0 2px 6px rgba(24, 24, 27, 0.06);
-  --shadow-lg: 0 4px 12px rgba(24, 24, 27, 0.08), 0 1px 3px rgba(24, 24, 27, 0.06);
+  --shadow-lg: 0 10px 34px rgba(24, 24, 27, 0.13), 0 2px 6px rgba(24, 24, 27, 0.07);
   /* Something lifted off the window while it is dragged or hovered over. */
   --shadow-overlay: 0 8px 28px rgb(0 0 0 / 0.28);
   /* Keyboard focus on a field or a control that draws its own. */
@@ -137,6 +138,7 @@
   --text-xl: 18px;
   --text-2xl: 20px;
   --text-3xl: 24px;
+  --text-4xl: 28px;
 
   --weight-normal: 400;
   --weight-medium: 500;
@@ -144,7 +146,7 @@
   --weight-bold: 700;
 
   /* Spacing: 4px steps, with 2px half steps for the dense parts (rows,
-   * chips, the tab bar). The name is the step: --space-2-5 is 10px. */
+   * chips). The name is the step: --space-2-5 is 10px. */
   --space-0-5: 2px;
   --space-1: 4px;
   --space-1-5: 6px;
@@ -164,8 +166,7 @@
   --space-16: 64px;
 
   --header-height: 52px;
-  --status-height: 34px;
-  --sidebar-width: 268px;
+  --sidebar-width: 256px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -192,7 +193,8 @@
 
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 2px 6px rgba(0, 0, 0, 0.35);
-    --shadow-lg: 0 4px 14px rgba(0, 0, 0, 0.45);
+    --shadow-lg: 0 10px 34px rgba(0, 0, 0, 0.38), 0 2px 6px rgba(0, 0, 0, 0.25);
+    --scrim: rgba(12, 14, 18, 0.46);
 
     --term-bg: #131316;
     --term-fg: #d6d6dc;
@@ -202,16 +204,22 @@
     --term-find-active: #b45309;
     --state-idle-soft: #26262c;
     --state-idle-text: #a8a8b3;
+    --state-running: #6aa6e8;
     --state-running-soft: #172338;
     --state-running-text: #8fb8ff;
+    --state-review: #d8b26c;
     --state-review-soft: #33220f;
     --state-review-text: #fdba74;
+    --state-open: #c39bdc;
     --state-open-soft: #2f1733;
     --state-open-text: #f0abfc;
+    --state-testing: #6fc0b4;
     --state-testing-soft: #0f2c2a;
     --state-testing-text: #5eead4;
+    --state-done: #93bf78;
     --state-done-soft: #102a1a;
     --state-done-text: #86efac;
+    --state-failed: #e0858c;
     --state-failed-soft: #331616;
     --state-failed-text: #fca5a5;
   }
@@ -250,7 +258,8 @@
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 2px 6px rgba(0, 0, 0, 0.35);
-  --shadow-lg: 0 4px 14px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 10px 34px rgba(0, 0, 0, 0.38), 0 2px 6px rgba(0, 0, 0, 0.25);
+    --scrim: rgba(12, 14, 18, 0.46);
 
   --term-bg: #131316;
   --term-fg: #d6d6dc;
@@ -260,16 +269,22 @@
   --term-find-active: #b45309;
   --state-idle-soft: #26262c;
   --state-idle-text: #a8a8b3;
+  --state-running: #6aa6e8;
   --state-running-soft: #172338;
   --state-running-text: #8fb8ff;
+  --state-review: #d8b26c;
   --state-review-soft: #33220f;
   --state-review-text: #fdba74;
+  --state-open: #c39bdc;
   --state-open-soft: #2f1733;
   --state-open-text: #f0abfc;
+  --state-testing: #6fc0b4;
   --state-testing-soft: #0f2c2a;
   --state-testing-text: #5eead4;
+  --state-done: #93bf78;
   --state-done-soft: #102a1a;
   --state-done-text: #86efac;
+  --state-failed: #e0858c;
   --state-failed-soft: #331616;
   --state-failed-text: #fca5a5;
 }

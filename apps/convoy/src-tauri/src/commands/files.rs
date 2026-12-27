@@ -19,6 +19,10 @@ pub struct ChangeView {
     pub untracked: bool,
     pub staged: bool,
     pub conflict: bool,
+    /// Lines added and removed since the last commit. None for a new or a
+    /// binary file.
+    pub added: Option<u32>,
+    pub removed: Option<u32>,
 }
 
 #[derive(Serialize)]
@@ -56,6 +60,8 @@ fn view_of(snapshot: Snapshot, directory: String) -> SnapshotView {
             .changes
             .into_iter()
             .map(|change| ChangeView {
+                added: snapshot.counts.get(&change.path).map(|count| count.0),
+                removed: snapshot.counts.get(&change.path).map(|count| count.1),
                 status: format!("{}{}", change.index, change.worktree),
                 staged: change.index != ' ' && change.index != '?',
                 untracked: change.untracked,

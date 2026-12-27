@@ -255,6 +255,8 @@ pub struct ProjectDetail {
     pub convoy_publishes: bool,
     pub pr_cli: String,
     pub qa_environment: String,
+    /// Who does each stage the project names an agent for, by role.
+    pub stages: std::collections::BTreeMap<convoy_core::model::Role, super::agents::StageAgentView>,
 }
 
 #[tauri::command]
@@ -362,6 +364,13 @@ pub fn project_detail(
             convoy_publishes: project.convoy_publishes == Some(true),
             pr_cli: project.pr_cli.clone().unwrap_or_default(),
             qa_environment: project.qa_environment.clone().unwrap_or_default(),
+            stages: Role::ALL
+                .into_iter()
+                .filter_map(|role| {
+                    convoy_core::stage_agent::of_project(project, role)
+                        .map(|who| (role, super::agents::stage_view(profiles, who)))
+                })
+                .collect(),
         })
     })
 }

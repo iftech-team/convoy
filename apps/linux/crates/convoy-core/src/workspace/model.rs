@@ -500,6 +500,9 @@ pub struct Project {
         skip_serializing_if = "Option::is_none"
     )]
     pub qa_environment: Option<String>,
+    /// Who does each stage, with which model and effort: [`crate::stage_agent`].
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub stages: crate::stage_agent::Stages,
     #[serde(flatten)]
     pub unknown: Unknown,
 }
@@ -530,6 +533,14 @@ pub struct Session {
     pub branch: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived: Option<bool>,
+    /// When it last came back from the archive (ISO 8601): being taken out
+    /// counts as use, or it would go straight back.
+    #[serde(
+        rename = "unarchivedAt",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub unarchived_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned: Option<bool>,
     #[serde(
@@ -640,6 +651,7 @@ impl Session {
             notes: None,
             branch: None,
             archived: None,
+            unarchived_at: None,
             pinned: None,
             working_directory: None,
             agent_home: None,
@@ -868,6 +880,9 @@ pub struct Task {
     /// The requests opened in them.
     #[serde(rename = "extraPrURLs", default, skip_serializing_if = "Vec::is_empty")]
     pub extra_pr_urls: Vec<String>,
+    /// Who does a stage of this task where it is not whom its project says: [`crate::stage_agent`].
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub stages: crate::stage_agent::Stages,
     #[serde(flatten)]
     pub unknown: Unknown,
 }
@@ -1053,6 +1068,10 @@ pub struct Settings {
     /// 0 keeps it until its work is finished.
     #[serde(rename = "worktreeIdleDays", default = "default_worktree_idle")]
     pub worktree_idle_days: i64,
+    /// Days without use after which a session moves to the archive by itself;
+    /// see [`crate::cleanup::set_aside`]. 0 leaves that to the person.
+    #[serde(rename = "archiveIdleDays", default = "default_archive_idle")]
+    pub archive_idle_days: i64,
     /// How new sessions are shown: `chat` or `terminal`.
     #[serde(rename = "defaultView", default = "default_view")]
     pub default_view: String,
@@ -1109,6 +1128,10 @@ fn default_git_poll() -> i64 {
 }
 
 fn default_worktree_idle() -> i64 {
+    14
+}
+
+fn default_archive_idle() -> i64 {
     14
 }
 
@@ -1192,6 +1215,7 @@ impl Default for Settings {
             worktree_shared: String::new(),
             chat_view: false,
             worktree_idle_days: default_worktree_idle(),
+            archive_idle_days: default_archive_idle(),
             default_view: default_view(),
             unknown: Map::new(),
         }
@@ -1248,7 +1272,12 @@ pub const SHORTCUT_ACTIONS: &[&str] = &[
     "switcher",
     "reopenTab",
     "home",
+    "back",
+    "forward",
     "dashboard",
+    "fileList",
+    "browser",
+    "shell",
     "projectRefresh",
     "moveTabLeft",
     "moveTabRight",

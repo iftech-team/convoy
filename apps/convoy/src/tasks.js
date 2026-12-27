@@ -5,8 +5,8 @@
 
 import { invoke } from "./transport.js";
 import { t } from "./i18n.js";
-import { plural } from "./ui.js";
-import { agentOptions, pickedAgent } from "./agents.js";
+import { modalHead, plural } from "./ui.js";
+import { agentOptions } from "./agents.js";
 import { catalog, storageNote } from "./integrations-catalog.js";
 import { TASK_MODES, taskModeOf } from "./task-defaults.js";
 
@@ -276,7 +276,7 @@ export function installTasks({ state, escape, icons, call, callDone, toast, rend
     if (!state.integrations.length) {
       return modal(t("Import tasks"), escape(t("In {project}", { project: project()?.title ?? "" })), `
         <p class="empty__text">${escape(t("Add an integration first: an API key or token, a Jira login, or the agent’s own MCP server."))}</p>`,
-        `<button class="button" data-dismiss="1">${escape(t("Cancel"))}</button>
+        `<button class="button button--quiet" data-dismiss="1">${escape(t("Cancel"))}</button>
          <button class="button button--primary" data-action="integrations">${escape(t("Add an integration"))}</button>`);
     }
 
@@ -369,7 +369,7 @@ export function installTasks({ state, escape, icons, call, callDone, toast, rend
       <label class="import__check"><input type="checkbox" id="imp-plan"${draft.planFirst ? " checked" : ""} /> ${escape(t("Plan first"))}</label>
       <label class="import__check"><input type="checkbox" id="imp-run"${draft.runNow ? " checked" : ""} /> ${escape(t("Run immediately"))}</label>
       <span class="section__spacer"></span>
-      <button class="button" data-dismiss="1">${escape(t("Cancel"))}</button>
+      <button class="button button--quiet" data-dismiss="1">${escape(t("Cancel"))}</button>
       <button class="button button--primary" data-action="import-run"${picked.length ? "" : " disabled"}>
         ${draft.runNow ? icons.play : ""} ${escape(t("Import"))}${picked.length ? ` ${picked.length}` : ""}
       </button>`;
@@ -468,30 +468,10 @@ export function installTasks({ state, escape, icons, call, callDone, toast, rend
     return modal(item.id ? t("Edit {tracker} connection", { tracker }) : t("Add {tracker} connection", { tracker }), "", body, foot);
   }
 
-  function taskDialog() {
-    const draft = state.dialog;
-    return modal(t("Agent and model"), escape(draft.title), `
-      <label class="field">
-        <span class="field__label">${escape(t("Agent"))}</span>
-        ${agentSelect('id="task-agent"', draft.agent)}
-      </label>
-      <label class="field">
-        <span class="field__label">${escape(t("Model"))}</span>
-        ${modelInput('id="task-model"', draft.agent, draft.model)}
-        <span class="field__note">${escape(t("Passed as --model; leave empty for the CLI default."))}</span>
-      </label>
-      ${modelList("claude")}${modelList("codex")}${modelList("deepseek")}`,
-      `<button class="button" data-dismiss="1">${escape(t("Cancel"))}</button>
-       <button class="button button--primary" data-action="task-save">${escape(t("Save"))}</button>`);
-  }
-
   const modal = (title, hint, body, foot, extra = "") => `
     <div class="scrim" data-dismiss="1">
       <div class="modal ${extra}" role="dialog" aria-modal="true" aria-label="${escape(title)}">
-        <div class="modal__head">
-          <div class="modal__title">${escape(title)}</div>
-          ${hint ? `<div class="modal__hint">${hint}</div>` : ""}
-        </div>
+        ${modalHead(title, hint)}
         <div class="modal__body" data-scroll="modal">${body}</div>
         <div class="modal__foot">${foot}</div>
       </div>
@@ -505,8 +485,6 @@ export function installTasks({ state, escape, icons, call, callDone, toast, rend
         return integrationsDialog();
       case "connection":
         return connectionDialog();
-      case "task-model":
-        return taskDialog();
       default:
         return null;
     }
@@ -531,11 +509,6 @@ export function installTasks({ state, escape, icons, call, callDone, toast, rend
     if (data.taskRun) return runTask(data.taskRun), true;
     if (data.taskDone) {
       if (await callDone("task_status", { id: data.taskDone, status: "done" })) await loadTasks();
-      return render(), true;
-    }
-    if (data.taskEdit) {
-      const task = state.tasks.find((item) => item.id === data.taskEdit);
-      state.dialog = { kind: "task-model", id: task.id, title: task.title, agent: pickedAgent(task.agent, task.profile_id), model: task.model || "", effort: task.effort || "" };
       return render(), true;
     }
     if (data.issue) {
@@ -609,18 +582,6 @@ export function installTasks({ state, escape, icons, call, callDone, toast, rend
       case "conn-test":
         readConnection();
         return saveConnection(true), true;
-      case "task-save": {
-        const draft = state.dialog;
-        const agent = document.querySelector("#task-agent")?.value ?? draft.agent;
-        const model = document.querySelector("#task-model")?.value ?? draft.model;
-        // Effort is set in the task's own dialog; kept here unless the agent changes.
-        const effort = agent === draft.agent ? draft.effort || null : null;
-        if (!(await callDone("task_agent", { id: draft.id, agent, model, effort }))) return true;
-        state.dialog = null;
-        await loadTasks();
-        await loadWorkspace();
-        return render(), true;
-      }
     }
     return false;
   }
@@ -642,17 +603,12 @@ export function installTasks({ state, escape, icons, call, callDone, toast, rend
       } else return false;
       return true;
     }
-    return draft?.kind === "connection" || draft?.kind === "task";
+    return draft?.kind === "connection";
   }
 
   /** Selects and checkboxes. */
   function onChange(field) {
     const draft = state.dialog;
-    if (draft?.kind === "task" && field.id === "task-agent") {
-      draft.agent = field.value;
-      draft.model = "";
-      return render(), true;
-    }
     if (draft?.kind !== "import") return false;
     switch (field.id) {
       case "imp-connection":
@@ -699,11 +655,5 @@ export function installTasks({ state, escape, icons, call, callDone, toast, rend
     return false;
   }
 
-  const editModel = (id) => {
-    const task = state.tasks.find((item) => item.id === id);
-    if (!task) return;
-    state.dialog = { kind: "task-model", id: task.id, title: task.title, agent: pickedAgent(task.agent, task.profile_id), model: task.model || "", effort: task.effort || "" };
-    render();
-  };
-  return { dialog, loadTasks, onClick, onInput, onChange, onEnter, editModel };
+  return { dialog, loadTasks, onClick, onInput, onChange, onEnter };
 }

@@ -497,6 +497,19 @@ impl Chats {
         handle.write(&lines)
     }
 
+    /// Tells an open chat what it may do without asking.
+    pub fn set_permission_mode(&self, id: &str, mode: &str) -> Result<(), String> {
+        let Ok(handle) = self.handle(id) else {
+            return Ok(());
+        };
+        let lines = handle
+            .driver
+            .lock()
+            .map_err(|_| "Chat unavailable.")?
+            .set_permission_mode(mode);
+        handle.write(&lines)
+    }
+
     /// Stops the current turn; the process stays for the next one.
     pub fn interrupt(&self, id: &str) -> Result<(), String> {
         let handle = self.handle(id)?;
@@ -1017,6 +1030,32 @@ pub fn chat_set_effort(
     let effort = effort.filter(|effort| !effort.is_empty());
     workspace.act(|core| core.set_session_effort(&id, effort.as_deref()).map(|_| ()))?;
     chats.set_effort(&id, effort.as_deref())?;
+    let _ = app.emit("session:changed", id);
+    Ok(())
+}
+
+/// What a session may do without asking: an open Claude chat follows at once,
+/// anything else when it next starts.
+#[tauri::command]
+pub fn session_set_permission_mode(
+    app: AppHandle,
+    id: String,
+    mode: Option<String>,
+    workspace: State<'_, Workspace>,
+    chats: State<'_, Arc<Chats>>,
+) -> Result<(), String> {
+    workspace.act(|core| {
+        core.set_session_permission_mode(&id, mode.as_deref())
+            .map(|_| ())
+    })?;
+    // Skipping every question takes a flag Claude only reads at its start.
+    match mode.as_deref() {
+        Some("bypassPermissions") => {}
+        mode => chats.set_permission_mode(
+            &id,
+            mode.filter(|mode| !mode.is_empty()).unwrap_or("default"),
+        )?,
+    }
     let _ = app.emit("session:changed", id);
     Ok(())
 }

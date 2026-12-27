@@ -57,14 +57,16 @@ export async function browserPanel(page) {
     const [number, path] = readFileSync(port, "utf8").split("\n");
     await page.evaluate(backend, `ws://127.0.0.1:${number}${path.trim()}`);
 
-    await page.locator('[data-action="browser"]').click();
+    const toggle = page.locator('.workbench__bar [data-tool="toggle"]');
+    await toggle.click();
+    await page.locator('.tools__launcher [data-key="web"]').click();
     await page.locator(".browser__frame[src]").waitFor();
     await page.locator("#browser-address").fill(`127.0.0.1:${site.address().port}`);
     await page.locator("#browser-address").press("Enter");
-    const title = (text) => page.locator('.browser__tab[aria-selected="true"]', { hasText: text }).waitFor();
+    const title = (text) => page.locator(".tool-tab--on", { hasText: text }).waitFor();
     await title("Fixture");
     // Chrome's first page is used, not left beside another.
-    assert.equal(await page.locator(".browser__tab").count(), 1);
+    assert.equal(await page.locator(".tool-tab").count(), 1);
     const screen = page.locator(".browser__screen");
     const click = (y) => screen.click({ position: { x: 60, y } });
     // What the page holds, read by a client of its own, as an agent would.
@@ -109,7 +111,7 @@ export async function browserPanel(page) {
 
     await click(165);
     await title("Second page");
-    await page.locator(".browser__tab", { hasText: "Second page" }).locator("[data-browser-close]").click();
+    await page.locator(".tool-tab", { hasText: "Second page" }).locator('[data-tool="close"]').click();
     await title("true true");
 
     await page.locator('[data-browser="allow"]').click();
@@ -237,7 +239,7 @@ export async function browserPanel(page) {
     await click((165 * small.height) / 600 + small.y - (await screen.boundingBox()).y);
     await title("Second page");
     assert.equal(await fixture.evaluate(() => innerWidth), 1000);
-    await page.locator(".browser__tab", { hasText: "Second page" }).locator("[data-browser-close]").click();
+    await page.locator(".tool-tab", { hasText: "Second page" }).locator('[data-tool="close"]').click();
     await title("Fixture");
     await page.waitForTimeout(1500);
     assert.equal(await fixture.evaluate(() => innerWidth), 1000);
@@ -246,17 +248,17 @@ export async function browserPanel(page) {
     await click(165);
     await title("Second page");
     assert.ok(Math.abs((await fixture.evaluate(() => innerWidth)) - wide) < 2, "a tab left behind keeps its size");
-    await page.locator(".browser__tab", { hasText: "Second page" }).locator("[data-browser-close]").click();
+    await page.locator(".tool-tab", { hasText: "Second page" }).locator('[data-tool="close"]').click();
     await title("Fixture");
 
     // The tab shows its page's icon, and moves to a window of its own and back.
-    await page.locator('.browser__tab img[src^="data:image/svg"]').waitFor();
+    await page.locator('.tool-tab img[src^="data:image/svg"]').waitFor();
     assert.equal(await page.locator(".browser__shown b").textContent(), `127.0.0.1:${site.address().port}`);
-    await page.locator('[data-browser="popout"]').click();
+    await menu('[data-browser="popout"]');
     const [id] = await page.evaluate(() => window.browserWindows);
     await page.evaluate((away) => window.browserSays("windows", [away]), id);
-    await page.locator(".browser__status", { hasText: "in their own windows" }).waitFor();
-    assert.equal(await page.locator(".browser__tab").count(), 0);
+    await page.locator(".tools__launcher").waitFor();
+    assert.equal(await page.locator(".tool-tab").count(), 0);
     const own = await page.context().browser().newPage();
     await own.addInitScript(() => {
       window.windowCalls = [];
@@ -271,7 +273,6 @@ export async function browserPanel(page) {
     await own.addInitScript({ content: `(${backend})("ws://127.0.0.1:${number}${path.trim()}")` });
     await own.goto(new URL(`/browser.html?page=${id}`, page.url()).href);
     await own.locator(".browser__frame[src]").waitFor();
-    assert.ok(await own.locator(".browser__top").isHidden());
     // The page has the window's size, not the panel's any more.
     const across = (await own.locator(".browser__screen").boundingBox()).width;
     await fixture.waitForFunction((width) => Math.abs(innerWidth - width) < 2, across);
@@ -284,18 +285,18 @@ export async function browserPanel(page) {
     await own.locator(".browser__screen").click({ position: { x: 60, y: 165 } });
     const [child] = await (await own.waitForFunction(() => window.browserWindows)).jsonValue();
     await page.evaluate((away) => window.browserSays("windows", away), [id, child]);
-    await page.waitForFunction(() => !document.querySelector(".browser__tab"));
+    await page.waitForFunction(() => !document.querySelector(".tool-tab"));
     await own.close();
     await page.evaluate(() => window.browserSays("windows", []));
     await title("Fixture");
     await page.locator(".browser__frame[src]").waitFor();
-    await page.locator('[data-browser="expand"]').click();
-    assert.equal(await page.locator(".browser-dock--wide").count(), 1);
+    await page.locator('[data-tool="wide"]').click();
+    assert.equal(await page.locator(".tools--wide").count(), 1);
     if (process.env.CONVOY_TEST_SHOTS) await page.screenshot({ path: `${process.env.CONVOY_TEST_SHOTS}/browser-wide.png` });
-    await page.locator('[data-browser="expand"]').click();
+    await page.locator('[data-tool="wide"]').click();
     // With every tab closed, the page an agent opens is the one shown.
     for (const open of agent.contexts()[0].pages()) await open.close();
-    await page.waitForFunction(() => !document.querySelector(".browser__tab"));
+    await page.waitForFunction(() => !document.querySelector(".tool-tab"));
     const next = await agent.contexts()[0].newPage();
     await next.goto(`http://127.0.0.1:${site.address().port}/second`);
     await title("Second page");
@@ -306,16 +307,16 @@ export async function browserPanel(page) {
     await page.evaluate((url) => (window.previewUrl = url), `http://127.0.0.1:${app.address().port}/`);
     await page.locator('[data-run="start"]').click();
     await title("The app");
-    await page.locator(".browser__tab", { hasText: "Second page" }).locator("[data-browser-tab]").click();
+    await page.locator(".tool-tab", { hasText: "Second page" }).locator('[data-tool="at"]').click();
     await title("Second page");
     await page.locator('[data-run="open"]').click();
     await title("The app");
-    assert.equal(await page.locator(".browser__tab").count(), 2);
+    assert.equal(await page.locator(".tool-tab").count(), 2);
     if (process.env.CONVOY_TEST_SHOTS) await page.screenshot({ path: `${process.env.CONVOY_TEST_SHOTS}/browser-app.png` });
     app.closeAllConnections();
     app.close();
-    await page.locator('[data-browser="hide"]').click();
-    assert.equal(await page.locator(".browser-dock").count(), 0);
+    await toggle.click();
+    assert.equal(await page.locator(".tools").count(), 0);
     await agent.close();
   } catch (error) {
     console.error("The page:", await Promise.resolve(heard()).catch(String));

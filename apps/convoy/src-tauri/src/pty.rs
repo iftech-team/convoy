@@ -12,7 +12,7 @@ use serde::Serialize;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
-pub use convoy_pty::{Ended, Launch, Submitted, Terminals};
+pub use convoy_pty::{system_shell, Ended, Launch, Submitted, Terminals};
 
 #[derive(Clone, Serialize)]
 pub struct Output {
@@ -52,6 +52,12 @@ struct Window<R: Runtime> {
     watch: std::sync::Mutex<Watch>,
 }
 
+/// Whether a terminal belongs to no agent: an account's login, or the shell
+/// a person opened beside a session.
+pub fn beside(id: &str) -> bool {
+    id.starts_with("login:") || id.starts_with("shell:")
+}
+
 /// The end of the output, read for the two things an agent prints that
 /// Convoy acts on: Codex's resume id and a pull request link.
 #[derive(Default)]
@@ -67,7 +73,7 @@ const TAIL: usize = 6000;
 
 impl<R: Runtime> Window<R> {
     fn watch(&self, id: &str, data: &str) {
-        if id.starts_with("login:") {
+        if beside(id) {
             return;
         }
         let Ok(mut watch) = self.watch.lock() else {
@@ -151,8 +157,9 @@ pub fn report_exit<R: Runtime>(app: &AppHandle<R>, id: &str, how: Ended) {
     };
 
     // A clean exit sends the task to review and a failure pauses the
-    // queue. A login terminal is not a session; there is nothing to record.
-    let session = !id.starts_with("login:");
+    // queue. A login terminal or a shell is not a session; there is nothing
+    // to record.
+    let session = !beside(id);
     if let Some(workspace) = app
         .try_state::<crate::commands::Workspace>()
         .filter(|_| session)

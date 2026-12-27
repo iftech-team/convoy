@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CUSTOM, PRESETS, presetOf, presetPatch } from "../../src/presets.js";
+import { PRESETS, presetOf, presetPatch } from "../../src/presets.js";
 import { untranslated } from "./helpers.mjs";
 
 const bare = { is_repository: true };
@@ -43,5 +43,5 @@ test("anything else is Custom", () => {
 });
 
 test("every preset has its Russian", () => {
-  assert.deepEqual(untranslated([...Object.values(PRESETS).flat(), ...CUSTOM]), []);
+  assert.deepEqual(untranslated(Object.values(PRESETS).flat()), []);
 });

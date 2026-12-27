@@ -1,155 +1,120 @@
-// The Docs tab, as the macOS app has it: the project doc and specs kept in
-// the repository under `.specdesk`, beside the repository's own Markdown.
-// Specifications from the workspace, as older Convoy kept them, are listed
-// here too: Docs is the one place for specs.
-// A list on the left, the rendered file (or its editor) on the right.
+// The Docs tab: the project doc and specs kept in the repository under
+// `.specdesk`, the documents agents wrote for tasks, and the repository's own
+// Markdown. Specifications from the workspace, as older Convoy kept them, are
+// listed here too: Docs is the one place for specs.
+// A list; a document opens in its place, over the page's whole width.
 
 import { icons } from "./icons.js";
 import { t } from "./i18n.js";
-import { button, escape, hint } from "./ui.js";
+import { button, escape, menuItem } from "./ui.js";
 import { markdown } from "./markdown.js";
 import { state } from "./state.js";
+import { when } from "./views-history.js";
 
 export const PROJECT_DOC = ".specdesk/PROJECT.md";
 export const SPECS = ".specdesk/specs/";
 
-const nameOf = (file) => file.replace(SPECS, "").replace(".specdesk/", "");
+const nameOf = (file) => file.replace(SPECS, "").replace(".specdesk/", "").replace(/\.md$/, "");
+const kindOf = (file) => (file === PROJECT_DOC ? t("Project doc") : file.startsWith(SPECS) ? t("Specification") : "Markdown");
 
-function fileRow(file) {
-  const docs = state.docs;
-  const glyph = file === PROJECT_DOC ? icons.book : file.startsWith(SPECS) ? icons.doc : icons.page;
-  return `
-    <button class="doc-file${file.startsWith(".specdesk") ? " doc-file--ours" : ""}" data-doc="${escape(file)}"
-            aria-current="${docs.selected === file}" title="${escape(file)}">
-      ${glyph}<span>${escape(nameOf(file))}</span>
-    </button>`;
-}
+const row = (attributes, icon, title, kind, at) => `
+  <button class="line-row" ${attributes}>
+    ${icons[icon]}
+    <span class="line-row__title">${escape(title)}</span>
+    <span class="line-row__cell line-row__cell--extra line-row__cell--wide">${escape(kind)}</span>
+    <span class="line-row__cell">${at ? escape(when(at)) : ""}</span>
+  </button>`;
 
-/// Specifications kept in the workspace, from before specs were files: still
+const fileRow = (file) => row(`data-doc="${escape(file)}" title="${escape(file)}"`, file === PROJECT_DOC ? "book" : "doc", nameOf(file), kindOf(file), state.docs.times?.get(file));
+
+/// A document written for a task: by its tracker key and title, with where
+/// the task stands.
+const taskDocRow = (doc) =>
+  row(
+    `data-task-doc="${escape(doc.path)}" title="${escape(doc.path)}"`,
+    "doc",
+    [doc.task_key, doc.task_title ?? doc.title].filter(Boolean).join(" · "),
+    [doc.kind === "pdf" ? t("Task document, PDF") : t("Task document"), doc.task_status ? t(doc.task_status) : ""].filter(Boolean).join(", "),
+    Date.parse(doc.created ?? ""),
+  );
+
+/// A specification kept in the workspace, from before specs were files: still
 /// readable and approvable, and each can be turned into a file.
-function olderSpecs() {
-  const specs = state.planning?.specs ?? [];
-  if (!specs.length) return "";
-  return `<div class="doc-group">${escape(t("Older specifications"))}</div>${specs
-    .map(
-      (spec) => `
-      <button class="doc-file doc-file--older" data-spec="${escape(spec.id)}" title="${escape(spec.title)}">
-        ${icons.doc}<span class="doc-file__name">${escape(spec.title)}</span>
-        <span class="doc-file__meta">${escape(spec.approved ? t("approved") : t("draft"))}</span>
-      </button>`,
-    )
-    .join("")}`;
-}
+const olderSpec = (spec) =>
+  row(`data-spec="${escape(spec.id)}"`, "doc", spec.title, `${t("Specification")}, ${spec.approved ? t("approved") : t("draft")}`, Date.parse(spec.updated_at ?? spec.created_at ?? ""));
 
-function group(title, files) {
-  if (!files.length) return "";
-  return `<div class="doc-group">${escape(title)}</div>${files.map(fileRow).join("")}`;
-}
-
-/// Documents written for the project's tasks, newest first: by its tracker
-/// key and title, with when it was written and where the task stands.
-function taskDocRow(doc) {
-  const docs = state.docs;
-  const label = doc.task_key ? `${doc.task_key} · ${doc.task_title ?? doc.title}` : doc.task_title ?? doc.title;
-  const date = doc.created ? doc.created.slice(0, 10) : "";
+function list() {
+  const { files, taskDocs = [] } = state.docs;
+  const specs = files.filter((file) => file.startsWith(SPECS));
+  const others = files.filter((file) => file !== PROJECT_DOC && !file.startsWith(SPECS));
+  const rows = [
+    ...(files.includes(PROJECT_DOC) ? [fileRow(PROJECT_DOC)] : []),
+    ...specs.map(fileRow),
+    ...(state.planning?.specs ?? []).map(olderSpec),
+    ...taskDocs.map(taskDocRow),
+    ...others.map(fileRow),
+  ].join("");
   return `
-    <button class="doc-file doc-file--task" data-task-doc="${escape(doc.path)}"
-            aria-current="${docs.taskDoc === doc.path}" title="${escape(doc.path)}">
-      ${doc.kind === "pdf" ? icons.doc : icons.page}
-      <span class="doc-file__name">${escape(label)}</span>
-      <span class="doc-file__meta">${escape([doc.kind === "pdf" ? "PDF" : "MD", date, doc.task_status ? t(doc.task_status) : ""].filter(Boolean).join(" · "))}</span>
-    </button>`;
-}
-
-function taskDocViewer() {
-  const docs = state.docs;
-  const doc = (docs.taskDocs ?? []).find((item) => item.path === docs.taskDoc);
-  return `
-    <div class="docs__bar">
-      <span class="docs__path" title="${escape(docs.taskDoc)}">${escape(doc?.title ?? docs.taskDoc)}</span>
-      <span class="section__spacer"></span>
-      ${button({ label: t("Open in the system viewer"), icon: "open", data: { "task-doc-open": docs.taskDoc } })}
-      ${button({ icon: "folder", kind: "quiet", title: t("Show in Finder"), data: { "task-doc-reveal": docs.taskDoc } })}
-    </div>
-    ${
-      docs.loading
-        ? `<div class="docs__render"><p class="pref-muted">${escape(t("Loading…"))}</p></div>`
-        : docs.pdf
-          ? `<iframe class="docs__pdf" src="${escape(docs.pdf)}" title="${escape(doc?.title ?? "")}"></iframe>`
-          : `<div class="docs__render" data-scroll="doc">${markdown(docs.text)}</div>`
-    }`;
-}
-
-function viewer() {
-  const docs = state.docs;
-  if (docs.taskDoc) return taskDocViewer();
-  const file = docs.selected;
-  if (!file) {
-    const hasDoc = docs.files.includes(PROJECT_DOC);
-    return `
-      <div class="docs__welcome">
-        <span class="docs__badge">${icons.book}</span>
-        <h2>${escape(t("Project doc and specs"))}</h2>
-        <p>${escape(t("The project doc gives every agent the context it needs. Specs describe one piece of work each; tasks link to them."))}</p>
-        <div class="docs__actions">
-          ${
-            hasDoc
-              ? button({ label: t("Open project doc"), icon: "book", kind: "primary", data: { doc: PROJECT_DOC } })
-              : button({ label: t("Write project doc with AI"), icon: "sparkles", kind: "primary", action: "doc-write-project" })
-          }
-          ${button({ label: t("New spec"), icon: "plus", action: "doc-new-spec" })}
-        </div>
-      </div>`;
-  }
-  const isSpec = file.startsWith(SPECS);
-  return `
-    <div class="docs__bar">
-      <span class="docs__path" title="${escape(file)}">${escape(file)}</span>
-      <span class="section__spacer"></span>
-      ${file === PROJECT_DOC ? button({ label: t("Refresh with AI"), icon: "sparkles", action: "doc-write-project" }) : ""}
-      ${isSpec ? button({ label: t("Draft with AI"), icon: "sparkles", action: "doc-draft-spec" }) : ""}
-      ${isSpec ? button({ label: t("Task from spec"), icon: "plus", action: "doc-task" }) : ""}
+    <div class="page" data-scroll="doc-list">
       ${
-        docs.editing
-          ? button({ label: docs.dirty ? t("Save") : t("Done"), action: docs.dirty ? "doc-save" : "doc-done", kind: docs.dirty ? "primary" : "" })
-          : button({ label: t("Edit"), icon: "edit", action: "doc-edit" })
+        files.includes(PROJECT_DOC)
+          ? ""
+          : `<div class="ask-box">
+              <span class="ask-box__text">${escape(t("There is no project doc yet. It gives every agent the context it needs."))}</span>
+              ${button({ label: t("Write project doc with AI"), icon: "sparkles", action: "doc-write-project" })}
+            </div>`
       }
-      ${button({ icon: "copy", action: "doc-copy-path", kind: "quiet", title: t("Copy path") })}
-    </div>
-    ${
-      docs.editing
-        ? `<textarea id="doc-editor" class="docs__editor" spellcheck="false" aria-label="${escape(t("Document text"))}">${escape(docs.text)}</textarea>`
-        : `<div class="docs__render" data-scroll="doc">${docs.loading ? `<p class="pref-muted">${escape(t("Loading…"))}</p>` : markdown(docs.text)}</div>`
-    }`;
+      ${rows || `<div class="none">${escape(t("No documents yet. A specification helps the agent understand what exactly is needed."))}</div>`}
+    </div>`;
 }
 
 export function docsView() {
   const docs = state.docs;
   if (!docs) return "";
-  const hasDoc = docs.files.includes(PROJECT_DOC);
-  const specs = docs.files.filter((file) => file.startsWith(SPECS));
-  const others = docs.files.filter((file) => file !== PROJECT_DOC && !file.startsWith(SPECS));
+  if (!docs.selected && !docs.taskDoc) return list();
+  const file = docs.selected;
+  const doc = docs.taskDoc ? (docs.taskDocs ?? []).find((item) => item.path === docs.taskDoc) : null;
+  const actions = docs.taskDoc
+    ? button({ label: t("Open in the system viewer"), icon: "open", data: { "task-doc-open": docs.taskDoc } })
+    : `${
+        docs.editing
+          ? button({ label: docs.dirty ? t("Save") : t("Done"), icon: "check", action: docs.dirty ? "doc-save" : "doc-done", kind: docs.dirty ? "primary" : "" })
+          : button({ label: t("Edit"), icon: "edit", action: "doc-edit" })
+      }
+      ${file.startsWith(SPECS) ? button({ label: t("Create task"), icon: "plus", action: "doc-task" }) : ""}`;
+  const body = docs.loading
+    ? `<p class="pref-muted">${escape(t("Loading…"))}</p>`
+    : docs.pdf
+      ? `<iframe class="docs__pdf" src="${escape(docs.pdf)}" title="${escape(doc?.title ?? "")}"></iframe>`
+      : docs.editing
+        ? `<textarea id="doc-editor" class="docs__editor" spellcheck="false" aria-label="${escape(t("Document text"))}">${escape(docs.text)}</textarea>`
+        : `<div class="docs__render">${markdown(docs.text)}</div>`;
   return `
-    <div class="docs">
-      <aside class="docs__list">
-        <div class="docs__head">
-          <span>${escape(t("Docs & specs"))}</span>
-          ${button({ icon: "refresh", action: "doc-reload", kind: "quiet", title: t("Reload from disk") })}
-        </div>
-        <div class="docs__buttons">
-          ${hasDoc ? "" : button({ label: t("Write project doc with AI"), icon: "sparkles", action: "doc-write-project", kind: "primary" })}
-          ${button({ label: t("New spec…"), icon: "plus", action: "doc-new-spec", kind: hasDoc ? "primary" : "" })}
-        </div>
-        <div class="docs__files" data-scroll="doc-list">
-          ${docs.taskDocs?.length ? `<div class="doc-group">${escape(t("Task documents"))}</div>${docs.taskDocs.map(taskDocRow).join("")}` : ""}
-          ${group(t("Project doc"), hasDoc ? [PROJECT_DOC] : [])}
-          ${group(t("Specs"), specs)}
-          ${olderSpecs()}
-          ${group(t("Other docs"), others)}
-          ${docs.files.length ? "" : `<p class="docs__none">${escape(t("Nothing here yet."))}</p>`}
-        </div>
-        <p class="docs__note">${escape(t("Stored in the repo under .specdesk so agents read them as files."))} ${hint("specdesk")}</p>
-      </aside>
-      <section class="docs__view">${viewer()}</section>
+    <div class="page" data-scroll="doc">
+      <button class="page-back" data-action="doc-back">${icons.chevronLeft}${escape(t("Docs"))}</button>
+      <div class="task-page__title-row">
+        <h1 class="task-page__title">${escape(doc?.title ?? nameOf(file ?? docs.taskDoc))}</h1>
+        ${actions}
+        ${button({ icon: "more", kind: "quiet", title: t("Document actions"), action: "doc-menu" })}
+      </div>
+      <p class="docs__kind">${escape(docs.taskDoc ? t("Task document") : `${kindOf(file)}, ${file}`)}</p>
+      ${body}
+    </div>`;
+}
+
+/// What else can be done with the open document.
+export function docMenu(anchor) {
+  const { selected: file, taskDoc } = state.docs;
+  const rows = taskDoc
+    ? [menuItem("folder", t("Show in Finder"), `data-task-doc-reveal="${escape(taskDoc)}"`)]
+    : [
+        file === PROJECT_DOC ? menuItem("sparkles", t("Refresh with AI"), 'data-action="doc-write-project"') : "",
+        file.startsWith(SPECS) ? menuItem("sparkles", t("Draft with AI"), 'data-action="doc-draft-spec"') : "",
+        menuItem("refresh", t("Reload from disk"), 'data-action="doc-reload"'),
+        menuItem("copy", t("Copy path"), 'data-action="doc-copy-path"'),
+      ];
+  return `
+    <div class="scrim scrim--clear" data-dismiss="1">
+      <div class="menu menu--anchored" role="menu" style="${anchor}">${rows.join("")}</div>
     </div>`;
 }

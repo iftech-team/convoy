@@ -283,6 +283,8 @@ pub struct SessionView {
     pub model: String,
     /// The effort level chosen; empty is the agent's default.
     pub effort: String,
+    /// What it may do without asking; empty follows the settings.
+    pub permission_mode: String,
     /// The account it signs in with; none is the system login.
     pub profile_id: Option<String>,
     pub notes: String,
@@ -377,6 +379,7 @@ pub fn view_of(
         provider_id: session.provider_id.clone(),
         model: session.model.clone().unwrap_or_default(),
         effort: session.effort.clone().unwrap_or_default(),
+        permission_mode: session.permission_mode.clone().unwrap_or_default(),
         profile_id: session.profile_id.clone(),
         notes: session.notes.clone().unwrap_or_default(),
         started: session.started,
@@ -414,10 +417,10 @@ pub fn workspace_read(
     terminals: State<'_, Arc<Terminals>>,
     chats: State<'_, Arc<crate::chat::Chats>>,
 ) -> Result<WorkspaceView, String> {
-    // Login terminals are not sessions.
+    // Login terminals and shells are not sessions.
     let running: Vec<String> = crate::chat::running_ids(&terminals, &chats)
         .into_iter()
-        .filter(|id| !id.starts_with("login:"))
+        .filter(|id| !crate::pty::beside(id))
         .collect();
     let storage = workspace.storage.root().to_string_lossy().into_owned();
     let accounts = workspace.storage.accounts();
@@ -538,6 +541,7 @@ pub struct SettingsView {
     pub worktree_shared: String,
     /// 0 keeps idle worktrees.
     pub worktree_idle_days: i64,
+    pub archive_idle_days: i64,
     /// `chat` or `terminal`, for sessions that have not chosen.
     pub chat_view: bool,
     pub default_view: String,
@@ -604,6 +608,7 @@ pub fn settings_read(workspace: State<'_, Workspace>) -> Result<SettingsView, St
             worktree_shared: settings.worktree_shared.clone(),
             chat_view: settings.chat_view,
             worktree_idle_days: settings.worktree_idle_days,
+            archive_idle_days: settings.archive_idle_days,
             default_view: settings.view().to_string(),
             role_instructions: settings.role_instructions.clone(),
             role_builtins: convoy_core::model::Role::ALL
@@ -679,6 +684,7 @@ pub struct SettingsInput {
     pub chat_view: Option<bool>,
     #[serde(default)]
     pub worktree_idle_days: Option<i64>,
+    pub archive_idle_days: Option<i64>,
     #[serde(default)]
     pub default_view: Option<String>,
     #[serde(default)]
@@ -748,6 +754,7 @@ pub fn settings_save(input: SettingsInput, workspace: State<'_, Workspace>) -> R
                 worktree_shared: input.worktree_shared,
                 chat_view: input.chat_view,
                 worktree_idle_days: input.worktree_idle_days,
+                archive_idle_days: input.archive_idle_days,
                 default_view: input.default_view,
             })
             .map(|_| ())
@@ -839,6 +846,7 @@ mod migration_tests {
             Some("high".into()),
             None,
             Some("Where I left off".into()),
+            None,
             None,
             None,
             None,

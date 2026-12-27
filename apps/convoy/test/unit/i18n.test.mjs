@@ -23,7 +23,7 @@ test("every t() key is in ru.js", () => {
 test("every settings section has its Russian", () => {
   const text = readFileSync(new URL("views-settings.js", src), "utf8");
   const block = text.slice(text.indexOf("export const SECTIONS = ["), text.indexOf("];", text.indexOf("export const SECTIONS = [")));
-  const names = [...block.matchAll(/^\s+\["([^"]+)", "/gm)].map((match) => match[1]);
+  const names = [...block.matchAll(/^\s+\["([^"]+)", \[/gm)].map((match) => match[1]);
   assert.equal(names.length, 11);
   assert.deepEqual(names.filter((name) => !(name in ru.strings)), []);
 });

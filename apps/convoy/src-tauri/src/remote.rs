@@ -59,6 +59,7 @@ const LOCAL_ONLY: &[&str] = &[
     "browser_send",
     "browser_control",
     "browser_window",
+    "shell_open",
     "files_open",
     "task_doc_open",
     "task_doc_reveal",

@@ -71,7 +71,8 @@ both surfaces.
 | `--text-lg` | 16px | Small titles: empty states, the sidebar name |
 | `--text-xl` | 18px | Dialog and section titles |
 | `--text-2xl` | 20px | Page titles |
-| `--text-3xl` | 24px | Greetings and big numbers |
+| `--text-3xl` | 24px | Big numbers |
+| `--text-4xl` | 28px | The question on the start page |
 
 Weights:
 
@@ -88,7 +89,7 @@ Families:
 ### Space
 
 The steps are 4px, with 2px half steps for dense parts such as rows, chips
-and the tab bar. A token's name is its step: `--space-2-5` is 10px.
+and menus. A token's name is its step: `--space-2-5` is 10px.
 
 | Token | | Token | | Token | |
 | --- | --- | --- | --- | --- | --- |
@@ -110,9 +111,10 @@ and the tab bar. A token's name is its step: `--space-2-5` is 10px.
 | --- | --- | --- |
 | `--radius-2xs` | 2px | Bars, meters, tiny marks |
 | `--radius-xs` | 4px | Inline code, small chips, checkboxes |
-| `--radius-sm` | 6px | Buttons, inputs, menu items |
-| `--radius` | 8px | Cards, menus, panes |
-| `--radius-lg` | 10px | Larger cards and panels |
+| `--radius-sm` | 7px | Buttons, inputs, menu items |
+| `--radius` | 8px | Rows and small cards |
+| `--radius-md` | 10px | Cards, boxes, panes |
+| `--radius-lg` | 11px | Menus |
 | `--radius-xl` | 14px | Dialogs, icon tiles |
 | `--radius-2xl` | 18px | Large icon tiles in empty states |
 | `--radius-pill` | 999px | Pills, toggles, badges |
@@ -135,7 +137,7 @@ stay concentric. Use `50%` for a circle.
 | --- | --- | --- |
 | `--z-raised` | 1 | |
 | `--z-sticky` | 2 | |
-| `--z-flyout` | 30 | Slim sidebars opened by a search field |
+| `--z-flyout` | 30 | The sidebar over a narrow window; the slim tab column, widened |
 | `--z-overlay` | 50 | The scrim and the dialog |
 | `--z-toast` | 60 | Above a dialog, so its errors are seen |
 | `--z-drag` | 1000 | Drag ghosts and tooltips |
@@ -143,10 +145,22 @@ stay concentric. Use `50%` for a circle.
 **Motion**
 - `--duration-fast` (120ms): hover and press.
 - `--duration` (150ms): things that open or move.
-- `--ease`: the curve for both.
+- `--ease`: the curve for both; `--ease-out` for what enters or leaves,
+  `--ease-drawer` for the sidebar and the tool panel.
+- Animate `transform` and `opacity`. The sidebar is the one exception: the page
+  beside it reflows as it opens, so its header and buttons move instead of
+  jumping.
+- A render replaces the markup, so what must ease across one goes through
+  `src/motion.js`: menus grow out of what was pressed, what closes fades, a
+  page and the tool panel come in, a switch slides from where it was, a task's
+  sessions in the sidebar are uncovered while the rows below make room.
+- What a key does shows at once: the palette, the tabs, a page opened by its
+  shortcut. ⌘B is the exception, because the whole window moves.
+- Buttons shrink to 0.97 while pressed.
 - Animate only a change a person caused. The one exception is a task's road,
   whose step at work moves while its agent does.
-- `prefers-reduced-motion` turns transitions off (in `app.css`).
+- `prefers-reduced-motion` leaves short fades and takes movement away (in
+  `app.css` and `motion.js`).
 - A state change must never be shown by motion alone.
 
 ## Components
@@ -162,10 +176,31 @@ Build with `src/ui.js` before writing new markup.
 | `segmented(key, options, selected)` | Two to four exclusive options in a row. |
 | `toggle(key, on, label)` | A switch for a setting that applies at once. |
 | `setting(title, note, control)`, `group(label, rows)` | Settings rows and their boxes. |
-| `modal({ title, hint, body, foot, wide })` | A dialog. One primary button, on the right. |
+| `menuItem(icon, label, attributes, { end, on, note, danger })` | Every row of every menu: `end` is its shortcut or value, `on` its tick, `note` a second line. |
+| `modal({ title, hint, body, foot, wide })` | A dialog. One primary button, on the right. `modalHead` is its title and close. |
+| `bigWindow({ title, action, nav, body })` | A window over the app with its sections on the left: the settings, a project's settings. |
 | `confirm({ title, body, confirmLabel, action, danger })` | The question before anything destructive. |
 | `empty(icon, title, text)` | An empty state. It says what will appear and how to make it appear. |
 | `toast(message, kind)` (`state.js`) | A passing message. `error` stays longer, is announced, and names the way out. |
+
+**Lists.** `.line-row` is a line of a list with a rule under it (sessions,
+documents, automations); `.line-item` is that line where it also has buttons of
+its own. A list with nothing in it says so in one `.none` line.
+
+**Icons.** Filled Solar icons (Solar Bold), by name from `src/solar.js` through
+`icons` in `src/icons.js`. No other set, and no outlined ones beside them, but
+for the arrows back and forward, which are plain lines. They are
+`currentColor`; agents keep their own logos.
+
+**Toasts** come in under the bar, in the middle, and leave the way they came. Over a dialog or a window they
+move to the bottom, so they never cover its title.
+
+**Writing to an agent** is one box everywhere (`src/composer.js`): the text, and
+under it what goes with it, the model, the permission and Send. The start page
+adds a row above it: project, task, branch, working copy, chat or terminal.
+With a task chosen the session starts as its next step, and what the
+task decides itself (branch, copy, skills) is not asked. What does not fit is
+cut short, never wrapped, and Send always stays.
 
 **States.** A session's state is a `dot--<tone>` beside its name, or a
 `state--<tone>` pill where there is room for a label. The tones come from
@@ -176,12 +211,16 @@ Build with `src/ui.js` before writing new markup.
 1. **One accent action per screen.** Use `primary` for it and outlined or
    `quiet` buttons for the rest.
 2. **One control per action.** Don't put a second button for the same thing
-   on the same screen. New session is the terminal button in the top bar;
-   New task is the primary button.
-3. **Say a thing once.** If the tab shows a session's agent and state, the
-   session bar doesn't repeat them.
-4. **Keep the tab bar and the top bar's controls.** Don't hide them to make
-   room: shorten labels with container queries instead.
+   on the same screen. New session is the plus beside the project in the
+   sidebar; a section's own action (New task, New spec) is the primary button
+   on the project's row.
+3. **Say a thing once.** The sidebar shows a session's state, so the session's
+   bar doesn't repeat it, and a page has no title when its section is already
+   selected above it.
+4. **The frame holds what works everywhere.** See "The frame" below. A button
+   that needs a session, or one page, belongs to that session or page. When
+   room runs out the project's name goes first, then the action's label; the
+   sections always show whole.
 5. **Destructive actions ask first.** Use `confirm()` with `danger-solid`,
    and say what is kept.
 6. **Readable text.** Text that must be read is `--text` or `--text-muted`.
@@ -189,8 +228,27 @@ Build with `src/ui.js` before writing new markup.
 7. **Everything works from the keyboard.** Controls are real `<button>`s,
    focus is visible, and lists such as tabs and the heatmap move with the
    arrow keys.
-8. **Light changes.** Restyle in small steps on these tokens. Don't reskin
+8. **Quiet notices.** What waits for a person is a dot and a word in its row,
+   and a small dot on Home when it is in another project. No coloured bars.
+9. **Light changes.** Restyle in small steps on these tokens. Don't reskin
    the app.
+
+## The frame
+
+| Part | Holds |
+| --- | --- |
+| Top left | Hide, Home, back, forward. One row that belongs to the window: over the sidebar, and over the page's bar while the sidebar is hidden. It is never drawn twice. |
+| Sidebar, top | Search, at its end. Nowhere else: with the sidebar hidden it is ⌘K. The sidebar is always on the left. |
+| Sidebar, project | The project's name, which opens its page, the arrow to the list ("All projects", which is where a window starts, every project, project settings, Open folder) and New session. All projects have no page, so there the name opens the list too. |
+| Sidebar, list | The project's sessions by day, pinned ones first; under "All projects", by project, every one of them: its name opens its page. A task's sessions are together under its name, each by its step (Build, Review); a press on the name folds them. |
+| Sidebar, foot | Limits (with accounts, keep awake and usage behind it) and Settings. A server's name or a new version adds a line. |
+| A task's bar | Only the way back. Its title and actions are on the page, once. |
+| Project's row | Its name, its sections, and the open section's one action. |
+| Session's bar | The project, the session's menu, its panes, its tools. A stopped session says so, with Resume, in a line under the bar. |
+| Tool panel | On the right of a session. Every tool (changes, terminal, browser, files, helpers…) opens as a tab of its own; with no tab open it lists them. A browser page is one tab. |
+
+There is no status bar and no tab strip. Open sessions can have a column of
+their own (Settings → General).
 
 ## Changing the system
 

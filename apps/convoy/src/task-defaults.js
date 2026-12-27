@@ -48,3 +48,21 @@ export function registerAgentNames(names) {
 /// ACP agent not listed (yet) goes by its id.
 export const agentName = (agent) =>
   AGENT_NAMES[agent] ?? acpNames[agent] ?? (typeof agent === "string" && agent.startsWith("acp:") ? agent.slice(4) : AGENT_NAMES.claude);
+
+const CRITERIA = /(?:^|\n+)## (?:Done when|Готово, когда)[ \t]*\n((?:\s*- .*(?:\n|$))+)\s*$/;
+
+/// A task's details apart from the list they end with: what must be true for
+/// it to be done, one condition a line. Kept in the details, so the agent and
+/// a reviewer read it with the rest.
+export function splitDetails(details) {
+  const text = String(details ?? "");
+  const found = text.match(CRITERIA);
+  if (!found) return { text, criteria: [] };
+  return { text: text.slice(0, found.index), criteria: found[1].split("\n").map((line) => line.replace(/^\s*- /, "").trim()).filter(Boolean) };
+}
+
+export function joinDetails(text, criteria, heading = "Done when") {
+  const lines = String(criteria ?? "").split("\n").map((line) => line.replace(/^\s*- /, "").trim()).filter(Boolean);
+  if (!lines.length) return text ?? "";
+  return `${text?.trim() ? `${text.trimEnd()}\n\n` : ""}## ${heading}\n${lines.map((line) => `- ${line}`).join("\n")}`;
+}

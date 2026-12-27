@@ -33,6 +33,7 @@ export function stageIndex(tasks, sessions) {
     put(task.docs_run?.session_id, task.id, "document");
     if (task.session_id) byBuilder.set(task.session_id, task);
   }
+  const byId = new Map((sessions ?? []).map((item) => [item.id, item]));
   const byTitle = new Map();
   for (const task of tasks ?? []) {
     for (const [prefix, stage] of TITLED) byTitle.set(`${task.project_id}\n${prefix}${task.title}`, [task.id, stage]);
@@ -40,7 +41,8 @@ export function stageIndex(tasks, sessions) {
   for (const item of sessions ?? []) {
     if (index.has(item.id)) continue;
     if (item.task_id) put(item.id, item.task_id, "build");
-    else if (item.review_of && byBuilder.has(item.review_of)) put(item.id, byBuilder.get(item.review_of).id, "review");
+    // A builder the task has since replaced still names it.
+    else if (byBuilder.get(item.review_of)?.id ?? byId.get(item.review_of)?.task_id) put(item.id, byBuilder.get(item.review_of)?.id ?? byId.get(item.review_of).task_id, "review");
     else if (item.qa_of && (tasks ?? []).some((task) => task.id === item.qa_of)) put(item.id, item.qa_of, "test");
     else {
       const titled = byTitle.get(`${item.project_id}\n${item.title}`);

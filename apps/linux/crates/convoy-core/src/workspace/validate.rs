@@ -332,6 +332,13 @@ pub fn validate_settings(settings: &Value) -> Result<()> {
             "Idle worktrees must be kept between 0 and 365 days."
         );
     }
+    if settings.get("archiveIdleDays").is_some() {
+        ensure!(
+            integer(settings.get("archiveIdleDays"))
+                .is_some_and(|value| (0.0..=365.0).contains(&value)),
+            "Idle sessions must be archived after 0 to 365 days."
+        );
+    }
     for key in ["worktreeSetup", "worktreeShared"] {
         if let Some(value) = settings.get(key) {
             ensure!(

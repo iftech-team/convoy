@@ -16,7 +16,6 @@ import { button, escape } from "./ui.js";
 import { installRunBar } from "./run-bar.js";
 import { t } from "./i18n.js";
 
-const WIDTH_KEY = "convoy.browser.width";
 const SIZES = { phone: [390, 844], tablet: [768, 1024], laptop: [1280, 800] };
 
 // ------------------------------------------------- run inside the page ---
@@ -67,14 +66,14 @@ const blockAt = (x, y) => {
 const iconOf = () => document.querySelector('link[rel~="icon"]')?.href ?? new URL("/favicon.ico", location.href).href;
 
 /// `only` is the one page this shows, in a window of its own; the panel beside
-/// a session shows all the others.
+/// a session shows all the others, each in a tab of the panel (tool-panel.js).
 /// The size the page has, as the picture counts it, and its window's width.
 // ponytail: clicks land right on a page a phone would shrink; picking an element on one does not.
 const sizeOf = () => [Math.round(innerWidth * visualViewport.scale), Math.round(innerHeight * visualViewport.scale), outerWidth];
 
 /// `share` puts a text and a picture into the message being written to the
 /// session's agent, not sent. It answers why it could not, or null.
-export function installBrowser({ render, savePref, share, only = null }) {
+export function installBrowser({ savePref, share, panel = null, only = null }) {
   /// The connection to the browser, a new object each time.
   let socket = null;
   let connecting = null;
@@ -103,7 +102,6 @@ export function installBrowser({ render, savePref, share, only = null }) {
   let away = new Set();
   /// Every page that was open when this connected is known: another is new.
   let ready = false;
-  let wide = false;
   /// Each page's icon, as [the site it is from, data address].
   const pictures = new Map();
   const downloads = new Map();
@@ -116,12 +114,6 @@ export function installBrowser({ render, savePref, share, only = null }) {
   const root = document.createElement("div");
   root.className = "browser";
   root.innerHTML = `
-    <div class="browser__top" ${only ? "hidden" : ""}>
-      <div class="browser__tabs" role="tablist"></div>
-      ${button({ icon: "popout", kind: "quiet", title: t("Open this page in its own window"), data: { browser: "popout" } })}
-      ${button({ icon: "expand", kind: "quiet", title: t("Expand or shrink"), data: { browser: "expand" } })}
-      ${button({ icon: "sidebarRight", kind: "quiet", title: t("Hide the browser"), data: { browser: "hide" } })}
-    </div>
     <div class="browser__bar">
       ${button({ icon: "arrowLeft", kind: "quiet", title: t("Back"), data: { browser: "back" } })}
       ${button({ icon: "arrowRight", kind: "quiet", title: t("Forward"), data: { browser: "forward" } })}
@@ -134,7 +126,7 @@ export function installBrowser({ render, savePref, share, only = null }) {
       </div>
       ${button({ icon: "camera", kind: "quiet", title: t("Add a screenshot to the message"), data: { browser: "shoot" } })}
       ${button({ icon: "pointer", kind: "quiet", title: t("Comment on an element or an area"), data: { browser: "pick" } })}
-      ${button({ icon: "more", kind: "quiet", title: t("More"), data: { browser: "more" } })}
+      ${button({ icon: "more", kind: "quiet", title: t("More actions"), data: { browser: "more" } })}
       ${only ? button({ icon: "sidebarRight", kind: "quiet", title: t("Put it back beside the session"), data: { browser: "dock" } }) : ""}
     </div>
     <div class="run-bar" hidden></div>
@@ -147,7 +139,7 @@ export function installBrowser({ render, savePref, share, only = null }) {
     </div>
     <div class="browser__control" role="status" hidden></div>`;
   const find = (name) => root.querySelector(`.browser__${name}`);
-  const [tabs, field, shown, note, screen, sheet, frame, keys, status, stop, control] = ["tabs", "address", "shown", "note", "screen", "sheet", "frame", "keys", "status", "stop", "control"].map(find);
+  const [field, shown, note, screen, sheet, frame, keys, status, stop, control] = ["address", "shown", "note", "screen", "sheet", "frame", "keys", "status", "stop", "control"].map(find);
 
   // ------------------------------------------------------------ socket ---
 
@@ -198,6 +190,7 @@ export function installBrowser({ render, savePref, share, only = null }) {
     draw();
     drawNote();
     say(text, true);
+    panel?.lost();
   }
 
   /// Whoever asks while it connects waits for the same connection.
@@ -222,14 +215,18 @@ export function installBrowser({ render, savePref, share, only = null }) {
     // Chrome that has only just started may still be opening its first page: one
     // made here as well would stay behind as an empty tab.
     for (let tries = 0; !pages.size && socket && tries < 20; tries++) await new Promise((resolve) => setTimeout(resolve, 100));
-    if (!pages.size) await send("Target.createTarget", { url: "about:blank" }, null);
     ready = true;
-    if (!active) await select(last());
+    panel.connected([...pages.keys()]);
   }
 
-  /// The pages with a tab here, and the one to show when none was chosen.
-  const here = () => [...pages.values()].filter((page) => (only ? page.targetId === only : !away.has(page.targetId)));
-  const last = () => here().at(-1)?.targetId;
+  /// A page of its own for a tab that waits for one.
+  let making = false;
+  async function create() {
+    if (making) return;
+    making = true;
+    await send("Target.createTarget", { url: "about:blank" }, null);
+    making = false;
+  }
 
   function heard(message) {
     if (message.id) {
@@ -250,13 +247,12 @@ export function installBrowser({ render, savePref, share, only = null }) {
       away = new Set(params);
       // Its own window gives the page its size now.
       for (const id of away) if (sessions.has(id) && id !== active) letGo(id);
-      if (back) select(back);
-      else if (away.has(active)) {
+      if (away.has(active)) {
         const gone = active;
-        select(last());
+        select(null);
         letGo(gone);
       }
-      return draw();
+      return back ? panel.front(back) : panel.closed(null);
     }
     if (method === "Target.targetCreated" || method === "Target.targetInfoChanged") {
       const info = params.targetInfo;
@@ -267,16 +263,16 @@ export function installBrowser({ render, savePref, share, only = null }) {
       // A page an agent or a link opened comes to the front; one opened from a
       // window of its own gets such a window too.
       if (fresh && only && active && info.openerId === only) call("browser_window", { page: info.targetId });
-      else if (fresh && ready && !away.has(info.openerId)) select(info.targetId);
+      else if (fresh && ready && !only && !away.has(info.openerId)) panel.opened(info.targetId, { opener: info.openerId, driver: locked ? driver.session : null });
       // Nor is the agent's page left behind when it goes on in another tab.
-      else if (locked && !only && before && before.url !== info.url && !away.has(info.targetId)) select(info.targetId);
+      else if (locked && !only && before && before.url !== info.url && info.targetId !== active && !away.has(info.targetId)) panel.front(info.targetId);
       draw();
     } else if (method === "Target.targetDestroyed") {
       if (!pages.delete(params.targetId)) return;
       for (const known of [pictures, sessions, ours, theirs]) known.delete(params.targetId);
       if (only === params.targetId) return getCurrentWindow().close();
-      if (active === params.targetId) select(last());
-      draw();
+      if (active === params.targetId) select(null);
+      panel?.closed(params.targetId);
     } else if (method === "Browser.downloadWillBegin") {
       downloads.set(params.guid, params.suggestedFilename);
     } else if (method === "Browser.downloadProgress") {
@@ -308,7 +304,7 @@ export function installBrowser({ render, savePref, share, only = null }) {
     drawNote();
     // Without Page a dialog there does not wait for an answer nobody sees.
     if (before) for (const method of ["Page.stopScreencast", "Page.disable"]) send(method, {}, before);
-    if (!id) return say(socket && pages.size ? t("The open pages are in their own windows.") : "");
+    if (!id) return say("");
     say("");
     if (!sessions.has(id)) {
       const attached = await send("Target.attachToTarget", { targetId: id, flatten: true }, null);
@@ -461,6 +457,8 @@ export function installBrowser({ render, savePref, share, only = null }) {
     const url = address(text);
     if (!url) return;
     if (!socket) await connect();
+    // Its page may still be opening.
+    for (let tries = 0; !session && socket && tries < 30; tries++) await new Promise((resolve) => setTimeout(resolve, 100));
     if (!(await toPage("Page.navigate", { url }))) toast(t("Could not open the link"));
     focusPage();
   }
@@ -472,8 +470,9 @@ export function installBrowser({ render, savePref, share, only = null }) {
     if (!socket) return invoke("plugin:opener|open_url", { url }).catch(() => toast(t("Could not open the link")));
     if (locked) return toast(t("An agent is working here. Your clicks and typing are off."));
     const site = new URL(url).origin;
-    const open = here().find((page) => page.url === site || page.url.startsWith(`${site}/`));
+    const open = panel.pages().map((id) => pages.get(id)).find((page) => page && (page.url === site || page.url.startsWith(`${site}/`)));
     if (open) {
+      panel.front(open.targetId);
       await select(open.targetId);
       toPage("Page.reload");
     } else if (active && blank(pages.get(active)?.url)) toPage("Page.navigate", { url });
@@ -486,23 +485,13 @@ export function installBrowser({ render, savePref, share, only = null }) {
   const blank = (url) => !url || url === "about:blank" || url.startsWith("chrome://new");
 
   function draw() {
-    const name = (page) => (blank(page.url) ? t("New page") : page.title || page.url);
-    tabs.innerHTML = `${here()
-      .map((page) => {
-        const picture = pictures.get(page.targetId)?.[1];
-        return `
-        <div class="browser__tab" role="tab" aria-selected="${page.targetId === active}">
-          <button class="browser__tab-title" data-browser-tab="${escape(page.targetId)}" title="${escape(page.title || page.url)}">${picture ? `<img src="${escape(picture)}" alt="" />` : icons.preview}<span>${escape(name(page))}</span></button>
-          <button class="browser__tab-close" data-browser-close="${escape(page.targetId)}" aria-label="${escape(t("Close"))}">${icons.close}</button>
-        </div>`;
-      })
-      .join("")}${button({ icon: "plus", kind: "quiet", title: t("New page"), data: { browser: "new" } })}`;
+    panel?.draw();
     const url = pages.get(active)?.url;
     // The site stands out and the rest is dimmed; the field itself has it all.
     const [, site, rest] = /^https?:\/\/([^/?#]+)(.*)$/.exec(url ?? "") ?? [null, blank(url) ? "" : url, ""];
     shown.innerHTML = `<b>${escape(site)}</b>${escape(rest === "/" ? "" : rest)}`;
     root.classList.toggle("browser--blank", !site);
-    if (only && active) getCurrentWindow().setTitle(name(pages.get(active))).catch(() => {});
+    if (only && active) getCurrentWindow().setTitle(tab(active).name).catch(() => {});
     if (document.activeElement !== field) field.value = blank(url) ? "" : url;
     guard();
   }
@@ -528,11 +517,10 @@ export function installBrowser({ render, savePref, share, only = null }) {
     guard();
   }
 
-  /// Turns off the buttons that would disturb an agent at work. Looking
-  /// through the tabs stays.
+  /// Turns off the buttons that would disturb an agent at work.
   function guard() {
-    const actions = ["back", "forward", "reload", "new", "accept", "refuse", "hard", "wipe", "wipe-now", "zoom-in", "zoom-out"].map((name) => `[data-browser="${name}"]`);
-    const disturbing = `${actions}, .browser__address, .browser__prompt, .browser__tab-close, [data-browser-look]`;
+    const actions = ["back", "forward", "reload", "accept", "refuse", "hard", "wipe", "wipe-now", "zoom-in", "zoom-out"].map((name) => `[data-browser="${name}"]`);
+    const disturbing = `${actions}, .browser__address, .browser__prompt, [data-browser-look]`;
     for (const node of root.querySelectorAll(disturbing)) node.disabled = locked;
   }
 
@@ -843,6 +831,7 @@ export function installBrowser({ render, savePref, share, only = null }) {
         <b>${Math.round(look.zoom * 100)}%</b>
         ${button({ icon: "plus", kind: "quiet", title: t("Zoom in"), data: { browser: "zoom-in" } })}
       </div>
+      ${only ? "" : item("popout", t("Open in its own window"))}
       ${item("hard", t("Reload without the cache"))}
       ${item("wipe", t("Clear this site's data…"))}`;
     root.append(menu);
@@ -947,7 +936,6 @@ export function installBrowser({ render, savePref, share, only = null }) {
     back: () => step(-1),
     forward: () => step(1),
     reload: () => toPage("Page.reload"),
-    hide: () => toggle(),
     shoot: () => shootPage(false),
     "shoot-whole": () => (lessMore(), shootPage(true)),
     pick: () => pick(),
@@ -964,21 +952,13 @@ export function installBrowser({ render, savePref, share, only = null }) {
       drawNote();
       toPage("Page.reload");
     },
-    popout: () => active && call("browser_window", { page: active }),
+    popout: () => (lessMore(), active) && call("browser_window", { page: active }),
     dock: () => getCurrentWindow().close(),
-    expand: () => {
-      wide = !wide;
-      root.closest(".browser-dock").classList.toggle("browser-dock--wide", wide);
-    },
     external: () => {
       const url = pages.get(active)?.url;
       if (/^https?:/.test(url ?? "")) invoke("plugin:opener|open_url", { url }).catch(() => toast(t("Could not open the link")));
     },
     connect,
-    new: async () => {
-      await send("Target.createTarget", { url: "about:blank" }, null);
-      field.focus();
-    },
     take: async () => {
       await call("browser_control", { take: true });
       focusPage();
@@ -995,7 +975,7 @@ export function installBrowser({ render, savePref, share, only = null }) {
   root.addEventListener("click", (event) => {
     event.stopPropagation();
     const target = event.target.closest("button");
-    const { browser: action, browserTab, browserClose, browserLook, value } = target?.dataset ?? {};
+    const { browser: action, browserLook, value } = target?.dataset ?? {};
     if (action) actions[action]?.();
     else if (browserLook) {
       look[browserLook] = value;
@@ -1007,8 +987,6 @@ export function installBrowser({ render, savePref, share, only = null }) {
       colour();
       show();
     }
-    else if (browserTab) select(browserTab);
-    else if (browserClose) send("Target.closeTarget", { targetId: browserClose }, null);
   });
   root.addEventListener("contextmenu", (event) => {
     event.stopPropagation();
@@ -1018,41 +996,14 @@ export function installBrowser({ render, savePref, share, only = null }) {
 
   // ------------------------------------------------------------ in place ---
 
-  let width = Number(localStorage.getItem(WIDTH_KEY)) || 560;
-  function grip(handle) {
-    handle.addEventListener("pointerdown", (event) => {
-      event.preventDefault();
-      const dock = handle.parentElement;
-      const from = event.clientX;
-      const before = dock.getBoundingClientRect().width;
-      handle.setPointerCapture(event.pointerId);
-      const move = (next) => {
-        width = Math.max(320, Math.round(before + from - next.clientX));
-        dock.style.width = `${width}px`;
-      };
-      handle.addEventListener("pointermove", move);
-      handle.addEventListener("lostpointercapture", () => {
-        handle.removeEventListener("pointermove", move);
-        localStorage.setItem(WIDTH_KEY, String(width));
-      }, { once: true });
-    });
+  /// What a page's tab says.
+  function tab(id) {
+    const page = pages.get(id);
+    return { name: blank(page?.url) ? t("New page") : page.title || page.url, picture: pictures.get(id)?.[1], locked };
   }
 
-  function toggle() {
-    state.browser = !state.browser;
-    state.menu = null;
-    render();
-    if (state.browser) focusPage();
-  }
-
-  /// Opens the panel with the session's app running in it.
-  function runApp() {
-    if (!state.browser) toggle();
-    app.ask();
-  }
-
-  /// The panel's place beside the session, when it is open.
-  const dock = () => (state.browser ? `<aside class="browser-dock ${wide ? "browser-dock--wide" : ""}" style="width:${width}px" aria-label="${escape(t("Browser"))}"><div class="browser-dock__grip"></div><div class="browser-dock__host" id="browser-host"></div></aside>` : "");
+  /// The keyboard goes where it is needed: a blank page wants an address.
+  const focus = () => (blank(pages.get(active)?.url) ? field.focus() : focusPage());
 
   /// Whether the keyboard is in the panel, asked before a render takes the
   /// panel out of the window.
@@ -1067,16 +1018,32 @@ export function installBrowser({ render, savePref, share, only = null }) {
     }
     slot.append(root);
     app?.follow(anySession(state.sessionId));
-    if (slot.previousElementSibling) grip(slot.previousElementSibling);
     if (refocus && focused?.isConnected && !state.dialog && !state.menu) focused.focus({ preventScroll: true });
-    if (visible) return;
+    const before = visible;
     visible = true;
-    drawControl();
-    draw();
-    drawNote();
-    if (socket) arrange();
-    else connect();
+    if (!before) {
+      drawControl();
+      draw();
+      drawNote();
+    }
+    const page = slot.dataset.page || null;
+    if (!socket) return before ? undefined : void connect();
+    if (only) return before ? undefined : void arrange();
+    if (page !== active) select(page);
+    else if (!before) arrange();
+    if (!page && ready) panel.connected([...pages.keys()]);
   }
 
-  return { toggle, runApp, appChanged: () => app.changed(), dock, holdsFocus, mount };
+  return {
+    mount,
+    holdsFocus,
+    focus,
+    tab,
+    create,
+    close: (id) => send("Target.closeTarget", { targetId: id }, null),
+    isAway: (id) => away.has(id),
+    /// The session's app: it starts, or is shown when it runs already.
+    runApp: () => app.ask(),
+    appChanged: () => app.changed(),
+  };
 }

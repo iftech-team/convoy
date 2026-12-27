@@ -66,47 +66,21 @@ pub fn task_brief(
     Ok(crate::stage::fit(&text))
 }
 
-/// Who reviews a builder's work: the agent its project names, or else the
-/// other agent from the builder's.
+/// Who reviews a builder's work: the agent its task or project names, or
+/// else the other agent from the builder's.
 pub fn reviewer(workspace: &Workspace, builder: &Session) -> Agent {
-    workspace
-        .project(&builder.project_id)
-        .ok()
-        .map(crate::project_file::effective)
-        .and_then(|project| project.review_agent)
-        .unwrap_or_else(|| builder.agent.reviewer())
-}
-
-/// Which ACP agent reviews, when [`reviewer`] is [`Agent::Acp`]: the one
-/// the project names.
-pub fn reviewer_acp(workspace: &Workspace, builder: &Session) -> Option<String> {
-    workspace
-        .project(&builder.project_id)
-        .ok()
-        .map(crate::project_file::effective)
-        .filter(|project| project.review_agent == Some(Agent::Acp))
-        .and_then(|project| project.review_acp_agent.clone())
-}
-
-/// The account the reviewer runs on, when the project names one with it:
-/// a provider's, such as DeepSeek.
-pub fn reviewer_profile(workspace: &Workspace, builder: &Session) -> Option<String> {
-    workspace
-        .project(&builder.project_id)
-        .ok()
-        .map(crate::project_file::effective)
-        .filter(|project| project.review_agent.is_some())
-        .and_then(|project| project.review_profile.clone())
+    crate::stage_agent::reviewer(workspace, builder).agent
 }
 
 /// The reviewer as the window names it: `claude`, `codex`, `acp:<id>` or a
 /// provider such as `deepseek`.
 pub fn reviewer_key(workspace: &Workspace, builder: &Session) -> String {
+    let who = crate::stage_agent::reviewer(workspace, builder);
     crate::provider::api::role_key(
         &workspace.state().profiles,
-        reviewer(workspace, builder),
-        reviewer_acp(workspace, builder).as_deref(),
-        reviewer_profile(workspace, builder).as_deref(),
+        who.agent,
+        who.acp_agent.as_deref(),
+        who.profile_id.as_deref(),
     )
 }
 
@@ -114,11 +88,10 @@ pub fn reviewer_key(workspace: &Workspace, builder: &Session) -> String {
 /// project, linked back to the builder.
 pub fn handoff(workspace: &Workspace, id: &str, prompt: String) -> Result<NewSession> {
     let session = workspace.session(id)?.clone();
-    let agent = reviewer(workspace, &session);
+    let who = crate::stage_agent::reviewer(workspace, &session);
     let title = head(&format!("Review: {}", session.title), 200).to_string();
-    let mut input = NewSession::new(session.project_id.clone(), agent, title);
-    input.acp_agent = reviewer_acp(workspace, &session).filter(|_| agent == Agent::Acp);
-    input.profile_id = reviewer_profile(workspace, &session);
+    let mut input = NewSession::new(session.project_id.clone(), who.agent, title);
+    who.give(&mut input);
     input.prompt = prompt;
     input.review_of = Some(session.id);
     Ok(input)

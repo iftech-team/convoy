@@ -318,6 +318,7 @@ impl Merge<'_> {
                 convoy_publishes: None,
                 pr_cli: None,
                 qa_environment: None,
+                stages: Default::default(),
                 unknown: Default::default(),
             });
             ids.insert(id, state.projects.last().expect("pushed").id.clone());
@@ -548,6 +549,7 @@ impl Merge<'_> {
                         extra_projects: Vec::new(),
                         extra_checkouts: Vec::new(),
                         extra_pr_urls: Vec::new(),
+                        stages: Default::default(),
                         unknown: Default::default(),
                     });
                     self.report.tasks += 1;
@@ -661,6 +663,7 @@ impl Merge<'_> {
                 extra_projects: Vec::new(),
                 extra_checkouts: Vec::new(),
                 extra_pr_urls: Vec::new(),
+                stages: Default::default(),
                 unknown: Default::default(),
             });
             self.report.tasks += 1;

@@ -55,3 +55,41 @@ pub fn parse(raw: &str) -> Vec<Change> {
 pub fn count(raw: &str) -> usize {
     parse(raw).len()
 }
+
+/// Lines added and removed by path, from `git diff --numstat -z`. A binary
+/// file has no count; a rename has its two names in the records after it.
+pub fn numstat(raw: &str) -> std::collections::HashMap<String, (u32, u32)> {
+    let mut records = raw.split('\0');
+    let mut counts = std::collections::HashMap::new();
+    while let Some(record) = records.next() {
+        let mut fields = record.splitn(3, '\t');
+        let (Some(added), Some(removed), Some(name)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let name = if name.is_empty() {
+            records.next();
+            records.next().unwrap_or_default()
+        } else {
+            name
+        };
+        if let (Ok(added), Ok(removed)) = (added.parse(), removed.parse()) {
+            counts.insert(name.to_string(), (added, removed));
+        }
+    }
+    counts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::numstat;
+
+    #[test]
+    fn line_counts_follow_renames_and_skip_binary_files() {
+        let counts = numstat("3\t1\ta b.txt\0-\t-\tlogo.png\x002\t0\t\0old.rs\0new.rs\0");
+        assert_eq!(counts.get("a b.txt"), Some(&(3, 1)));
+        assert_eq!(counts.get("new.rs"), Some(&(2, 0)));
+        assert_eq!(counts.len(), 2);
+    }
+}

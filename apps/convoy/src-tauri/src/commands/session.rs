@@ -94,6 +94,7 @@ pub async fn session_create(
     manager: Option<bool>,
     supervisor: Option<bool>,
     skills: Option<Vec<String>>,
+    permission_mode: Option<String>,
     workspace: State<'_, Workspace>,
 ) -> Result<String, String> {
     let (agent, acp_agent, key_profile) = super::agents::resolve(&workspace, &agent)?;
@@ -157,6 +158,8 @@ pub async fn session_create(
         // provider named as the agent brings its own.
         input.profile_id = profile_id.filter(|id| !id.is_empty()).or(key_profile);
         input.skills = skills;
+        input.permission_mode = permission_mode
+            .filter(|mode| convoy_core::provider::PERMISSION_MODES.contains(&mode.as_str()));
         let state = workspace.add_session(input)?;
         let id = state
             .sessions
@@ -654,8 +657,12 @@ pub fn review_create(
             input.profile_id = picked;
         }
         input.skills = skills;
-        input.model = model.unwrap_or_default();
-        input.effort = effort.unwrap_or_default();
+        // The project's reviewer keeps its model and effort unless they, or
+        // another reviewer, were picked.
+        if agent.is_some() || model.is_some() || effort.is_some() {
+            input.model = model.unwrap_or_default();
+            input.effort = effort.unwrap_or_default();
+        }
         let state = workspace.add_session(input)?;
         Ok(state
             .sessions
@@ -1012,7 +1019,9 @@ pub fn account_login(
         if terminals.running(&terminal) {
             return Ok(terminal);
         }
-        let mut env = convoy_core::provider::launch::current_environment();
+        let mut env = convoy_core::provider::launch::agent_environment(
+            &convoy_core::provider::launch::current_environment(),
+        );
         env.extend(definition.env.clone());
         let (program, args) = convoy_core::provider::launch::shell_command(command);
         let home = convoy_core::storage::home(convoy_core::Platform::current());
@@ -1106,6 +1115,55 @@ pub fn account_login(
         },
     )?;
     Ok(id)
+}
+
+/// The shell the system has for the user, in a session's folder, in the panel beside it. It is
+/// not a session: nothing is recorded, and closing its tab ends it. Returns
+/// the terminal's id.
+#[tauri::command]
+pub fn shell_open(
+    app: AppHandle,
+    id: String,
+    number: u32,
+    cols: u16,
+    rows: u16,
+    workspace: State<'_, Workspace>,
+    terminals: State<'_, Arc<Terminals>>,
+) -> Result<String, String> {
+    let terminal = format!("shell:{id}:{number}");
+    if terminals.running(&terminal) {
+        return Ok(terminal);
+    }
+    let cwd = super::turns::folder_of(&workspace, &id)?;
+    // Whatever shell it is, fish and the rest included: only what Convoy runs
+    // itself needs one that reads POSIX.
+    let program = crate::pty::system_shell();
+    let args: Vec<String> = if cfg!(windows) {
+        Vec::new()
+    } else {
+        vec!["-l".into()]
+    };
+    let mut env = convoy_core::provider::launch::agent_environment(
+        &convoy_core::provider::launch::current_environment(),
+    );
+    if !cfg!(windows) {
+        env.insert("SHELL".into(), program.clone());
+    }
+    let env: Vec<(String, String)> = env.into_iter().collect();
+    crate::pty::start(
+        &terminals,
+        &app,
+        Launch {
+            id: &terminal,
+            program: &program,
+            args: &args,
+            cwd: &cwd,
+            env: &env,
+            cols,
+            rows,
+        },
+    )?;
+    Ok(terminal)
 }
 
 /// One row to delete: a session, or a saved conversation no session holds.
@@ -1263,6 +1321,12 @@ fn agent_homes(
 ) -> convoy_core::Result<Vec<(Agent, std::path::PathBuf)>> {
     let state = core.state();
     let environment = convoy_core::provider::launch::current_environment();
+    // Reading what an account saved needs its folder, not its provider's key:
+    // one missing key must not hide every other conversation.
+    let mut keyless = state.profiles.clone();
+    for profile in &mut keyless {
+        profile.provider = None;
+    }
     let mut homes: Vec<(Agent, std::path::PathBuf)> = Vec::new();
     for agent in [Agent::Claude, Agent::Codex] {
         let mut probe = convoy_core::model::Session::new(String::new(), agent, "homes");
@@ -1277,7 +1341,7 @@ fn agent_homes(
             probe.profile_id = profile;
             let account = convoy_core::accounts::account_environment(
                 &probe,
-                &state.profiles,
+                &keyless,
                 &storage.accounts(),
                 &environment,
             )?;
@@ -1311,7 +1375,30 @@ fn transcript_file(
 
 #[cfg(test)]
 mod tests {
-    use super::save_attachment;
+    use super::{agent_homes, save_attachment};
+
+    #[test]
+    fn an_account_without_its_key_does_not_hide_the_other_homes() {
+        let root = std::env::temp_dir().join(format!("convoy-homes-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let storage = convoy_core::Storage::new(&root);
+        let core = convoy_core::Workspace::load(storage.workspace_file()).unwrap();
+        let mut state = serde_json::to_value(core.state()).unwrap();
+        state["profiles"] = serde_json::json!([
+            { "id": "p1", "label": "DeepSeek", "agent": "claude", "provider": "deepseek" }
+        ]);
+        std::fs::write(storage.workspace_file(), state.to_string()).unwrap();
+        let core = convoy_core::Workspace::load(storage.workspace_file()).unwrap();
+
+        let homes = agent_homes(&core, &storage).unwrap();
+
+        // Both system logins and the account's own folder.
+        assert_eq!(homes.len(), 3);
+        assert!(homes
+            .iter()
+            .any(|(_, home)| home.starts_with(storage.accounts())));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn an_attachment_keeps_a_safe_name_and_never_replaces_another() {

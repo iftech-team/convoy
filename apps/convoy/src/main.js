@@ -1,16 +1,18 @@
 // Bootstrap, rendering and every action the window offers.
 
 import { installTasks } from "./tasks.js";
-import { agentName, newTaskDefaults } from "./task-defaults.js";
-import { acpAgents, deepseekProfile, fromKey, hasTerminal, isAcp, isProviderAccount, loadAcpAgents, loadAcpRegistry, splitCommand } from "./agents.js";
-import { dropStatus, movable } from "./phase.js";
-import { presetPatch } from "./presets.js";
+import { agentName, joinDetails, newTaskDefaults, splitDetails, taskModeOf } from "./task-defaults.js";
+import { acpAgents, deepseekProfile, fromKey, hasTerminal, isAcp, isProviderAccount, loadAcpAgents, loadAcpRegistry, pickedAgent, splitCommand } from "./agents.js";
+import * as motion from "./motion.js";
+import { dropStatus, movable, nextStep } from "./phase.js";
+import { canTest, presetPatch } from "./presets.js";
 import { sessionLabel } from "./session-state.js";
 import { icons } from "./icons.js";
 import { getVersion } from "@tauri-apps/api/app";
 import { emitLocal, emitTo, invoke, isRemote, listen, listenLocal, remoteName } from "./transport.js";
 import { open as openDialogNative, save as saveDialogNative } from "@tauri-apps/plugin-dialog";
 import {
+  chatOffered,
   applyTheme,
   attempt,
   call,
@@ -36,7 +38,6 @@ import {
   session,
   state,
   toast,
-  visibleSessions,
   ensureModels,
   PROJECT_TAB,
   projectTab,
@@ -49,9 +50,9 @@ import {
   clampTabColumn,
   savePinnedTabs,
   saveTabColumnSlim,
-  saveSidebarSlim,
   setAgentState,
   PINNED,
+  filesPage,
 } from "./state.js";
 import { groupBounds, moveGroup, normalizeOrder } from "./tab-groups.js";
 import { escape, plural, value } from "./ui.js";
@@ -62,31 +63,30 @@ import { chooseTheme } from "./themes.js";
 import { applyMonoFont, chooseMonoFont, setCustomMonoFont } from "./fonts.js";
 import { dialogView, effortLevels, sweepChoices, sweepGroups, sweepProject, sweepVisible } from "./dialogs.js";
 import * as terminal from "./terminal.js";
-import { addImage, answer, chatEvent, chatExited, chatSnapshot, chatText, dropFiles, historyChanged, insertDraft, mountChat, reloadHistories, rememberScroll, syncApprovals, sendText, shownAsTranscript, viewOf, waitingFor } from "./views-chat.js";
+import { addImage, answer, chatEvent, chatExited, chatSnapshot, chatText, dropFiles, historyChanged, insertDraft, mountChat, pickImages, reloadHistories, rememberScroll, syncApprovals, sendText, shownAsTranscript, viewOf, waitingFor } from "./views-chat.js";
 import { inboxItems } from "./views-inbox.js";
 import {
   header,
   quickMenu,
-  reviewsView,
   taskOfSession,
-  sessionMenu,
   pickableKeys,
   sessionsView,
   sidebar,
   contextMenu,
-  tabBar,
+  narrow,
+  nav,
+  sidebarShown,
   tabInfo,
   tabProject,
   tabKey,
   shownTabs,
   verticalTabs,
-  status,
   workbench,
 } from "./views.js";
 import { filesView, remoteMenu } from "./views-files.js";
 import { leaveTaskPage, pageTask, showStep, taskPage, tickTimes } from "./views-task.js";
-import { settingsPage, settingsSectionOf } from "./views-settings.js";
-import { projectSettingsPage } from "./views-project.js";
+import { SECTIONS, settingsWindow, settingsSectionOf } from "./views-settings.js";
+import { projectSettingsWindow } from "./views-project.js";
 import { forgetIcon, onIconLoaded } from "./icons.js";
 import { runnable, tasksView } from "./views-planning.js";
 import { checklistCard, dashboardView, gettingStarted, homeView } from "./views-home.js";
@@ -97,10 +97,13 @@ import { installHints } from "./hints.js";
 import { installAutomations } from "./automations.js";
 import { automationsView } from "./views-automations.js";
 import * as fleet from "./views-fleet.js";
+import * as stagePicker from "./stage-picker.js";
+import * as composer from "./composer.js";
+import { findKeys } from "./secrets.js";
 import { fitSkills, installSkills } from "./skills.js";
 import { installUsage } from "./usage.js";
 import { usageView } from "./views-usage.js";
-import { hosting, installRemote, otherHosts, tellDevices } from "./remote.js";
+import { installRemote, otherHosts, tellDevices } from "./remote.js";
 import { installTurns } from "./turns.js";
 import { installPullRequests } from "./pull-requests.js";
 import { installMcp } from "./mcp-connect.js";
@@ -108,6 +111,7 @@ import { installHandoff } from "./handoff.js";
 import { cleanedLabel, installCleanup } from "./cleanup.js";
 import { installPreview } from "./preview.js";
 import { installBrowser } from "./browser.js";
+import { installToolPanel } from "./tool-panel.js";
 import { listening, toggleDictation } from "./voice.js";
 import { commentFrom, commentsMessage } from "./review-comments.js";
 import { commentTarget } from "./views-files.js";
@@ -140,9 +144,20 @@ const handoff = installHandoff({
   loadWorkspace: () => loadWorkspace(),
 });
 const browser = installBrowser({
-  render: () => render(),
   savePref: (patch) => savePref(patch),
   share: (what) => shareFromBrowser(what),
+  // The panel is made from the browser, so it is looked up when it is used.
+  panel: Object.fromEntries(["connected", "opened", "closed", "front", "lost", "pages", "draw"].map((name) => [name, (...given) => tools[name](...given)])),
+});
+const tools = installToolPanel({
+  render: () => render(),
+  browser: () => browser,
+  opens: {
+    files: (view) => openFiles(view),
+    view: (view) => showFilesView(view),
+    turns: (session) => turns.open(session),
+    pr: (session) => pullRequests.begin("session", session.id, session.title),
+  },
 });
 const cleanup = installCleanup({
   render: () => render(),
@@ -175,7 +190,7 @@ const remote = installRemote({
   reread: rereadHost,
 });
 const hints = installHints();
-const isImportDialog = () => ["import", "integrations", "connection", "task-model"].includes(state.dialog?.kind);
+const isImportDialog = () => ["import", "integrations", "connection"].includes(state.dialog?.kind);
 
 // A thrown error used to leave a black window and no clue about it. Painting
 // the message is the difference between "Convoy is broken" and a line the user
@@ -205,11 +220,15 @@ window.addEventListener("unhandledrejection", (event) => failed(event.reason?.st
 
 // ----------------------------------------------------------------- render --
 
+/// The pages that stand over every project, not in one.
+const PAGES = ["home", "dashboard", "usage", "start"];
+
 function content() {
+  if (state.page === "start") return composer.startView();
   if (state.page === "home") return homeView();
   if (state.page === "dashboard") return dashboardView();
   if (state.page === "usage") return usageView();
-  if (state.files) return filesView();
+  if (filesPage()) return filesView();
   if (!state.projects.length) return welcomeView();
   if (!project()) {
     return `<div class="empty">
@@ -219,11 +238,8 @@ function content() {
       ${gettingStarted().complete ? "" : `<div class="empty__checklist">${checklistCard({ dismissible: false })}</div>`}
     </div>`;
   }
-  if (state.page === "project" && state.projectDraft) return projectSettingsPage();
-  if (state.sessionId) return workbench(browser.dock());
+  if (state.sessionId) return workbench(tools.view());
   switch (state.tab) {
-    case "reviews":
-      return reviewsView();
     case "tasks":
       if (pageTask()) return taskPage();
       leaveTaskPage();
@@ -240,6 +256,18 @@ function content() {
 }
 
 let shown = null;
+let shownWindow = null;
+let placeOnScreen = null;
+let shownTool;
+
+/// Settings or a project's settings, when one of them is open.
+const windowed = () => (state.page === "settings" || (state.page === "project" && state.projectDraft) ? state.page : null);
+
+/// Opens one of them over the page there is.
+function openWindow(page) {
+  if (!windowed()) state.behind = state.page;
+  state.page = page;
+}
 
 // ------------------------------------------------------------------- tabs --
 
@@ -529,7 +557,8 @@ function dropTab(id, { stopped = false } = {}) {
   saveTabs();
   if (!isProjectTab(id) && !state.running.includes(id)) terminal.forget(id);
   if (shown) {
-    const next = state.tabs[Math.min(at, state.tabs.length - 1)];
+    // Without the column nothing says which tab is next: the project shows.
+    const next = tabsVertical() || isProjectTab(id) ? state.tabs[Math.min(at, state.tabs.length - 1)] : null;
     if (next) return openTab(next);
     // A project page left on screen would take its tab straight back.
     if (isProjectTab(id)) return openHome();
@@ -552,11 +581,18 @@ function moveTab(id, target) {
 
 /// Ctrl+Tab and Ctrl+Shift+Tab, through the tabs on screen: a folded
 /// project's tabs are skipped.
+const openListed = (id) => (isProjectTab(id) ? openTab(id) : openAnywhere(id));
+
+/// The order Ctrl+Tab and ⌘1–9 go in: the open tabs while they have a column,
+/// else the sessions as the sidebar lists them.
+const listedTabs = () =>
+  tabsVertical() || !sidebarShown() ? shownTabs() : [...app.querySelectorAll(".sidebar .side-session__open")].map((row) => row.dataset.open);
+
 function stepTabs(step) {
-  const tabs = shownTabs();
+  const tabs = listedTabs();
   if (tabs.length < 2) return stepSession(step);
   const at = tabs.indexOf(currentTab());
-  return openTab(tabs[(Math.max(at, 0) + step + tabs.length) % tabs.length]);
+  return openListed(tabs[(Math.max(at, 0) + step + tabs.length) % tabs.length]);
 }
 
 /// With Fold automatically on, opening a tab of another project folds every
@@ -641,7 +677,7 @@ app.addEventListener(
 );
 
 const viewSignature = () =>
-  [state.page, state.tab, state.projectId, state.sessionId, state.files ? "files" : "", state.dialog?.kind ?? "", state.dialog?.id ?? ""].join("|");
+  [state.page, state.tab, state.projectId, state.sessionId, filesPage() ? "files" : "", state.dialog?.kind ?? "", state.dialog?.id ?? ""].join("|");
 
 // Where a node sits among the window's nodes that look the same: its id, or
 // its first data attribute, or its classes, and which of those it is.
@@ -799,13 +835,80 @@ function restoreUnsaved({ fields, scrolls }) {
   }
 }
 
-let sidebarAnimCleanup = null;
+/// The timer of a sidebar on its way in or out; the render at its end is what
+/// the window's own changes meanwhile wait for.
+let sliding = 0;
+
+/// A page with no bar of its own: Home, Usage, Files, a project's settings,
+/// the welcome screen. Without the sidebar it gets a strip for the window's
+/// buttons.
+const barless = () => !!(filesPage() || state.page || !project());
+
+// ----------------------------------------------------------------- trail --
+
+/// What the window shows, as little as brings it back.
+const placeNow = () =>
+  PAGES.includes(state.page)
+    ? { page: state.page }
+    : state.page
+      ? { page: state.page, project: state.projectId }
+      : state.sessionId
+        ? { project: state.projectId, session: state.sessionId, files: !!filesPage() }
+        : { project: state.projectId, tab: state.tab, task: state.taskId, files: !!filesPage() };
+
+// One press may pass through a page on its way (another project's session
+// selects the project first), so only the first change after an input leaves
+// a step behind; later ones move the place it led to.
+let pressed = false;
+for (const type of ["pointerdown", "keydown"]) addEventListener(type, () => (pressed = true), true);
+
+/// Notes where the window went, for Back and Forward.
+function followTrail() {
+  if (windowed()) return;
+  const { trail } = state;
+  const now = placeNow();
+  if (JSON.stringify(now) === JSON.stringify(trail.at)) return;
+  if (trail.at && pressed && !trail.moving) {
+    trail.back = [...trail.back, trail.at].slice(-50);
+    trail.forward = [];
+    pressed = false;
+  }
+  trail.at = now;
+}
+
+const placeStands = (place) =>
+  (!place.project || state.projects.some((item) => item.id === place.project)) && (!place.session || !!anySession(place.session));
+
+async function step(from, to) {
+  const { trail } = state;
+  let place;
+  do place = trail[from].pop();
+  while (place && !placeStands(place));
+  if (!place) return render();
+  trail[to].push(trail.at);
+  trail.moving = true;
+  try {
+    if (PAGES.includes(place.page)) return await (place.page === "start" ? openStart() : openHome(place.page));
+    if (state.page === "project") closeProjectSettings();
+    if (place.session) await openAnywhere(place.session);
+    else {
+      await selectProject(place.project);
+      await showTab(place.tab);
+      if (place.task) {
+        state.taskId = place.task;
+        render();
+      }
+    }
+    if (place.files) await openFiles();
+  } finally {
+    trail.moving = false;
+    pressed = false;
+  }
+}
 
 function shellClass() {
   const classes = ["shell"];
-  if (state.sidebarHidden) classes.push("shell--nosidebar");
-  if (state.settings.sidebar_side === "right") classes.push("shell--sidebar-right");
-  if (state.sidebarSlim) classes.push("shell--sidebar-slim");
+  if (narrow() || state.sidebarHidden) classes.push("shell--nosidebar");
   if (tabsVertical()) classes.push("shell--vtabs", state.settings.tab_side === "right" ? "shell--vtabs-right" : "shell--vtabs-left");
   return classes.join(" ");
 }
@@ -819,6 +922,7 @@ function render() {
     openSelect = null;
   }
   syncTabs();
+  followTrail();
   // The sessions list ends with the conversations no session holds yet.
   if (state.tab === "sessions") ensureHistory();
   // A sheet choosing a model asks for the agent's list the first time.
@@ -848,43 +952,51 @@ function render() {
     ]),
   );
   const selectedTab = document.querySelector(".tab-item--selected")?.dataset.tabOpen;
+  const was = motion.before(app, keyed);
   const view = viewSignature();
   const kept = view === renderedView ? keepUnsaved() : null;
   renderedView = view;
   rememberScroll();
 
-  if (sidebarAnimCleanup) {
-    sidebarAnimCleanup(false);
-    sidebarAnimCleanup = null;
-  }
+  clearTimeout(sliding);
+  sliding = 0;
 
   const browsing = browser.holdsFocus();
+  const inShell = tools.holdsFocus();
+  // Settings float over what was open, which is drawn as it was.
+  const over = windowed();
+  if (over) state.page = state.behind;
+  const inSession = !!state.sessionId && !state.page && !filesPage();
+  const place = [state.page, state.projectId, inSession ? "session" : [state.tab, state.taskId, !!filesPage()]].join("|");
+  const moved = place !== placeOnScreen && !inSession;
+  placeOnScreen = place;
   replacing = true;
   try {
-    app.innerHTML =
-    state.page === "settings"
-      ? `<div class="shell shell--page">${settingsPage()}${status()}</div>`
-      : `<div class="${shellClass()}" style="--vtabs-width:${state.tabColumnWidth}px">
-          ${state.sidebarHidden ? "" : sidebar()}
+    app.innerHTML = `<div class="${shellClass()}" style="--vtabs-width:${state.tabColumnWidth}px">
+          ${sidebarShown() ? sidebar() : ""}
+          ${narrow() && sidebarShown() ? `<button class="sidebar-scrim" data-action="toggle-sidebar" aria-label="${escape(t("Hide sidebar"))}"></button>` : ""}
           ${tabsVertical() ? verticalTabs() : ""}
-          <main class="main">${tabBar()}${state.files || state.page || state.sessionId ? "" : header()}${content()}</main>
-          ${status()}
+          <main class="main">${barless() ? '<div class="strip"></div>' : ""}${filesPage() || state.page || state.sessionId || state.taskId ? "" : header()}${content()}</main>
+          ${nav()}
         </div>`;
   } finally {
     replacing = false;
+    if (over) state.page = over;
   }
+  if (over) app.insertAdjacentHTML("beforeend", over === "settings" ? settingsWindow() : projectSettingsWindow());
 
   hints.afterRender();
-  if (state.menu === "session") app.insertAdjacentHTML("beforeend", sessionMenu());
+  growStart();
   if (state.menu === "quick") app.insertAdjacentHTML("beforeend", quickMenu());
   if (state.menu === "remote") app.insertAdjacentHTML("beforeend", remoteMenu());
   if (state.menu?.kind) app.insertAdjacentHTML("beforeend", contextMenu(state.menu));
-  // A context menu stays inside the window, measured rather than guessed:
-  // one opened near the bottom rises until all of it shows.
-  for (const menu of app.querySelectorAll(".menu--context")) {
-    const box = menu.getBoundingClientRect();
-    if (box.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - box.height - 8)}px`;
-    if (box.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - box.width - 8)}px`;
+  // A menu stays inside the window, measured rather than guessed: one opened
+  // near an edge moves until all of it shows. By its layout, not its box: it
+  // is still growing.
+  for (const menu of app.querySelectorAll(".menu--context, .menu--anchored")) {
+    const { offsetTop: top, offsetLeft: left, offsetWidth: width, offsetHeight: height } = menu;
+    if (top + height > window.innerHeight - 8 && !menu.style.bottom) menu.style.top = `${Math.max(8, window.innerHeight - height - 8)}px`;
+    if (left + width > window.innerWidth - 8 && menu.style.left) Object.assign(menu.style, { left: "auto", right: "8px" });
   }
   if (state.dialog) app.insertAdjacentHTML("beforeend", isImportDialog() ? imports.dialog() : dialogView());
   if (state.dialog?.kind === "login") terminal.mount(state.dialog.id, "#login-host");
@@ -894,10 +1006,9 @@ function render() {
   // render that opens a dialog or menu animates it.
   const overlay = state.dialog ?? state.menu;
   const opened = !!state.dialog && overlay !== shown;
-  if (overlay && overlay === shown) {
-    for (const scrim of app.querySelectorAll(".scrim")) scrim.classList.add("scrim--settled");
-  }
+  const fresh = { overlay: !!overlay && overlay !== shown, window: !!over && over !== shownWindow };
   shown = overlay;
+  shownWindow = over;
 
   for (const [key, [top, left]] of scrolled) {
     const node = document.querySelector(`[data-scroll="${key}"]`);
@@ -905,16 +1016,19 @@ function render() {
     node.scrollTop = top;
     node.scrollLeft = left;
   }
+  motion.after(app, was, keyed, { fresh, moved });
   if (kept) restoreUnsaved(kept);
   // The palette's arrow keys move the highlight; it stays in sight.
   document.querySelector(".palette__row--on")?.scrollIntoView({ block: "nearest" });
   // A tab selected from elsewhere (the sidebar, ⌘1–9) is brought into view;
-  // one clicked in the strip is already there, so nothing moves.
+  // one clicked in the column is already there, so nothing moves.
   const tab = document.querySelector(".tab-item--selected");
   if (tab && tab.dataset.tabOpen !== selectedTab) tab.scrollIntoView({ block: "nearest", inline: "nearest" });
-  markTabOverflow();
-  // Each tab strip is one stop for the Tab key: its selected tab, else its first.
-  for (const strip of document.querySelectorAll(".tabbar__tabs, .vtabs__list")) {
+  const tool = document.querySelector(".tool-tab--on");
+  if (tool && tool.textContent !== shownTool) tool.scrollIntoView({ block: "nearest", inline: "nearest" });
+  shownTool = tool?.textContent;
+  // The tab column is one stop for the Tab key: its selected tab, else its first.
+  for (const strip of document.querySelectorAll(".vtabs__list")) {
     const items = strip.querySelectorAll(".tab-item");
     if (items.length && ![...items].some((item) => item.tabIndex === 0)) items[0].tabIndex = 0;
   }
@@ -929,7 +1043,7 @@ function render() {
     }
   }
 
-  if (state.sessionId && !state.files && state.page !== "settings" && state.page !== "project") {
+  if (state.sessionId && !filesPage() && !(over ? state.behind : state.page)) {
     // A pane shows its session as a chat or as a terminal.
     const place = (id, suffix) =>
       viewOf(anySession(id)) === "chat" || shownAsTranscript(anySession(id))
@@ -942,6 +1056,7 @@ function render() {
     }
   }
 
+  tools.mount(inShell);
   browser.mount(browsing);
 
   // Typing re-renders, so the caret goes back where it was.
@@ -961,7 +1076,7 @@ function render() {
   remote.watch();
 }
 
-observe(render);
+observe(() => sliding || render());
 onIconLoaded(() => render());
 
 // -------------------------------------------------------------- selection --
@@ -990,12 +1105,13 @@ async function showProject(id) {
     state.page = null;
     state.capturing = null;
   }
+  state.taskId = null;
   if (state.projectId === id) {
     state.sessionId = null;
     state.files = null;
   }
   await selectProject(id);
-  if (!state.sessionId && !state.files) keepProjectTab();
+  if (!state.sessionId && !filesPage()) keepProjectTab();
   render();
 }
 
@@ -1053,7 +1169,7 @@ async function openHome(page = "home") {
 }
 
 function openSession(id) {
-  if (["home", "dashboard", "usage"].includes(state.page)) state.page = null;
+  if (PAGES.includes(state.page)) state.page = null;
   showSaved(id);
   const seen = recent.indexOf(id);
   if (seen >= 0) recent.splice(seen, 1);
@@ -1085,6 +1201,13 @@ async function refreshGitStatus() {
     state.git = next;
     render();
   }
+  if (!tools.shows("diff") || !state.files?.snapshot) return;
+  // The list follows the agent's work, unless it is being read or written in.
+  const files = state.files;
+  const now = await attempt("files_snapshot", { id: files.id });
+  if (!now.ok || state.files !== files || files.selection || JSON.stringify(now.value) === JSON.stringify(files.snapshot)) return;
+  files.snapshot = now.value;
+  render();
 }
 
 // ------------------------------------------------------------- dialogs ----
@@ -1134,10 +1257,9 @@ const DRAFT_FIELDS = {
   "draft-review": "review_template",
   "task-spec": "spec_id",
   "plan-comment": "plan_comment",
-  "task-account": "profile_id",
   "task-project": "project_id",
   ...Object.fromEntries(["title", "problem", "requirements", "acceptance", "constraints", "plan"].map((key) => [`spec-${key}`, key])),
-  ...Object.fromEntries(["title", "details", "findings", "model", "effort"].map((key) => [`task-${key}`, key])),
+  ...Object.fromEntries(["title", "details", "criteria", "findings"].map((key) => [`task-${key}`, key])),
 };
 
 function captureDraft() {
@@ -1163,6 +1285,10 @@ const ACTIONS = {
   "project-settings": () => openProjectSettings(),
   "project-tracker": () => openProjectSettings("tracker"),
   "project-pipeline": () => openProjectSettings("pipeline"),
+  "stages-more": () => {
+    state.stagesMore = !state.stagesMore;
+    render();
+  },
   "project-file-write": async () => {
     const path = await call("project_file_write", { id: state.projectDraft.id });
     if (!path) return;
@@ -1172,11 +1298,6 @@ const ACTIONS = {
     render();
   },
   // Home's "How it works": the three steps, shown or put away.
-  "home-flow": () => {
-    state.homeFlow = !(state.homeFlow ?? !(state.allTasks ?? []).length);
-    render();
-  },
-  // New task from Home: the form asks which project it is for.
   "home-new-task": () => {
     const projectId = state.projectId ?? state.projects.find((item) => !item.is_group)?.id;
     if (!projectId) return toast(t("Open a folder first."));
@@ -1296,10 +1417,14 @@ const ACTIONS = {
     saveTabColumnSlim();
     render();
   },
-  "sidebar-slim": () => {
-    state.sidebarSlim = !state.sidebarSlim;
-    saveSidebarSlim();
-    render();
+  "go-back": () => step("back", "forward"),
+  "go-forward": () => step("forward", "back"),
+  "projects-menu": () => openMenu("projects"),
+  "new-task-menu": () => openMenu("new-task"),
+  "panes-menu": () => openMenu("panes"),
+  "all-projects": () => {
+    setAllProjects(true);
+    return openStart(null);
   },
   "layout-1": () => setLayout(1),
   "layout-2": () => setLayout(2),
@@ -1346,8 +1471,8 @@ const ACTIONS = {
   },
   "session-view": () => {
     const current = session();
-    const view = state.actionData?.view;
-    if (!current || !["chat", "terminal"].includes(view) || viewOf(current) === view) return;
+    if (!current) return;
+    const view = viewOf(current) === "chat" ? "terminal" : "chat";
     if (!current.running) return switchView(current.id, view, false);
     return openModal({
       kind: "confirm",
@@ -1364,65 +1489,29 @@ const ACTIONS = {
     await done("session_hibernate", { id: session().id });
   },
   "toggle-sidebar": () => {
+    if (narrow()) return slideOver();
     state.sidebarHidden = !state.sidebarHidden;
     try {
       localStorage.setItem("convoy.sidebarHidden", state.sidebarHidden ? "1" : "");
     } catch {
       /* not remembered */
     }
-    const shell = app.querySelector(".shell:not(.shell--page)");
-    if (
-      !shell ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
-      window.matchMedia("(max-width: 900px)").matches
-    ) {
+    // The classes carry it from wherever it is, so a second press turns it
+    // back; the render at the end only tidies up.
+    const shell = app.querySelector(".shell");
+    if (!shell.querySelector(".sidebar")) {
+      shell.insertAdjacentHTML("afterbegin", sidebar());
+      void shell.offsetWidth;
+    }
+    shell.classList.add("shell--sliding");
+    shell.classList.toggle("shell--nosidebar", state.sidebarHidden);
+    clearTimeout(sliding);
+    sliding = setTimeout(() => {
       render();
       terminal.refit();
-      return;
-    }
-    if (sidebarAnimCleanup) {
-      sidebarAnimCleanup(false);
-      sidebarAnimCleanup = null;
-    }
-    const btn = shell.querySelector('[data-action="toggle-sidebar"]');
-    if (btn) {
-      btn.classList.toggle("tabbar__home--on", !state.sidebarHidden);
-      btn.title = state.sidebarHidden ? t("Show sidebar") : t("Hide sidebar");
-    }
-    shell.classList.add("shell--sidebar-anim");
-    if (state.sidebarHidden) {
-      shell.classList.add("shell--nosidebar");
-    } else {
-      if (!shell.querySelector(".sidebar")) {
-        shell.classList.add("shell--nosidebar");
-        shell.insertAdjacentHTML("afterbegin", sidebar());
-        void shell.offsetWidth;
-      }
-      shell.classList.remove("shell--nosidebar");
-    }
-    let timer = 0;
-    let finish;
-    const onEnd = (event) => {
-      if (event.target !== shell || event.propertyName !== "grid-template-columns") return;
-      finish(true);
-    };
-    finish = (apply) => {
-      clearTimeout(timer);
-      shell.removeEventListener("transitionend", onEnd);
-      if (sidebarAnimCleanup === finish) sidebarAnimCleanup = null;
-      if (!apply || !shell.isConnected) return;
-      shell.classList.remove("shell--sidebar-anim");
-      if (state.sidebarHidden) {
-        shell.querySelector(".sidebar")?.remove();
-        hints.afterRender();
-      }
-      terminal.refit();
-    };
-    sidebarAnimCleanup = finish;
-    shell.addEventListener("transitionend", onEnd);
-    timer = setTimeout(() => finish(true), 300);
+    }, 260);
   },
-  // Home is the macOS app's: every project at once. The project's own page
+  // Home: every project at once. The project's own page
   // is a click on the project.
   home: () => openHome(),
   dashboard: () => openHome("dashboard"),
@@ -1465,8 +1554,12 @@ const ACTIONS = {
   "reconnect-project": reconnectProject,
 
   // sessions
-  "new-session": () => openNewSession(state.projectId),
-  "create-session": createSession,
+  "new-session": () => openStart(state.allProjects && !state.sessionId ? null : state.projectId),
+  "start-send": sendStart,
+  "start-more-done": () => {
+    captureDraft();
+    closeDialog();
+  },
   "edit-session": openEditSession,
   "rename-current": () => withSession((current) => openRename(current.id)),
   "save-session": saveSession,
@@ -1483,7 +1576,6 @@ const ACTIONS = {
     state.menu = null;
     if (await done("session_archive", { id: current.id, archived: !current.archived })) {
       if (!current.archived) state.sessionId = null;
-      else state.showArchived = true;
       await loadSessions();
     }
   },
@@ -1518,7 +1610,7 @@ const ACTIONS = {
       ).slice(-18000)}`,
     }),
   "start-fresh": async () => {
-    const id = await call("session_recover", { id: session().id });
+    const id = await call("session_recover", { id: state.actionData?.fresh ?? session().id });
     if (!id) return;
     await loadSessions();
     openSession(id);
@@ -1528,9 +1620,7 @@ const ACTIONS = {
   "saved-output": openSavedOutput,
   "connect-agent": () => mcp.open(),
   "pull-request": () => {
-    const current = session();
-    state.menu = null;
-    if (current) pullRequests.open("session", current.id, current.title);
+    tools.open("pr");
   },
   preview: () => {
     const current = session();
@@ -1539,7 +1629,10 @@ const ACTIONS = {
     // The browser is this computer's, so a window on another host has only
     // the app's output and its buttons.
     if (isRemote) preview.open(current);
-    else browser.runApp();
+    else {
+      tools.open("web");
+      browser.runApp();
+    }
   },
   handoff: () => {
     const current = session();
@@ -1547,12 +1640,9 @@ const ACTIONS = {
     if (current) handoff.open(current);
   },
   checkpoints: () => {
-    const current = session();
-    state.menu = null;
-    if (current) turns.open(current);
+    tools.open("back");
   },
   usage: openUsage,
-  "usage-page": () => openHome("usage"),
   "git-status": async () => {
     state.menu = null;
     render();
@@ -1607,7 +1697,7 @@ const ACTIONS = {
   "open-split": () => setLayout(2),
   "close-split": () => setLayout(1),
   "session-menu": () => {
-    state.menu = "session";
+    state.menu = state.menu?.kind === "session" ? null : { kind: "session", id: state.sessionId };
     render();
   },
   "quick-menu": () => {
@@ -1615,16 +1705,17 @@ const ACTIONS = {
     render();
   },
   "skills-menu": () => {
-    const id = state.actionData?.skillsSession ?? state.sessionId;
-    state.menu = state.menu?.kind === "skills" && state.menu.id === id ? null : { kind: "skills", id };
+    const id = state.actionData?.skillsSession;
+    if (id && id !== state.sessionId) openSession(id);
+    tools.open("skills");
+  },
+  "hide-done": () => {
+    state.hideDone = !state.hideDone;
+    remember("convoy.hideDone", state.hideDone ? "1" : "");
     render();
   },
   "task-filters": () => {
     state.menu = state.menu?.kind === "task-filters" ? null : { kind: "task-filters" };
-    render();
-  },
-  "helpers-menu": () => {
-    state.menu = state.menu?.kind === "helpers" ? null : { kind: "helpers", id: state.sessionId };
     render();
   },
   "manage-commands": () =>
@@ -1664,7 +1755,14 @@ const ACTIONS = {
     await dialog.run(path);
   },
   "run-diagnostics": runDiagnostics,
-  browser: () => browser.toggle(),
+  browser: () => tools.toggle("web"),
+  "files-more": () => openMenu("files"),
+  "file-more": () => openMenu("file"),
+  "commit-open": () => {
+    state.files.committing = true;
+    render();
+    document.querySelector("#commit-message")?.focus();
+  },
   "reveal-worktrees": () => call("path_reveal", { path: state.worktrees }),
   "reset-shortcuts": () => savePref({ shortcuts: {} }),
   limits: () => (state.menu?.kind === "limits" ? closeDialog() : openLimits()),
@@ -1749,7 +1847,7 @@ const ACTIONS = {
   },
 
   // files
-  files: () => openFiles(),
+  files: () => (session() ? tools.open("diff") : openFiles()),
   "files-close": () => {
     state.files = null;
     render();
@@ -1856,14 +1954,20 @@ const ACTIONS = {
 const SHORTCUT_ACTIONS = {
   palette: () => openPalette(),
   newSession: () => ACTIONS["new-session"](),
-  files: () => openFiles(),
+  // Beside a session it is a tab of the panel, and the same keys hide it.
+  files: () => (session() ? tools.toggle("diff") : openFiles()),
+  fileList: () => (session() ? tools.toggle("files") : openFiles("files")),
+  browser: () => withSession(() => tools.toggle("web")),
+  shell: () => withSession(() => tools.toggle("shell")),
   sidebar: () => ACTIONS["toggle-sidebar"](),
   next: () => stepTabs(1),
   previous: () => stepTabs(-1),
   closeTab: () => state.sessionId && closeTab(state.sessionId),
   settings: () => (state.page === "settings" ? closeSettings() : openSettings(gettingStarted().complete ? undefined : "Get started")),
-  // ⌘F finds in the terminal on screen, and in the sidebar otherwise.
-  search: () => (terminalShown() ? openFind() : document.querySelector("#project-search")?.focus()),
+  // ⌘F finds in the terminal on screen, and anything else otherwise.
+  search: () => (terminalShown() ? openFind() : openPalette()),
+  back: () => ACTIONS["go-back"](),
+  forward: () => ACTIONS["go-forward"](),
   switcher: () => openPalette("terminals"),
   searchAll: () => openPalette("search"),
   moveTabLeft: () => state.sessionId && moveTab(state.sessionId, state.tabs.indexOf(state.sessionId) - 1),
@@ -1934,7 +2038,10 @@ const SHORTCUT_ACTIONS = {
     await imports.onClick({ dataset: { action: "import" } });
   }),
   sessionsTab: () => withProject(() => showTab("sessions")),
-  reviewsTab: () => withProject(() => showTab("reviews")),
+  reviewsTab: () => withProject(() => {
+    state.sessionsShow = "review";
+    return showTab("sessions");
+  }),
   specsTab: () => withProject(() => showTab("docs")),
   tasksTab: () => withProject(() => showTab("tasks")),
   docsTab: () => withProject(() => showTab("docs")),
@@ -1988,7 +2095,7 @@ function stepTab(step) {
 /// The next or previous session of the selected project, wrapping round. Does
 /// nothing when the list is empty, and opens the first when none is chosen.
 function stepSession(step) {
-  const sessions = visibleSessions();
+  const { sessions } = state;
   if (!sessions.length) return;
   const at = sessions.findIndex((item) => item.id === state.sessionId);
   const next = at < 0 ? 0 : (at + step + sessions.length) % sessions.length;
@@ -1996,6 +2103,22 @@ function stepSession(step) {
 }
 
 // --------------------------------------------------------------- handlers --
+
+/// Keeps a choice of this window's; one that cannot be kept is not an error.
+function remember(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* not remembered */
+  }
+}
+
+/// The next menu opens under this control; over the composer, above it.
+function anchorTo(target) {
+  const box = (target.closest(".switcher") ?? target).getBoundingClientRect();
+  state.anchor = { top: box.bottom + 4, right: Math.max(8, window.innerWidth - box.right), left: box.left };
+  if (target.closest(".chat__composer, .launch")) state.anchor.bottom = window.innerHeight - box.top + 6;
+}
 
 app.addEventListener("click", async (event) => {
   const anchor = event.target.closest("a[href]");
@@ -2006,17 +2129,26 @@ app.addEventListener("click", async (event) => {
       "[data-change],[data-file],[data-commit],[data-branch],[data-task],[data-spec]," +
       "[data-approve],[data-export],[data-prepare],[data-remove-profile],[data-acp-login],[data-acp-install],[data-acp-remove],[data-acp-registry-add]," +
       "[data-remove-command],[data-import],[data-task-view],[data-palette],[data-split],"
-      + "[data-capture],[data-expand],[data-project-more],[data-menu-act],[data-settings-section]," +
+      + "[data-capture],[data-expand],[data-project-more],[data-session-more],[data-menu-act],[data-settings-section]," +
       "[data-pref-set],[data-pref-toggle],[data-icon-tab],[data-proj-color],[data-proj-icon],[data-sync-toggle],[data-intake-toggle]," +
       "[data-proj-toggle],[data-proj-clear],[data-icon-source],[data-doc],[data-activity-open]," +
       "[data-inbox-answer],[data-inbox-open],[data-inbox-expand],[data-tab-close],[data-tab-open],[data-tab-group-toggle],[data-tab-group-act],[data-related-remove],[data-tab-act],[data-awake],[data-pane-pick],[data-pane-close]," +
-      "[data-layout],[data-needs-you],[data-spec-brief],[data-group-toggle],[data-workspace-option],[data-account-pick],[data-split-into],[data-pane-new],[data-pane-max],[data-pane-quick],[data-command-edit],[data-shortcut-reset],[data-history-copy],[data-history-resume],[data-history-delete],[data-knowledge-remove],[data-pick-row],[data-sweep-group],[data-sweep-all],[data-settings-open],[data-checklist-do],[data-sessions-show],[data-project-tab],[data-preset],[data-home-tasks],[data-task-scope],[data-task-sort],[data-task-group],[data-task-run],[data-task-pr],[data-task-more],.step--begun,[data-use-account],[data-login-account],[data-issue],[data-conn-add],[data-conn-edit],[data-conn-remove],[data-conn-auth],[data-issue-source],[data-auto],[data-auto-day],[data-skill],[data-skill-pick],[data-skill-toggle],[data-usage-days],[data-usage-agent],[data-usage-table],[data-price-add],[data-price-remove],[data-price-reset],[data-price-save],[data-task-doc-open],[data-task-spec-open],[data-task-doc-reveal],[data-task-doc],[data-repo-remove],[data-task-pr-extra],[data-import-pick],[data-import-all],[data-import-scope],[data-import-project],[data-import-role],[data-import-auto],[data-relay-how],[data-relay-host],[data-relay-open],[data-relay-revoke],[data-running-sleep],[data-queue-open],[data-queue-dismiss],[data-queue-retry],[data-task-retry],[data-fleet-pick],[data-fleet-send],[data-fleet-broadcast]",
+      "[data-layout],[data-needs-you],[data-spec-brief],[data-group-toggle],[data-workspace-option],[data-account-pick],[data-split-into],[data-pane-new],[data-command-edit],[data-shortcut-reset],[data-history-copy],[data-history-resume],[data-history-delete],[data-knowledge-remove],[data-pick-row],[data-sweep-group],[data-sweep-all],[data-settings-open],[data-checklist-do],[data-sessions-show],[data-project-tab],[data-preset],[data-plan-approve],[data-queue-toggle],[data-task-scope],[data-task-sort],[data-task-run],[data-task-pr],[data-task-more],.step--begun,[data-use-account],[data-login-account],[data-issue],[data-conn-add],[data-conn-edit],[data-conn-remove],[data-conn-auth],[data-issue-source],[data-auto],[data-auto-day],[data-skill],[data-skill-pick],[data-skill-toggle],[data-usage-days],[data-usage-agent],[data-usage-table],[data-price-add],[data-price-remove],[data-price-reset],[data-price-save],[data-task-doc-open],[data-task-spec-open],[data-task-doc-reveal],[data-task-doc],[data-repo-remove],[data-task-pr-extra],[data-import-pick],[data-import-all],[data-import-scope],[data-import-project],[data-import-role],[data-import-auto],[data-relay-how],[data-relay-host],[data-relay-open],[data-relay-revoke],[data-running-sleep],[data-queue-open],[data-queue-dismiss],[data-queue-retry],[data-task-retry],[data-fleet-pick],[data-fleet-send],[data-fleet-broadcast],[data-stage-menu],[data-stage-set],[data-stage-reset],[data-stage-switch],[data-tool],[data-compose],[data-compose-set],[data-chat-unattach]",
   );
   if (!target) return;
   const data = target.dataset;
+  if (state.sidebarOver && target.closest(".sidebar, .nav") && (data.open || data.project || data.tab || ["home", "new-session", "palette", "settings"].includes(data.action))) state.sidebarOver = false;
+  // Something picked in one of these menus: the menu has done its job.
+  if (data.action && target.closest(".menu") && (["projects", "new-task", "panes", "files", "file", "compose"].includes(state.menu?.kind) || target.closest(".limits__rows") || data.action === "project-pipeline")) state.menu = null;
+  if (target.closest(".menu__item") && state.menu?.kind === "task-filters") state.menu = null;
+  if (tools.onClick(target)) return;
   if (await automations.onClick(target)) return;
   if (await fleet.onClick(target, { root: app, render, toast })) return;
   if (await skills.onClick(target)) return;
+  if ((data.stageMenu || data.compose) && !target.closest(".menu")) anchorTo(target);
+  if (await composer.onClick(target, composing)) return;
+  if (await stagePicker.onClick(target, { render, reload: reloadStages })) return;
+  if (data.stageSwitch) return switchStage(data.stageSwitch);
   if (await turns.onClick(target)) return;
   if (await pullRequests.onClick(target)) return;
   if (await mcp.onClick(target)) return;
@@ -2031,7 +2163,7 @@ app.addEventListener("click", async (event) => {
   // itself, since the first click redraws the list and a dblclick never
   // reaches the new row.
   if (event.detail === 2 && !state.picked) {
-    const rename = target.classList.contains("side-session")
+    const rename = target.classList.contains("side-session__open")
       ? data.open
       : target.matches(".row[data-open]") && event.target.closest(".row__title")
         ? data.open
@@ -2039,10 +2171,6 @@ app.addEventListener("click", async (event) => {
     if (rename) return openRename(rename);
   }
   if (data.issueSource) return done("issue_open", { id: data.issueSource });
-  if (data.action === "edit-task-model") {
-    await imports.loadTasks();
-    return imports.editModel(state.dialog.id);
-  }
   if (data.action === "import" || data.action === "integrations") await imports.loadTasks();
   if (data.menuAct) return runMenu(data.menuAct);
   if (data.awake) {
@@ -2133,6 +2261,10 @@ app.addEventListener("click", async (event) => {
     if (data.projClear) return saveProjectField({ [data.projClear]: "" });
     if (data.iconSource) return setProjectImage(data.iconSource);
   }
+  if (data.sessionMore) {
+    const box = target.getBoundingClientRect();
+    return openContextMenu("session", data.sessionMore, box.left, box.bottom + 4);
+  }
   if (data.projectMore) {
     const box = target.getBoundingClientRect();
     return openContextMenu("project", data.projectMore, box.left, box.bottom + 4);
@@ -2169,7 +2301,6 @@ app.addEventListener("click", async (event) => {
     }
     if (data.prefSet) return savePref({ [data.prefSet]: data.value });
     // Kept per machine, not in the workspace file.
-    if (data.prefToggle === "sidebar_slim") return ACTIONS["sidebar-slim"]();
     if (data.prefToggle === "fleet") {
       fleet.setFleetEnabled(!fleet.fleetEnabled());
       if (!fleet.fleetEnabled() && state.tab === "fleet") state.tab = "tasks";
@@ -2190,30 +2321,31 @@ app.addEventListener("click", async (event) => {
   }
 
   if (data.dismiss) {
-    if (event.target.closest(".modal, .menu") && !target.classList.contains("button")) return;
+    if (event.target.closest(".modal, .menu, .window") && !target.classList.contains("button")) return;
+    if (target.classList.contains("scrim--window")) return state.page === "settings" ? closeSettings() : closeProjectSettings();
     return closeDialog();
   }
   if (data.action) {
     // Menus open under the control that asked for them.
-    const box = target.getBoundingClientRect();
-    state.anchor = { top: box.bottom + 4, right: Math.max(8, window.innerWidth - box.right), left: box.left };
-    if (target.closest(".chat__composer")) state.anchor.bottom = window.innerHeight - box.top + 6;
+    // One opened from a menu takes that menu's place on the screen.
+    if (!target.closest(".menu")) anchorTo(target);
     const handler = ACTIONS[data.action];
     // What else the clicked control says, for actions that need it.
     state.actionData = { ...data };
     if (handler) return handler();
     return;
   }
-  if (data.project) return showProject(data.project);
-  if (data.settingsOpen) return openSettings(data.settingsOpen);
-  if (data.homeTasks) {
-    state.page = null;
-    state.taskScope = "all";
-    state.tab = "tasks";
-    await loadAllTasks();
-    await loadPlanning();
-    return render();
+  if (data.project) {
+    // Picked in the project switcher, the sidebar follows it.
+    if (target.closest(".projects-menu")) {
+      state.menu = null;
+      setAllProjects(false);
+    }
+    return showProject(data.project);
   }
+  if (data.settingsOpen) return openSettings(data.settingsOpen);
+  if (data.planApprove) return approvePlan(data.planApprove);
+  if (data.queueToggle) return state.queues.has(data.queueToggle) ? pauseQueue(data.queueToggle) : runQueue(data.queueToggle);
   // A first-run step's button: set up the agent, open a folder, or write
   // the first task in the first project.
   if (data.checklistDo) {
@@ -2249,14 +2381,15 @@ app.addEventListener("click", async (event) => {
       run: () => saveProjectField(patch),
     });
   }
-  // The Sessions page's All / Reviews switch: the same page, two lists.
   if (data.sessionsShow) {
-    state.tab = data.sessionsShow === "reviews" ? "reviews" : "sessions";
-    keepProjectTab();
-    return render();
+    const archive = [state.sessionsShow, data.sessionsShow].includes("archive");
+    state.sessionsShow = data.sessionsShow;
+    state.picked = state.picked && new Set();
+    render();
+    return archive ? loadSessions() : undefined;
   }
   if (data.tab) {
-    if (state.page === "project") state.page = null;
+    state.page = null;
     state.tab = data.tab;
     state.taskId = null;
     state.sessionId = null;
@@ -2311,6 +2444,10 @@ app.addEventListener("click", async (event) => {
   if (data.layout) return setLayout(Number(data.layout));
   if (data.quick) {
     state.menu = null;
+    if (state.page === "start") {
+      composer.insertText("new", state.quickCommands.find((item) => item.id === data.quick)?.text ?? "");
+      return render();
+    }
     render();
     if (viewOf(session()) === "chat") return quickInChat(state.sessionId, data.quick);
     return done("quick_command_send", {
@@ -2360,11 +2497,18 @@ app.addEventListener("click", async (event) => {
     state.files.view = data.filesView;
     state.files.selection = null;
     state.files.preview = null;
+    state.menu = null;
     return render();
   }
   if (data.change || data.file) {
     const path = data.change ?? data.file;
     const change = state.files.snapshot?.changes.find((item) => item.path === path);
+    // In the panel a row opens in place, and closes the same way.
+    if (state.files.beside) {
+      const open = state.files.selection?.path === path;
+      Object.assign(state.files, { selection: null, preview: null });
+      if (open) return render();
+    }
     state.files.selection = data.file
       ? { kind: "file", path }
       : change?.untracked
@@ -2472,12 +2616,6 @@ app.addEventListener("click", async (event) => {
     } catch {
       /* not remembered */
     }
-    return render();
-  }
-  if (data.taskGroup) {
-    state.foldedStatuses ??= new Set();
-    if (state.foldedStatuses.has(data.taskGroup)) state.foldedStatuses.delete(data.taskGroup);
-    else state.foldedStatuses.add(data.taskGroup);
     return render();
   }
   if (data.taskRun) return runTask(data.taskRun);
@@ -2600,6 +2738,17 @@ app.addEventListener("input", (event) => {
   if (isImportDialog() && imports.onInput(field)) return;
   if (automations.onInput(field)) return;
   if (skills.onInput(field)) return;
+  if (field.id === "start-prompt") {
+    state.start.prompt = field.value;
+    growStart();
+    // The commands, as the empty field says.
+    if (field.value === "/" && state.menu !== "quick") {
+      anchorTo(field);
+      state.menu = "quick";
+      render();
+    }
+    return;
+  }
   if (field.id === "session-filter") {
     state.filter = field.value;
     return render();
@@ -2615,21 +2764,17 @@ app.addEventListener("input", (event) => {
     state.activityFilter = field.value;
     return render();
   }
-  if (field.id === "settings-search") {
-    state.settingsQuery = field.value;
-    return render();
-  }
   if (field.id === "vtabs-filter") {
     state.tabFilter = field.value;
-    return render();
-  }
-  if (field.id === "project-search") {
-    state.search = field.value;
     return render();
   }
   if (field.id === "commit-message") {
     state.files.message = field.value;
     return;
+  }
+  if (field.id === "files-filter") {
+    state.files.filter = field.value;
+    return render();
   }
   if (state.dialog?.kind === "session" && (field.id === "draft-title" || field.id === "draft-branch")) {
     if (field.id === "draft-branch") state.dialog.branchEdited = true;
@@ -2708,10 +2853,6 @@ app.addEventListener("change", async (event) => {
     render();
     return loadFiles();
   }
-  if (state.dialog?.kind === "session" && event.target.id === "draft-project") {
-    captureDraft();
-    return sessionProject(state.dialog, event.target.value);
-  }
   // Picking a conversation adds it as a chip; the menu goes back to its prompt.
   if (state.dialog?.kind === "session" && event.target.id === "draft-knowledge") {
     captureDraft();
@@ -2774,6 +2915,7 @@ app.addEventListener("change", async (event) => {
   const themeKind = /^terminal_theme_(light|dark)$/.exec(choiceKey ?? "")?.[1];
   if (themeKind) {
     chooseTheme(themeKind, event.target.value);
+    applyTheme();
     terminal.applySettings();
     return render();
   }
@@ -2813,29 +2955,12 @@ app.addEventListener("change", async (event) => {
   }
 });
 
-/// Fades the tab strip at an edge with more tabs past it.
-function markTabOverflow() {
-  const strip = document.querySelector(".tabbar__tabs");
-  if (!strip) return;
-  const end = strip.scrollWidth - strip.clientWidth - strip.scrollLeft;
-  strip.classList.toggle("tabbar__tabs--more-start", strip.scrollLeft > 1);
-  strip.classList.toggle("tabbar__tabs--more-end", end > 1);
-}
-addEventListener("resize", markTabOverflow);
-addEventListener(
-  "scroll",
-  (event) => {
-    if (event.target.classList?.contains("tabbar__tabs")) markTabOverflow();
-  },
-  true,
-);
-
 /// A focused tab: the arrows, Home and End move along its strip, Enter or
 /// Space opens it and Delete closes it.
 addEventListener("keydown", (event) => {
   const tab = event.target.closest?.(".tab-item");
   if (!tab || event.metaKey || event.ctrlKey || event.altKey) return;
-  const items = [...tab.closest(".tabbar__tabs, .vtabs__list")?.querySelectorAll(".tab-item") ?? []];
+  const items = [...tab.closest(".vtabs__list")?.querySelectorAll(".tab-item") ?? []];
   const at = items.indexOf(tab);
   const next = {
     ArrowRight: at + 1,
@@ -2903,7 +3028,7 @@ addEventListener("keydown", async (event) => {
     }
     if (state.page === "settings") return closeSettings();
     if (state.page === "project") return closeProjectSettings();
-    if (state.files) return ACTIONS["files-close"]();
+    if (filesPage()) return ACTIONS["files-close"]();
     return;
   }
   if (state.dialog?.kind === "palette") {
@@ -2919,6 +3044,10 @@ addEventListener("keydown", async (event) => {
       return runPalette(state.dialog.index);
     }
     return;
+  }
+  if (event.key === "Enter" && event.target.id === "start-prompt" && !event.shiftKey && !event.altKey && !event.isComposing) {
+    event.preventDefault();
+    return sendStart();
   }
   if (event.key === "Enter" && state.dialog && event.target.tagName === "INPUT") {
     if (isImportDialog() && imports.onEnter(event.target)) { event.preventDefault(); return; }
@@ -2940,7 +3069,8 @@ addEventListener(
   "keydown",
   (event) => {
     if (state.capturing || state.dialog?.kind === "palette") return;
-    // ⌘1–⌘9 (Ctrl elsewhere) select a tab, as in the macOS app.
+    // ⌘1–⌘9 (Ctrl elsewhere) open the sidebar's sessions, or the open tabs
+    // while they have a column.
     const primary = /mac/i.test(navigator.platform) ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
     // ⌘+ / ⌘− / ⌘0 zoom the terminal that has the keyboard, and the whole
     // window anywhere else, as a browser zooms its page.
@@ -2948,7 +3078,8 @@ addEventListener(
       event.preventDefault();
       event.stopPropagation();
       const step = /Equal|Add/.test(event.code) ? 1 : /Minus|Subtract/.test(event.code) ? -1 : 0;
-      const size = state.sessionId && !state.dialog && event.target?.closest?.(".xterm") ? terminal.zoom(state.sessionId, step) : 0;
+      const typed = !state.dialog && terminal.at(event.target);
+      const size = typed ? terminal.zoom(typed, step) : 0;
       if (size) return toast(t("Terminal text {size} pt", { size }));
       stepZoom(step).then((factor) => {
         toast(t("Interface zoom {percent}", { percent: percent(factor) }));
@@ -2958,11 +3089,11 @@ addEventListener(
       return;
     }
     const digit = /^Digit([1-9])$/.exec(event.code ?? "");
-    const numbered = digit && shownTabs()[Number(digit[1]) - 1];
-    if (primary && numbered && !event.altKey && !event.shiftKey) {
+    const numbered = primary && digit && !event.altKey && !event.shiftKey && listedTabs()[Number(digit[1]) - 1];
+    if (numbered) {
       event.preventDefault();
       event.stopPropagation();
-      return openTab(numbered);
+      return openListed(numbered);
     }
     const bound = SHORTCUTS.find(([action]) => matches(event, binding(action)));
     if (!bound) return;
@@ -2975,8 +3106,16 @@ addEventListener(
 
 addEventListener("resize", terminal.refit);
 
+// Crossing the width where the sidebar opens over the page redraws the bars.
+matchMedia("(max-width: 900px)").addEventListener("change", () => {
+  state.sidebarOver = false;
+  render();
+});
+
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-  if (state.settings.theme === "system") terminal.applySettings();
+  if (state.settings.theme !== "system") return;
+  applyTheme();
+  terminal.applySettings();
 });
 
 // ------------------------------------------------------------ operations --
@@ -3195,7 +3334,7 @@ async function checkForUpdate() {
 /// running it asks first. A login terminal is not an agent.
 function restartToUpdate() {
   if (!state.update || state.updating) return;
-  const running = state.running.filter((id) => !id.startsWith("login:")).length;
+  const running = state.running.filter((id) => !/^(login|shell):/.test(id)).length;
   if (running) return openModal({ kind: "update", running, version: state.update.version });
   installUpdate();
 }
@@ -3260,13 +3399,15 @@ async function openFolder() {
 async function addFolder(chosen) {
   // The first project opened goes straight on to its first task.
   const first = !state.projects.length;
+  const known = new Set(state.projects.map((item) => item.id));
   const added = await call("project_open", { path: chosen });
   if (added === undefined) return;
   if (added > 1) toast(t("Added {count}", { count: plural(added, "project") }));
   await loadWorkspace();
-  // The folder just opened is what to show next.
-  if (["home", "dashboard", "usage"].includes(state.page)) state.page = null;
-  if (!state.page && !state.sessionId && !state.files) keepProjectTab();
+  // The folder just opened is what to start in, or to show next.
+  if (state.page === "start") return openStart(state.projects.find((item) => !item.is_group && !known.has(item.id))?.id);
+  if (PAGES.includes(state.page)) state.page = null;
+  if (!state.page && !state.sessionId && !filesPage()) keepProjectTab();
   render();
   if (["tasks", "docs"].includes(state.tab)) await loadPlanning();
   render();
@@ -3282,7 +3423,6 @@ async function reconnectProject() {
   });
 }
 
-/// Project settings is a page in the main area, as on macOS.
 /// The project's settings, on one of its four parts (views-project.js); by
 /// default the part last shown.
 async function openProjectSettings(tab) {
@@ -3293,9 +3433,7 @@ async function openProjectSettings(tab) {
   state.projectFile = found.ok ? found.value : null;
   const icon = state.projectDraft.icon ?? "";
   state.iconTab = icon.startsWith("sf:") ? "symbol" : /^(gh|img):/.test(icon) ? "image" : "emoji";
-  state.page = "project";
-  state.sessionId = null;
-  state.files = null;
+  openWindow("project");
   state.menu = null;
   state.dialog = null;
   render();
@@ -3421,7 +3559,7 @@ function onLinkChange(field) {
 }
 
 function closeProjectSettings() {
-  state.page = null;
+  state.page = state.behind;
   state.projectDraft = null;
   render();
 }
@@ -3451,6 +3589,24 @@ function dictate(fieldId) {
       ),
   });
   field.focus();
+}
+
+/// After a stage's agent changed: the project's window or the task's page.
+async function reloadStages(scope) {
+  if (scope === "task") return reloadTasks();
+  await loadWorkspace();
+  await reloadProjectDraft();
+  render();
+}
+
+/// Turns one of the project's stages on or off. Testing with nothing to test
+/// with gets the builder's agent for it.
+async function switchStage(step) {
+  const draft = state.projectDraft;
+  const key = { plan: "plan_first_default", review: "review_auto", test: "qa_auto", document: "docs_auto" }[step];
+  if (!key) return saveProjectField({ task_mode: taskModeOf(draft) === "none" ? "pr" : "none" });
+  if (step === "test" && !draft.qa_auto && !canTest(draft)) await stagePicker.setStage("project", draft.id, "qa", stagePicker.projectStage(draft, "build"));
+  return saveProjectField({ [key]: !draft[key] });
 }
 
 async function saveProjectField(input) {
@@ -3505,30 +3661,113 @@ function autoTitle(agent, prompt) {
   return `${agentName(agent)} · ${when}`;
 }
 
-async function openNewSession(projectId) {
-  if (!projectId) return toast(t("Open a folder first."));
+/// The page a session starts from: the message in the middle, and under it
+/// where, by whom and how it is done. What was typed stays until it is sent.
+async function openStart(projectId = state.start?.projectId ?? state.projectId) {
+  if (state.page === "project") closeProjectSettings();
+  state.start ??= { kind: "session", title: "", model: "", prompt: "", notes: "", setup: "run", images: [], permission_mode: "", view: composer.preferredView() };
+  const draft = state.start;
+  Object.assign(state, { page: "start", sessionId: null, files: null, menu: null });
+  if (!draft.agent) Object.assign(draft, { agent: "claude", account: "" });
+  render();
+  document.getElementById("start-prompt")?.focus();
   await loadProfiles();
-  const draft = {
-    kind: "session",
-    projectId: null,
-    title: "",
-    model: "",
-    prompt: "",
-    notes: "",
-    setup: "run",
-    keepOpen: false,
-    advanced: false,
-    view: viewOf(null),
-  };
-  openModal(draft);
   await sessionProject(draft, projectId);
+  // The branch's name comes from the message, unless it is given one.
+  if (!draft.branchEdited) draft.branch = "";
 }
+
+const growStart = () => {
+  const field = document.getElementById("start-prompt");
+  if (!field) return;
+  field.style.height = "auto";
+  field.style.height = `${Math.min(field.scrollHeight, 200)}px`;
+};
+
+async function sendStart() {
+  const draft = state.start;
+  if (!draft || draft.busy) return;
+  if (!draft.projectId) {
+    toast(t("Choose a project first."));
+    anchorTo(document.querySelector('[data-compose="project~new"]'));
+    state.menu = { kind: "compose", at: "project~new" };
+    return render();
+  }
+  if (draft.view === "chat" && !draft.task && !draft.prompt.trim() && !draft.images.length) return document.getElementById("start-prompt")?.focus();
+  // A key in the message goes to the provider: said once, sent when sent again.
+  const keys = findKeys(draft.prompt);
+  if (keys.length && draft.keyWarned !== draft.prompt) {
+    draft.keyWarned = draft.prompt;
+    return toast(t("This message holds what looks like a {kind}. The agent's provider would get it, and it would stay in the conversation. Send again to send it anyway, or take it out.", { kind: t(keys[0].kind) }), "error");
+  }
+  return draft.task ? startTask(draft) : createSession(draft);
+}
+
+/// The start page's task: its agent begins on the task's own brief, with what
+/// was typed after it. Where it works is the task's to say.
+async function startTask(draft) {
+  const { task } = draft;
+  const chat = draft.view === "chat" || !hasTerminal(draft.agent);
+  const role = nextStep(task);
+  const acp = isAcp(draft.agent);
+  const who = { agent: pickedAgent(draft.agent, draft.account), profile_id: acp ? "" : draft.account, model: acp ? "" : draft.model, effort: acp ? "" : draft.effort };
+  const own = task.stages?.[role] ?? {};
+  draft.busy = true;
+  render();
+  const changed = Object.keys(who).some((key) => (who[key] || "") !== (own[key] || ""));
+  if (changed && !(await stagePicker.setStage("task", task.id, role, { ...who, profile_id: who.profile_id || null, model: who.model || null, effort: who.effort || null }))) {
+    draft.busy = false;
+    return render();
+  }
+  if (chat && !chatOffered() && !acp) await savePref({ chat_view: true });
+  // Pictures are the chat's to send, once the agent is there.
+  const images = chat ? draft.images : [];
+  const id = await call("task_prepare", { id: task.id, profileId: null, by: "you", note: images.length ? null : draft.prompt.trim() || null });
+  draft.busy = false;
+  if (!id) return render();
+  if (draft.permission_mode && !acp) await call("session_set_permission_mode", { id, mode: draft.permission_mode });
+  await call("session_view", { id, view: chat ? "chat" : "terminal" });
+  state.start = null;
+  await loadWorkspace();
+  await loadSessions();
+  await knowSession(id);
+  await openAnywhere(id);
+  const started = await startSession(id);
+  await reloadTasks();
+  if (!started || !images.length) return;
+  for (const image of images) addImage(id, image);
+  return sendText(id, draft.prompt);
+}
+
+/// What the composer's menus ask of the window.
+const composing = {
+  render,
+  loadTasks: loadAllTasks,
+  setProject: async (id) => {
+    await sessionProject(state.start, id);
+    if (!state.start.branchEdited) state.start.branch = "";
+  },
+  // The rest of the draft, in the window that has all of it.
+  more: () => {
+    const draft = state.start;
+    if (!draft.branch) draft.branch = suggestBranch(draft.title || draft.prompt.split("\n")[0] || "session", draft.projectId ?? undefined);
+    openModal(draft);
+  },
+  // The window's own picker; the page's, for a session on another computer.
+  pickFiles: async (id) => {
+    if (isRemote) return id === "new" ? toast(t("Pictures can be added once the session is open.")) : pickImages(id);
+    const chosen = await openDialogNative({ multiple: true });
+    if (chosen?.length) await composer.attachPaths(id, chosen, typed);
+    render();
+  },
+};
 
 /// Points the sheet at a project: its default agent, its refs, and whether
 /// it is a repository at all.
 async function sessionProject(draft, projectId) {
   const target = state.projects.find((item) => item.id === projectId);
-  draft.projectId = projectId;
+  draft.projectId = projectId || null;
+  if (draft.task?.project_id !== projectId) draft.task = null;
   const picked = fromKey(target?.default_agent || state.settings.default_agent, activeAccount);
   draft.agent = picked.agent;
   draft.account = picked.account;
@@ -3542,17 +3781,21 @@ async function sessionProject(draft, projectId) {
   draft.saved = [];
   draft.knowledge ??= [];
   fitSkills(draft, draft.agent, projectId);
+  if (!hasTerminal(draft.agent)) draft.view = "chat";
   render();
-  const [refs, detail, history] = await Promise.all([
+  if (!projectId) return;
+  const [refs, detail, history, git] = await Promise.all([
     call("git_refs", { projectId }),
     call("project_detail", { id: projectId }),
     call("history_scan", { projectId }),
+    attempt("git_status", { id: projectId }),
   ]);
-  if (state.dialog !== draft || draft.projectId !== projectId) return;
+  if (state.start !== draft || draft.projectId !== projectId) return;
   // Saved conversations no session holds, for the knowledge picker.
   draft.saved = (history ?? []).filter((entry) => !entry.session_id);
   draft.refs = refs ?? [];
   draft.repo = draft.refs.length > 0;
+  draft.current = git?.value?.branch ?? "";
   draft.defaultBase = detail?.base_ref || draft.refs.find((ref) => !ref.startsWith("origin/") && !ref.startsWith("tag:")) || "";
   draft.setupPreview = [state.settings.worktree_setup, detail?.setup_command]
     .filter((part) => part && part.trim())
@@ -3560,14 +3803,22 @@ async function sessionProject(draft, projectId) {
   render();
 }
 
-async function createSession() {
-  captureDraft();
-  const draft = state.dialog;
-  if (draft.busy) return;
+async function createSession(draft) {
   const title = draft.title.trim() || autoTitle(draft.agent, draft.prompt);
   const target = draft.projectId;
+  const chat = draft.view === "chat" || !hasTerminal(draft.agent);
+  // Without a worktree the agent works on the branch the folder is on.
+  const local = draft.repo && !draft.worktree && draft.base && draft.base !== draft.current;
   draft.busy = true;
   render();
+  if (local && (await call("files_mutate", { id: target, mutation: { action: "switch", branch: draft.base } })) === undefined) {
+    draft.busy = false;
+    return render();
+  }
+  // The chat is offered from the first session that asks for it.
+  if (chat && !chatOffered() && !isAcp(draft.agent)) await savePref({ chat_view: true });
+  // Pictures go with the first message, which then is the chat's to send.
+  const images = chat ? draft.images ?? [] : [];
   // An ACP agent has no accounts or models here, and opens as a chat when
   // it has no terminal of its own.
   const acp = isAcp(draft.agent);
@@ -3575,12 +3826,13 @@ async function createSession() {
     projectId: target,
     agent: draft.agent,
     title,
-    prompt: draft.prompt,
+    prompt: images.length ? "" : draft.prompt,
     model: acp ? "" : draft.model,
     effort: !acp && effortLevels(draft.agent, draft.account ?? "", draft.model ?? "").includes(draft.effort) ? draft.effort : null,
     profileId: acp ? null : draft.account || null,
     notes: draft.notes,
-    view: draft.view === "chat" || !hasTerminal(draft.agent) ? "chat" : "terminal",
+    view: chat ? "chat" : "terminal",
+    permissionMode: acp ? null : draft.permission_mode || null,
     knowledge: (draft.knowledge ?? []).map((item) => {
       if (item.key.startsWith("s:")) return { session_id: item.key.slice(2) };
       const [, agent, provider_id] = item.key.split(":");
@@ -3600,15 +3852,10 @@ async function createSession() {
   const branch = (draft.branch ?? "").trim() || suggestBranch(title, target);
   const base = (draft.base ?? "").trim();
   const setup = draft.setup;
-  if (draft.keepOpen) {
-    Object.assign(draft, { title: "", prompt: "", notes: "", branchEdited: false, branch: suggestBranch("session", target) });
-    toast(t("Started {title}", { title }));
-  } else {
-    closeDialog();
-  }
+  state.start = null;
   await loadWorkspace();
   if (target !== state.projectId) await selectProject(target);
-  if (!draft.keepOpen) openSession(id);
+  openSession(id);
 
   if (wantsWorktree) {
     const made = await attempt("worktree_create", { id, branch, base: base || null });
@@ -3623,8 +3870,12 @@ async function createSession() {
       }
     }
   }
+  if (images.length) {
+    for (const image of images) addImage(id, image);
+    return sendText(id, draft.prompt);
+  }
   // Creating is starting, as on macOS; the first message goes with it.
-  await startSession(id, { background: draft.keepOpen });
+  await startSession(id);
 }
 
 /// The rename sheet, with the name selected so typing replaces it.
@@ -3651,7 +3902,7 @@ async function renameSessionNow() {
 async function openEditSession() {
   const current = session();
   const detail = await call("session_detail", { id: current.id });
-  if (!detail) return;
+  if (!detail) return render();
   openModal({ kind: "edit-session", ...detail });
 }
 
@@ -3762,9 +4013,9 @@ async function openRemoveWorktree() {
   openModal({ kind: "remove-worktree", id: state.sessionId, ...plan });
 }
 
-/// Settings is a page, as on macOS, and every change is saved as it is made.
+/// Every change in Settings is saved as it is made.
 async function openSettings(section) {
-  state.page = "settings";
+  openWindow("settings");
   if (section) state.settingsSection = settingsSectionOf(section);
   state.capturing = null;
   state.menu = null;
@@ -3843,7 +4094,7 @@ async function loadSetup() {
 }
 
 function closeSettings() {
-  state.page = null;
+  state.page = state.behind;
   state.capturing = null;
   render();
 }
@@ -3953,6 +4204,42 @@ async function openLogin(profileId, agent) {
 }
 
 /// Right-click and "…" menus in the sidebar.
+/// Opens a menu under the control that was pressed, or closes it.
+function openMenu(kind) {
+  state.menu = state.menu?.kind === kind ? null : { kind };
+  render();
+}
+
+/// The sidebar over a narrow window comes in from its edge and leaves by it.
+function slideOver() {
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const away = still ? { opacity: 0 } : { transform: "translateX(-100%)" };
+  const slide = (frames, duration) => {
+    const options = { duration, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "both" };
+    app.querySelector(".sidebar-scrim")?.animate([{ opacity: 0 }, { opacity: 1 }], { ...options, direction: frames[0] === away ? "normal" : "reverse" });
+    return app.querySelector(".sidebar--over")?.animate(frames, options);
+  };
+  state.sidebarOver = !state.sidebarOver;
+  if (state.sidebarOver) {
+    render();
+    slide([away, {}], 240);
+    return;
+  }
+  const leaving = slide([{}, away], 180);
+  if (!leaving) return render();
+  sliding = setTimeout(render, 180);
+}
+
+/// Whether the sidebar lists every project's sessions or the current one's.
+function setAllProjects(on) {
+  state.allProjects = on;
+  try {
+    localStorage.setItem("convoy.allProjects", on ? "1" : "0");
+  } catch {
+    /* not remembered */
+  }
+}
+
 function openContextMenu(kind, id, x, y) {
   state.dialog = null;
   state.menu = { kind, id, x, y };
@@ -3961,6 +4248,10 @@ function openContextMenu(kind, id, x, y) {
 
 async function runMenu(act) {
   const menu = state.menu;
+  if (act === "more") {
+    state.menu = { ...menu, more: true };
+    return render();
+  }
   state.menu = null;
   if (!menu?.kind) return render();
   if (menu.kind === "project" && act === "tabs-fold") {
@@ -4006,7 +4297,16 @@ async function runMenu(act) {
   if (owner && owner !== state.projectId) await selectProject(owner);
   const target = state.sessions.find((item) => item.id === menu.id);
   if (!target) return render();
+  // What only the session on screen can do: it is opened first.
+  const here = { view: "session-view", fork: "fork-session", recover: "recover-session", handoff: "handoff", app: "preview", feedback: "send-feedback", output: "saved-output", "create-worktree": "create-worktree", git: "git-status", usage: "usage", spend: "usage-page", quick: "quick-menu" }[act];
+  if (here) {
+    if (state.sessionId !== target.id) openSession(target.id);
+    return ACTIONS[here]();
+  }
   switch (act) {
+    case "maximize":
+      openSession(target.id);
+      return setLayout(1);
     case "open":
       return openSession(target.id);
     case "open-task": {
@@ -4183,12 +4483,14 @@ async function openActivity() {
 async function loadDocs() {
   const id = state.projectId;
   if (!id) return;
-  const files = (await call("docs_list", { projectId: id })) ?? [];
+  const list = (await call("docs_list", { projectId: id })) ?? [];
+  const files = list.map((file) => file.path);
   const taskDocs = (await call("task_docs_list", { projectId: id })) ?? [];
   const previous = state.docs?.projectId === id ? state.docs : null;
   state.docs = {
     projectId: id,
     files,
+    times: new Map(list.map((file) => [file.path, file.at])),
     taskDocs,
     selected: previous?.selected && files.includes(previous.selected) ? previous.selected : null,
     text: "",
@@ -4262,7 +4564,15 @@ Object.assign(ACTIONS, {
       render();
     }
   },
-  "doc-reload": () => loadDocs(),
+  "doc-reload": () => {
+    state.menu = null;
+    return loadDocs();
+  },
+  "doc-back": () => {
+    state.docs = { ...state.docs, selected: null, taskDoc: null, editing: false, dirty: false };
+    render();
+  },
+  "doc-menu": () => openMenu("doc"),
   "doc-edit": () => {
     state.docs.editing = true;
     state.docs.focusEditor = true;
@@ -4274,6 +4584,8 @@ Object.assign(ACTIONS, {
   },
   "doc-save": () => saveDoc(),
   "doc-copy-path": async () => {
+    state.menu = null;
+    render();
     await navigator.clipboard.writeText(`${project()?.path ?? ""}/${state.docs.selected}`);
     toast(t("Path copied"));
   },
@@ -4333,10 +4645,7 @@ Object.assign(ACTIONS, {
 /// What a new task's form starts with: the project's defaults, then this
 /// machine's last model and account for its agent.
 function newTask() {
-  const defaults = newTaskDefaults(project(), state.settings);
-  const picked = fromKey(defaults.agent, activeAccount);
-  const choice = isProviderAccount(picked.account) ? {} : lastChoice(picked.agent);
-  return { ...defaults, ...choice, agent: picked.agent, profile_id: picked.account };
+  return newTaskDefaults(project(), state.settings);
 }
 
 // ------------------------------------------------------------- planning ---
@@ -4405,7 +4714,11 @@ async function openTask(id) {
 }
 
 /// The open task's form.
-const editTask = (task) => task && openModal({ kind: "task", ...task, skills: task.skills ?? [], skillsTouched: true });
+const editTask = (task) => {
+  if (!task) return;
+  const { text, criteria } = splitDetails(task.details);
+  openModal({ kind: "task", ...task, details: text, criteria: criteria.join("\n"), skills: task.skills ?? [], skillsTouched: true });
+};
 
 /// The task a step's button acts on: the open form's, or the page's.
 const panelTaskId = () => (state.dialog?.kind === "task" ? state.dialog.id : null) ?? state.taskId;
@@ -4431,7 +4744,7 @@ async function saveTask(run = false) {
       project_id: dialog.project_id ?? state.projectId,
       spec_id: dialog.spec_id || null,
       title: dialog.title,
-      details: dialog.details,
+      details: joinDetails(dialog.details, dialog.criteria, t("Done when")),
       findings: dialog.findings,
       agent: dialog.agent,
       mode: dialog.mode,
@@ -4440,6 +4753,7 @@ async function saveTask(run = false) {
     },
   });
   if (!id) return;
+  if (run === false && !dialog.id) toast(t("Added to the queue"));
   const wanted = dialog.depends_on ?? [];
   const had = findTask(id)?.depends_on ?? [];
   if (wanted.length !== had.length || wanted.some((other) => !had.includes(other))) {
@@ -4452,21 +4766,7 @@ async function saveTask(run = false) {
     // The other side of each link changed too.
     if (state.allTasks) await loadAllTasks();
   }
-  const model = (dialog.model ?? "").trim();
-  const effort = effortLevels(dialog.agent, dialog.profile_id ?? "", model).includes(dialog.effort) ? dialog.effort : "";
   const before = findTask(id);
-  if (
-    model !== (before?.model ?? "") ||
-    effort !== (before?.effort ?? "") ||
-    (before && before.agent !== dialog.agent)
-  ) {
-    if (!(await done("task_agent", { id, agent: dialog.agent, model, effort: effort || null }))) return;
-  }
-  rememberChoice(dialog.agent, model, effort);
-  const account = dialog.profile_id || null;
-  if ((account ?? "") !== (before?.profile_id ?? "")) {
-    if (!(await done("task_account", { id, profileId: account }))) return;
-  }
   const repositories = dialog.extra_projects ?? [];
   const hadRepositories = before?.extra_projects ?? [];
   if (repositories.length !== hadRepositories.length || repositories.some((other) => !hadRepositories.includes(other))) {
@@ -4904,12 +5204,14 @@ async function fileAct(reveal) {
   await done("files_open", { id: state.files.id, path, reveal });
 }
 
-async function openFiles() {
+async function openFiles(view = "changes") {
   const id = state.sessionId ?? state.projectId;
   if (!id) return;
   state.files = {
     id,
-    view: "changes",
+    // With a session on screen this is its panel's (tool-panel.js).
+    beside: state.sessionId,
+    view,
     snapshot: null,
     selection: null,
     preview: null,
@@ -4923,10 +5225,12 @@ async function openFiles() {
 }
 
 async function loadFiles() {
-  if (!state.files) return;
-  const snapshot = await call("files_snapshot", { id: state.files.id });
-  if (!snapshot || !state.files) return;
-  state.files.snapshot = snapshot;
+  const files = state.files;
+  if (!files) return;
+  const snapshot = await call("files_snapshot", { id: files.id });
+  if (!snapshot || state.files !== files) return;
+  if (files.selection?.path && !snapshot.files.includes(files.selection.path) && !snapshot.changes.some((change) => change.path === files.selection.path)) Object.assign(files, { selection: null, preview: null });
+  files.snapshot = snapshot;
   render();
   if (state.files.selection) await readSelection();
 }
@@ -5076,8 +5380,11 @@ async function confirmHunk() {
 async function commit(amend) {
   const message = document.querySelector("#commit-message")?.value ?? state.files.message;
   state.files.message = message;
+  // Beside a session nothing chosen means everything.
+  const changes = state.files.snapshot?.changes ?? [];
+  if (state.files.beside && !amend && changes.length && !changes.some((change) => change.staged) && !(await mutate({ action: "stageAll" }))) return false;
   const made = await mutate({ action: "commit", message, amend });
-  if (made) state.files.message = "";
+  if (made) Object.assign(state.files, { message: "", committing: false });
   render();
   return made;
 }
@@ -5111,7 +5418,7 @@ async function createPullRequest() {
 
 /// Whether a session's terminal is what the window shows.
 const terminalShown = () =>
-  !!state.sessionId && !state.files && state.page !== "settings" && state.page !== "project" && !state.dialog &&
+  !!state.sessionId && !filesPage() && !windowed() && !state.dialog &&
   viewOf(session()) === "terminal";
 
 function openFind() {
@@ -5147,6 +5454,16 @@ terminal.onFindResults((id, index, count) => {
 
 /// Everything the palette can reach: every project's sessions, the projects,
 /// and the macOS app's list of actions, each with its shortcut.
+/// Where a command stands in the palette, as its caption says.
+const PALETTE_GROUPS = {
+  "This session": "resume stop sleep closeTab search edit pin review feedback quick files",
+  "Create": "newSession newTask newSpec importIssues openFolder",
+  "Go to": "home dashboard usage searchAll limits limitsRefresh sessionsTab reviewsTab tasksTab docsTab automationsTab nextTab previousTab back forward activity approvals reopenTab switcher reveal copyPath",
+  "Window": "layout1 layout2 layout4 sidebar wake",
+  "Settings": "settings",
+};
+const groupOf = (action) => Object.keys(PALETTE_GROUPS).find((name) => PALETTE_GROUPS[name].split(" ").includes(action)) ?? "Settings";
+
 function paletteEntries() {
   const entries = [];
   for (const item of state.allSessions) {
@@ -5154,6 +5471,11 @@ function paletteEntries() {
     const now = sessionState(item);
     entries.push({
       kind: "Session",
+      group: now === "needs_you" ? "Waiting for an answer" : "Sessions",
+      note: [
+        now === "needs_you" || owner?.id !== state.projectId ? owner?.title : "",
+        ["needs_you", "not_started"].includes(now) ? "" : t(sessionLabel(now)),
+      ].filter(Boolean).join(", "),
       title: item.title,
       subtitle: [
         owner?.title,
@@ -5170,10 +5492,14 @@ function paletteEntries() {
     });
   }
   for (const item of state.projects) {
-    entries.push({ kind: "Project", title: item.title, subtitle: item.path, run: () => showProject(item.id) });
+    entries.push({ kind: "Project", group: "Projects", title: item.title, subtitle: item.path, run: () => showProject(item.id) });
+  }
+  for (const item of [...(state.planning?.tasks ?? []), ...(state.allTasks ?? []).filter((task) => task.project_id !== state.projectId)]) {
+    entries.push({ kind: "Task", group: "Tasks", title: item.title, note: item.source?.key || t(phaseOf(item).label, phaseOf(item).vars), run: () => openTask(item.id) });
   }
   const bound = (action) => label(binding(action));
   const inFiles = (then) => async () => {
+    if (session()) tools.open("diff");
     if (!state.files) await openFiles();
     await then();
   };
@@ -5191,15 +5517,17 @@ function paletteEntries() {
     ["Reopen closed tab", "", "reopenTab"],
     ["Switch terminal", "Open terminals, most recent first", "switcher"],
     ["Find in terminal", "", "search"],
-    ["Toggle sidebar", "Show or hide the project list", "sidebar"],
+    ["Toggle sidebar", "Show or hide the project and its sessions", "sidebar"],
+    ["Back", "", "back"],
+    ["Forward", "", "forward"],
     ["Edit session name & notes", "", "edit"],
     ["Pin or unpin session", "", "pin"],
     ["Start review of current session", "Hands the work to the other agent", "review"],
     ["Send feedback to builder", "From a review session", "feedback"],
     ["Quick commands", "Send a saved command to this terminal", "quick"],
-    ["One pane", "", "layout1"],
-    ["Two panes", "", "layout2"],
-    ["Four panes", "", "layout4"],
+    ["One session", "", "layout1"],
+    ["Two side by side", "", "layout2"],
+    ["Four sessions", "", "layout4"],
     ["Usage limits", "Account usage for Codex and Claude", "limits"],
     ["Refresh usage limits", "Reads the current usage from your login", "limitsRefresh"],
     ["Go to Sessions", "", "sessionsTab"],
@@ -5219,11 +5547,13 @@ function paletteEntries() {
     ["Needs you…", "What the agents are waiting on you for, in every project", "approvals"],
     ["Settings…", "Appearance, terminal, agents, git, notifications", "settings"],
     ["Files & Changes", "Browse files, stage, commit, push, log", "files"],
-  ].map(([title, subtitle, action]) => ({ kind: "Action", title: t(title), subtitle: t(subtitle), shortcut: bound(action), run: () => SHORTCUT_ACTIONS[action]() }));
+  ].map(([title, subtitle, action]) => ({ kind: "Action", group: action === "files" && !state.sessionId ? "Go to" : groupOf(action), title: t(title), subtitle: t(subtitle), shortcut: bound(action), run: () => SHORTCUT_ACTIONS[action]() }))
+    .filter((item) => state.sessionId || item.group !== "This session");
   const more = [
     ["Theme: System", "Follow the system appearance", () => savePref({ theme: "system" })],
     ["Theme: Light", "", () => savePref({ theme: "light" })],
     ["Theme: Dark", "", () => savePref({ theme: "dark" })],
+    ...SECTIONS.map(([name, words]) => [t("Settings: {section}", { section: t(name) }), words.join(" "), () => openSettings(name)]),
     ["Setup check", "Find missing CLIs and configuration problems", () => openSettings("Get started")],
     ["Accounts", "Sign-ins for Claude Code and Codex", openAccounts],
     ...(isRemote
@@ -5233,6 +5563,7 @@ function paletteEntries() {
           ...otherHosts().filter((host) => host.online).map((host) => [t("Open server: {name}", { name: host.name }), "", () => remote.openHost(host.id)]),
         ]),
     ["Project settings", "", openProjectSettings],
+    ["Words Convoy uses", "", ACTIONS.glossary],
     ...(isRemote ? [] : [["Connect Convoy to another agent", "Claude Code, Codex or any MCP client", () => mcp.open()]]),
     ["Import provider history", "Conversations the agent already has for this folder", openTranscripts],
     ["Import all history…", "Every Claude Code and Codex conversation on this computer", openHistorySweep],
@@ -5248,12 +5579,13 @@ function paletteEntries() {
     ["Git: Log", "Recent commits with revert and reset", inFiles(() => showFilesView("log"))],
     ["Git: Files", "Browse the project tree", inFiles(() => showFilesView("files"))],
     ["Git: Branches", "", inFiles(() => showFilesView("branches"))],
-  ].map(([title, subtitle, run]) => ({ kind: "Action", title: t(title), subtitle: t(subtitle), run }));
+  ].map(([title, subtitle, run]) => ({ kind: "Action", group: /^(New|Import)/.test(title) ? "Create" : /^Git/.test(title) ? "Go to" : "Settings", title: t(title), subtitle: t(subtitle), run }));
   return [...entries, ...actions, ...more];
 }
 
 function showFilesView(view) {
   if (!state.files) return;
+  if (state.files.view !== view) Object.assign(state.files, { selection: null, preview: null });
   state.files.view = view;
   render();
 }
@@ -5328,17 +5660,15 @@ function paletteResults(query, mode = "all") {
     return needle ? items.filter((item) => paletteScore(needle, item.title, item.subtitle) > 0) : items;
   }
   const items = paletteEntries();
+  const order = ["Waiting for an answer", "This session", "Create", "Projects", "Go to", "Sessions", "Tasks", "Window", "Settings"];
+  const grouped = (list) => order.flatMap((group) => list.filter((item) => item.group === group));
   if (!needle) {
-    // As on macOS: who needs you, what runs, a few recent, a few actions.
-    const sessions = items.filter((item) => item.kind === "Session");
-    return [
-      ...sessions.filter((item) => item.needsYou),
-      ...sessions.filter((item) => item.running && !item.needsYou),
-      ...sessions.filter((item) => !item.running).slice(0, 6),
-      ...items.filter((item) => item.kind === "Action").slice(0, 6),
-    ];
+    // Who waits, what this session can do, and the way elsewhere: a few each.
+    const few = { "Waiting for an answer": 5, "This session": 5, Create: 3, Projects: 5, "Go to": 4, Sessions: 6, Window: 2 };
+    const taken = {};
+    return grouped(items).filter((item) => (taken[item.group] = (taken[item.group] ?? 0) + 1) <= (few[item.group] ?? 0));
   }
-  return items
+  const best = items
     .map((item) => {
       const score = paletteScore(needle, item.title, item.subtitle);
       return [item, score && score + (item.needsYou ? 10 : 0) + (item.running ? 5 : 0) + (item.kind === "Session" ? 2 : 0)];
@@ -5347,6 +5677,8 @@ function paletteResults(query, mode = "all") {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 40)
     .map(([item]) => item);
+  // The best match stays first; the rest stand under its caption, then theirs.
+  return [...new Set(best.map((item) => item.group))].flatMap((group) => best.filter((item) => item.group === group));
 }
 
 /// What each session's conversation spent, for its row and its bar.
@@ -5719,7 +6051,7 @@ function openLimits() {
 }
 
 /// Asks for the machine to stay awake when the setting wants it, and keeps
-/// what the system answered: the status bar shows Awake only when it is.
+/// what the system answered: the limits show it on only when it is.
 async function applyKeepAwake() {
   if (isRemote) return;
   const wanted =
@@ -5751,6 +6083,7 @@ terminal.onExit(async (exit) => {
   state.waitingSince.delete(exit.id);
   updateBadge();
   if (state.menu?.kind === "approvals") render();
+  if (exit.id.startsWith("shell:")) return tools.shellEnded(exit.id);
   if (exit.id.startsWith("login:")) {
     if (state.dialog?.id === exit.id) {
       state.dialog.finished = true;
@@ -5835,10 +6168,16 @@ function terminalAt(x, y) {
 
 /// Files dropped onto a terminal are typed into it as quoted paths, as the
 /// macOS app does, without pressing Enter.
+const typed = (list) => `${list.map(shellQuote).join(" ")} `;
+
 function dropPaths(paths, x, y) {
-  const typed = (list) => `${list.map(shellQuote).join(" ")} `;
   // Onto a chat: images are attached, other paths go into its message box.
-  const chat = document.elementFromPoint(x, y)?.closest("[data-chat]");
+  const under = document.elementFromPoint(x, y);
+  if (under?.closest(".start") && paths?.length) {
+    composer.attachPaths("new", paths, typed).then(render);
+    return true;
+  }
+  const chat = under?.closest("[data-chat]");
   if (chat && paths?.length) {
     dropFiles(chat.dataset.chat, paths, typed);
     return true;
@@ -5929,7 +6268,7 @@ try {
   await remote.start();
   // The sidebar folds each task's sessions into one row.
   await loadAllTasks();
-  // The status bar's account chips need them.
+  // The accounts under the limits need them.
   await loadProfiles();
   // Agents reached through ACP, for the pickers; probing them is slow, so
   // the window does not wait.
@@ -5951,9 +6290,9 @@ try {
       }
     });
   }
-  // The window opens on Home, as the macOS app's does. A first run shows
-  // what is still to set up.
-  if (state.projects.length) openHome();
+  // The window opens on Home, and with no project chosen on the start page.
+  // A first run shows what is still to set up.
+  if (state.projects.length) state.allProjects ? openStart(null) : openHome();
   else loadSetup().then(render);
   // The drivers — the agents' hooks, the pipeline, the task import, keeping
   // the machine awake — are the host's own window's. A window on another host
@@ -6005,6 +6344,11 @@ try {
     if (!isRemote && !document.hasFocus() && state.settings.notifications) await showDesktop({ title: t("Clean up worktrees"), body: text });
     toast(text);
     await loadWorkspace();
+  });
+  await listen("sessions:archived", async ({ payload }) => {
+    toast(t("Moved to the archive: {sessions} not used for a while", { sessions: plural(payload, "session") }));
+    await loadWorkspace();
+    await loadSessions();
   });
   // An automation ran, was skipped or finished: its list is redrawn, and a
   // finished run is told as a notification.
@@ -6168,27 +6512,26 @@ window.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && taskDrag?.ghost) endTaskDrag();
 });
 
-// Tabs are reordered by dragging, as in a browser: the tab follows the
-// pointer along the bar and a marker shows where it lands. Pointer events
-// rather than HTML5 drag and drop, for the reasons the task board gives, and
-// because the bar re-renders while an agent works — the drag keeps only ids
-// and finds the tabs again on every move.
-// In the vertical column the same drag runs down the column instead.
+// Tabs are reordered by dragging: the tab follows the pointer down the column
+// and a marker shows where it lands. Pointer events rather than HTML5 drag
+// and drop, for the reasons the task board gives, and because the column
+// re-renders while an agent works — the drag keeps only ids and finds the
+// tabs again on every move.
 let tabDrag = null;
-const TAB_LISTS = ".tabbar__tabs, .vtabs__list";
-const tabEls = () => [...app.querySelectorAll(".tabbar__tabs [data-tab-open], .vtabs__list [data-tab-open]")];
+const TAB_LISTS = ".vtabs__list";
+const tabEls = () => [...app.querySelectorAll(".vtabs__list [data-tab-open]")];
 function clearTabDrop() {
   for (const other of app.querySelectorAll(".tab-item--drop, .tab-item--drop-after")) {
     other.classList.remove("tab-item--drop", "tab-item--drop-after");
   }
 }
 /// Where the dragged tab would land: its index among the other tabs.
-/// `at` is the pointer's x along the bar, or its y down the column.
+/// `at` is the pointer's y.
 function tabDropIndex(at) {
   const others = tabEls().filter((el) => el.dataset.tabOpen !== tabDrag.id);
   let index = others.findIndex((el) => {
     const box = el.getBoundingClientRect();
-    return tabDrag.vertical ? at < box.top + box.height / 2 : at < box.left + box.width / 2;
+    return at < box.top + box.height / 2;
   });
   if (index < 0) index = others.length;
   return { index, others };
@@ -6205,13 +6548,12 @@ app.addEventListener("pointerdown", (event) => {
   if (event.button !== 0) return;
   const tab = event.target.closest?.("[data-tab-open]");
   if (!tab?.closest(TAB_LISTS) || event.target.closest(".tab-item__close")) return;
-  const vertical = !!tab.closest(".vtabs__list");
-  tabDrag = { id: tab.dataset.tabOpen, x: event.clientX, y: event.clientY, ghost: null, vertical };
+  tabDrag = { id: tab.dataset.tabOpen, y: event.clientY, ghost: null };
 });
 window.addEventListener("pointermove", (event) => {
   if (!tabDrag) return;
   if (!tabDrag.ghost) {
-    if (Math.abs(tabDrag.vertical ? event.clientY - tabDrag.y : event.clientX - tabDrag.x) < 5) return;
+    if (Math.abs(event.clientY - tabDrag.y) < 5) return;
     const tab = tabEls().find((el) => el.dataset.tabOpen === tabDrag.id);
     if (!tab) return endTabDrag();
     const box = tab.getBoundingClientRect();
@@ -6220,38 +6562,29 @@ window.addEventListener("pointermove", (event) => {
     ghost.removeAttribute("data-tab-open");
     for (const el of ghost.querySelectorAll("[data-tab-close]")) el.removeAttribute("data-tab-close");
     ghost.style.width = `${box.width}px`;
-    if (tabDrag.vertical) {
-      ghost.classList.add("tab-ghost--vertical");
-      ghost.style.left = `${box.left}px`;
-      ghost.style.top = "0px";
-    } else ghost.style.top = `${box.top}px`;
+    ghost.classList.add("tab-ghost--vertical");
+    ghost.style.left = `${box.left}px`;
+    ghost.style.top = "0px";
     document.body.append(ghost);
-    Object.assign(tabDrag, { ghost, dx: tabDrag.x - box.left, dy: tabDrag.y - box.top });
+    Object.assign(tabDrag, { ghost, dy: tabDrag.y - box.top });
     document.body.classList.add("is-dragging-tab");
   }
-  if (tabDrag.vertical) {
-    const list = app.querySelector(".vtabs__list")?.getBoundingClientRect();
-    let top = event.clientY - tabDrag.dy;
-    if (list) top = Math.max(list.top, Math.min(top, list.bottom - tabDrag.ghost.offsetHeight));
-    tabDrag.ghost.style.transform = `translateY(${top}px)`;
-  } else {
-    const bar = app.querySelector(".tabbar__tabs")?.getBoundingClientRect();
-    let left = event.clientX - tabDrag.dx;
-    if (bar) left = Math.max(bar.left, Math.min(left, bar.right - tabDrag.ghost.offsetWidth));
-    tabDrag.ghost.style.transform = `translateX(${left}px)`;
-  }
+  const list = app.querySelector(".vtabs__list")?.getBoundingClientRect();
+  let top = event.clientY - tabDrag.dy;
+  if (list) top = Math.max(list.top, Math.min(top, list.bottom - tabDrag.ghost.offsetHeight));
+  tabDrag.ghost.style.transform = `translateY(${top}px)`;
   for (const el of tabEls()) el.classList.toggle("tab-item--dragging", el.dataset.tabOpen === tabDrag.id);
-  const { index, others } = tabDropIndex(tabDrag.vertical ? event.clientY : event.clientX);
+  const { index, others } = tabDropIndex(event.clientY);
   clearTabDrop();
   if (index < others.length) others[index].classList.add("tab-item--drop");
   else others.at(-1)?.classList.add("tab-item--drop-after");
 });
 window.addEventListener("pointerup", (event) => {
   if (!tabDrag) return;
-  const { id, ghost, vertical } = tabDrag;
+  const { id, ghost } = tabDrag;
   // The index is among the tabs on screen; moveTab takes one among all the
   // others, which differ when a folded project hides some.
-  const drop = ghost && tabDropIndex(vertical ? event.clientY : event.clientX);
+  const drop = ghost && tabDropIndex(event.clientY);
   let target = drop?.index;
   if (drop && drop.others.length) {
     const others = state.tabs.filter((tab) => tab !== id);
@@ -6275,7 +6608,7 @@ function groupDropTarget(at) {
   );
   const before = others.find((el) => {
     const box = el.getBoundingClientRect();
-    return groupDrag.vertical ? at < box.top + box.height / 2 : at < box.left + box.width / 2;
+    return at < box.top + box.height / 2;
   });
   return { before, last: others.at(-1) };
 }
@@ -6293,13 +6626,13 @@ app.addEventListener("pointerdown", (event) => {
   if (event.button !== 0) return;
   const header = event.target.closest?.("[data-tab-group]");
   if (!header?.closest(TAB_LISTS)) return;
-  groupDrag = { key: header.dataset.tabGroup, x: event.clientX, y: event.clientY, vertical: !!header.closest(".vtabs__list"), moved: false };
+  groupDrag = { key: header.dataset.tabGroup, y: event.clientY, moved: false };
 });
 window.addEventListener("pointermove", (event) => {
   if (!groupDrag) return;
-  const at = groupDrag.vertical ? event.clientY : event.clientX;
+  const at = event.clientY;
   if (!groupDrag.moved) {
-    if (Math.abs(at - (groupDrag.vertical ? groupDrag.y : groupDrag.x)) < 5) return;
+    if (Math.abs(at - groupDrag.y) < 5) return;
     groupDrag.moved = true;
     document.body.classList.add("is-dragging-tab");
   }
@@ -6311,8 +6644,8 @@ window.addEventListener("pointermove", (event) => {
 });
 window.addEventListener("pointerup", (event) => {
   if (!groupDrag) return;
-  const { key, moved, vertical } = groupDrag;
-  const { before } = moved ? groupDropTarget(vertical ? event.clientY : event.clientX) : {};
+  const { key, moved } = groupDrag;
+  const { before } = moved ? groupDropTarget(event.clientY) : {};
   endGroupDrag();
   if (!moved) return;
   justDropped = true;

@@ -14,7 +14,7 @@
 use crate::accounts::{account_environment, Account};
 use crate::helpers::{self, ManagerLaunch};
 use crate::provider::launch::LaunchSpec;
-use crate::provider::{permission_flags, session_spec_with};
+use crate::provider::{access_flags, session_spec_with, skips_permissions};
 use crate::telemetry;
 use crate::workspace::model::{ActivityKind, Agent, Session, TaskStatus};
 use crate::workspace::Workspace;
@@ -204,12 +204,9 @@ fn prepare_launch(
     // One that skips every question is not held to local sites either.
     let settings = workspace.settings();
     let local = session.qa_of.is_some()
-        && match session.agent {
-            Agent::Claude => !settings.yolo_claude,
-            Agent::Codex => !settings.yolo_codex,
-            // It has no list of allowed tools to give.
-            Agent::Acp => false,
-        };
+        // ACP has no list of allowed tools to give.
+        && session.agent != Agent::Acp
+        && !skips_permissions(&session, settings);
     let browser = settings
         .agent_browser
         .then(|| crate::browser::server(executable, storage.root(), &session.id, local));
@@ -316,8 +313,7 @@ fn prepare_launch(
             .as_deref(),
         &account.env,
         &[
-            permission_flags(session.agent, workspace.settings()),
-            crate::provider::permission_mode_flags(&session),
+            access_flags(&session, workspace.settings()),
             crate::provider::add_dir_flags(session.add_dirs.as_deref()),
             crate::provider::knowledge::flags(session.agent, &storage.knowledge(), &session.id),
             mcp_flags.clone(),
@@ -406,8 +402,7 @@ pub fn plan_chat_launch_with(
                     .map(|file| file.to_string_lossy())
                     .as_deref(),
                 &[
-                    permission_flags(Agent::Claude, settings),
-                    crate::provider::permission_mode_flags(session),
+                    access_flags(session, settings),
                     crate::provider::add_dir_flags(session.add_dirs.as_deref()),
                     crate::provider::effort_flags(Agent::Claude, session.effort.as_deref()),
                     crate::provider::knowledge::flags(
@@ -439,7 +434,13 @@ pub fn plan_chat_launch_with(
                 // resumed exactly, so it starts a new thread.
                 resume: (launch.resume && !session.provider_id.is_empty())
                     .then(|| session.provider_id.clone()),
-                yolo: settings.yolo_codex,
+                yolo: skips_permissions(session, settings),
+                sandbox: match session.permission_mode.as_deref() {
+                    Some("plan") => Some("read-only"),
+                    Some("acceptEdits" | "auto") => Some("workspace-write"),
+                    _ => None,
+                },
+                auto_review: session.permission_mode.as_deref() == Some("auto"),
                 developer_instructions: launch.instructions.clone(),
             })),
         ),

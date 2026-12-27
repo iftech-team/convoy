@@ -142,7 +142,9 @@ pub fn launch_spec(session: &Session, resume: bool, bindings: &Bindings) -> Laun
 
 /// `agentEnvironment()` — removes the markers that identify *this* process's
 /// own conversation, so a nested agent does not inherit its parent's session,
-/// while leaving login configuration intact.
+/// while leaving login configuration intact, and says what terminal it is in.
+/// An app opened from the desktop has neither `TERM` nor a locale, and a shell
+/// without them draws no line editing and takes typed letters byte by byte.
 pub fn agent_environment(source: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     let mut env: BTreeMap<String, String> = source
         .iter()
@@ -154,6 +156,15 @@ pub fn agent_environment(source: &BTreeMap<String, String>) -> BTreeMap<String, 
         .collect();
     env.insert("TERM".into(), "xterm-256color".into());
     env.insert("COLORTERM".into(), "truecolor".into());
+    let set = |key: &str| env.get(key).is_some_and(|value| !value.is_empty());
+    if cfg!(unix) && !["LC_ALL", "LC_CTYPE", "LANG"].into_iter().any(set) {
+        let locale = if cfg!(target_os = "macos") {
+            "en_US.UTF-8"
+        } else {
+            "C.UTF-8"
+        };
+        env.insert("LANG".into(), locale.into());
+    }
     env.insert("CLAUDE_CODE_FORCE_SESSION_PERSISTENCE".into(), "1".into());
     env
 }

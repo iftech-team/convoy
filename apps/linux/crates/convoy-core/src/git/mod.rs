@@ -187,6 +187,7 @@ impl Git {
             return Ok(Snapshot {
                 branch: "Folder".into(),
                 changes: Vec::new(),
+                counts: Default::default(),
                 files: crate::files::folder_files(root)?,
                 log: Vec::new(),
                 branches: Vec::new(),
@@ -241,6 +242,11 @@ impl Git {
         Ok(Snapshot {
             branch: branch.trim().to_string(),
             changes: status::parse(&raw),
+            // No commit yet: there is nothing to count against.
+            counts: self
+                .run(root, &["diff", "--numstat", "-z", "HEAD"])
+                .map(|raw| status::numstat(&raw))
+                .unwrap_or_default(),
             files,
             log: log
                 .trim()
@@ -362,6 +368,8 @@ pub struct Commit {
 pub struct Snapshot {
     pub branch: String,
     pub changes: Vec<status::Change>,
+    /// Lines added and removed since the last commit, by path.
+    pub counts: std::collections::HashMap<String, (u32, u32)>,
     pub files: Vec<String>,
     pub log: Vec<Commit>,
     pub branches: Vec<String>,

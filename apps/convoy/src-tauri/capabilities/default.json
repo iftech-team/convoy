@@ -7,6 +7,8 @@
     "core:default",
     "core:webview:allow-set-webview-zoom",
     "core:window:allow-set-badge-count",
+    "core:window:allow-set-theme",
+    "core:window:allow-set-background-color",
     "opener:default",
     "dialog:default",
     "notification:default",

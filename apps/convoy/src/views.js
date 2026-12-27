@@ -1,10 +1,12 @@
 // Every screen. Markup built from state; nothing here calls the backend.
 
-import { conversationKey, historySection, lastActive, newestFirst, pickBox, shownConversations, when } from "./views-history.js";
+import { docMenu } from "./views-docs.js";
+import { conversationKey, historySection, lastActive, pickBox, shownConversations, when } from "./views-history.js";
 import { compact, money, whole } from "./views-usage.js";
 import { agentIcon, appMark, icons, projectIcon, projectTint } from "./icons.js";
 import {
   button,
+  menuItem,
   choice,
   empty,
   escape,
@@ -16,22 +18,24 @@ import {
 } from "./ui.js";
 import { language, t } from "./i18n.js";
 import { agentName } from "./task-defaults.js";
-import { activeAccount, anySession, chatOffered, currentTab, isProjectTab, isRunning, phaseOf, PINNED, project, PROJECT_TAB, session, sessionState, state, tabsGrouped, tabsVertical, visibleSessions } from "./state.js";
+import { activeAccount, anySession, chatOffered, currentTab, filesPage, isProjectTab, isRunning, phaseOf, PINNED, project, PROJECT_TAB, session, sessionState, state, tabsGrouped, tabsVertical } from "./state.js";
 import { groupTabs, visibleTabs } from "./tab-groups.js";
 import { sessionLabel, sessionTone, sleptBy } from "./session-state.js";
 import { stageIndex } from "./stages.js";
 import { runnable, taskFiltersMenu } from "./views-planning.js";
-import { movable } from "./phase.js";
-import { missingConversation } from "./terminal.js";
-import { shownAsTranscript, viewOf } from "./views-chat.js";
-import { skillsChip, skillsMenu } from "./views-skills.js";
-import { approvalsButton, approvalsPanel, inboxItems } from "./views-inbox.js";
-import { helperActivity, helpersButton, helpersMenu } from "./views-helpers.js";
+import { stageMenu } from "./stage-picker.js";
+import { composeMenu } from "./composer.js";
+import { movable, STEPS } from "./phase.js";
+import { pausedBox, shownAsTranscript, viewOf } from "./views-chat.js";
+import { fileMenu, filesMenu } from "./views-files.js";
+import { approvalsPanel, inboxItems } from "./views-inbox.js";
+import { helperActivity } from "./views-helpers.js";
 import { automationActivity } from "./views-automations.js";
 import { gettingStarted } from "./views-home.js";
 import { isRemote, remoteHost, remoteName } from "./transport.js";
 import { runReason, since, startTimes } from "./running.js";
 import { fleetEnabled } from "./views-fleet.js";
+import { binding, label } from "./shortcuts.js";
 
 // Tasks first: they are what Convoy is for. Sessions are the agents'
 // runs underneath, there to open when one needs a closer look.
@@ -43,7 +47,7 @@ const TABS = [
 ];
 
 /// The steps this project's tasks go through, from what the project list
-/// carries: the header shows them so nobody has to guess.
+/// carries: the Tasks filters say them beside the way to change them.
 export const flowSteps = (project) =>
   [
     project?.plan_first_default && "Plan",
@@ -69,25 +73,167 @@ function stateDot(item, running = item.running) {
   return `<span class="dot dot--${sessionTone(now)}" title="${escape(t(sessionLabel(now)))}"></span>`;
 }
 
-/// A pinned session, from any project, with its project's name.
-function sidebarSession(item) {
-  const owner = state.projects.find((entry) => entry.id === item.project_id);
+/// When each session was last touched, in ms: made, written to, or named by
+/// the activity feed. 0 when nothing says.
+function touchedAt() {
+  const seen = new Map();
+  for (const event of state.activity ?? []) {
+    if (event.session_id && !seen.has(event.session_id)) seen.set(event.session_id, Date.parse(event.at) || 0);
+  }
+  return (item) => Math.max(Date.parse(item.created_at) || 0, seen.get(item.id) ?? 0, lastActive(item) ?? 0);
+}
+
+/// The time at the end of a sidebar row: how long ago today, the hour
+/// yesterday, the date before that.
+function shortTime(at, now = Date.now()) {
+  if (!at) return "";
+  const days = daysAgo(at, now);
+  if (days === 1) return new Date(at).toLocaleTimeString(language(), { hour: "numeric", minute: "2-digit" });
+  if (days > 1) return new Date(at).toLocaleDateString(language(), { day: "numeric", month: "short" });
+  const minutes = Math.max(0, Math.floor((now - at) / 60000));
+  return minutes < 1 ? t("now") : minutes < 60 ? t("{count} min", { count: minutes }) : t("{hours} h", { hours: Math.floor(minutes / 60) });
+}
+
+/// A session in the sidebar: its state, its title, and how long ago it was
+/// touched, or that it waits for you, or whose it is when that is another
+/// project.
+function sideSession(item, at, child = false, name = item.title) {
+  const now = sessionState(item);
+  const away = item.project_id !== state.projectId && item.pinned ? state.projects.find((other) => other.id === item.project_id)?.title : null;
   return `
-    <button class="side-session" data-open="${escape(item.id)}"
-            data-menu-session="${escape(item.id)}"
-            aria-current="${item.id === state.sessionId}"
-            title="${escape(item.notes || item.title)}">
-      ${stateDot(item)}
-      <span class="side-session__text">
-        <span class="side-session__title">${escape(item.title)}</span>
-        ${owner ? `<span class="side-session__detail">${escape(owner.title)}</span>` : ""}
-      </span>
-      ${
-        item.branch
-          ? `<span class="chip chip--branch">${icons.branch}${escape(item.branch)}</span>`
-          : `${agentIcon(item.agent, 11)}${item.review_of ? `<span class="side-session__tag">${escape(t("review"))}</span>` : ""}`
-      }
-    </button>`;
+    <div class="side-session${child ? " side-session--child" : ""}" data-menu-session="${escape(item.id)}">
+      <button class="side-session__open" data-open="${escape(item.id)}" aria-current="${item.id === state.sessionId && !state.page}"
+              title="${escape([item.title, away, t(sessionLabel(now)), item.notes].filter(Boolean).join(" · "))}">
+        ${stateDot(item)}
+        <span class="side-session__title">${escape(name)}</span>
+        <span class="side-session__meta">${escape(now === "needs_you" ? t("waits") : away || shortTime(at))}</span>
+      </button>
+      <button class="side-session__more" data-session-more="${escape(item.id)}"
+              title="${escape(t("Actions for {name}", { name: item.title }))}">${icons.more}</button>
+    </div>`;
+}
+
+/// How many rows a list shows before the rest is behind a link: a project
+/// alone, and each project when all of them are listed.
+const SIDE_ROWS = 40;
+const SIDE_ROWS_EACH = 6;
+
+/// Sessions as the sidebar draws them, newest first, a helper under the
+/// manager that started it, and a task's sessions together under its name,
+/// where the newest of them would be. `tasks`: sessionId → { task, stage }.
+function sideRows(items, touched, limit, tasks = new Map()) {
+  const live = (item) => (isRunning(item.id) ? 1 : 0);
+  const sorted = [...items].sort((a, b) => live(b) - live(a) || touched(b) - touched(a));
+  const known = new Set(items.map((item) => item.id));
+  const taskOf = (id) => tasks.get(id)?.task;
+  const under = (item) => item.parent_id !== item.id && known.has(item.parent_id) && taskOf(item.id) === taskOf(item.parent_id);
+  // Under its task a session goes by its step, unless it has a name of its own.
+  const name = (item) => {
+    const { task, stage } = tasks.get(item.id) ?? {};
+    return stage && (item.title === task.title || item.title.endsWith(`: ${task.title}`)) ? t(STEPS.find(([key]) => key === stage)[1]) : item.title;
+  };
+  const row = (item, child, title) =>
+    sideSession(item, touched(item), child, title) + sorted.filter((other) => other.parent_id === item.id && under(other)).map((other) => row(other, true, title && name(other))).join("");
+  const units = new Map();
+  for (const item of sorted) {
+    if (under(item)) continue;
+    const key = taskOf(item.id) ?? item;
+    units.set(key, [...(units.get(key) ?? []), item]);
+  }
+  return [...units]
+    .slice(0, limit)
+    .map(([key, roots]) => {
+      // One session named as its task says it all.
+      if (key === roots[0] || (roots.length === 1 && key.title === roots[0].title)) return row(roots[0]);
+      return sideTask(key, sorted.filter((item) => taskOf(item.id) === key), roots.map((item) => row(item, true, name(item))).join(""));
+    })
+    .join("");
+}
+
+/// A task over its sessions: a press folds them away, and then it says what
+/// they would, that one waits or runs, and how many they are.
+function sideTask(task, items, rows) {
+  const key = `task:${task.id}`;
+  const folded = state.collapsed.has(key);
+  const waits = items.find((item) => sessionState(item) === "needs_you");
+  const busy = waits ?? items.find((item) => isRunning(item.id));
+  const current = folded && !state.page && items.some((item) => item.id === state.sessionId);
+  return `
+    <button class="side-task${current ? " side-task--current" : ""}" data-expand="${escape(key)}" data-task-menu="${escape(task.id)}" aria-expanded="${!folded}" title="${escape(task.title)}">
+      ${folded ? icons.chevronRight : icons.chevronDown}
+      <span class="side-session__title">${escape(task.title)}</span>
+      ${folded ? `${busy ? stateDot(busy) : ""}<span class="side-session__meta">${waits ? escape(t("waits")) : items.length}</span>` : ""}
+    </button>
+    ${folded ? "" : `<div class="side-task__rows">${rows}</div>`}`;
+}
+
+/// Each session's task and step. A helper with no task of its own is with
+/// its manager's.
+function sideTasks() {
+  const tasks = knownTasks();
+  const sessions = new Map([...state.allSessions, ...state.sessions].map((item) => [item.id, item]));
+  const index = stageIndex([...tasks.values()], [...sessions.values()]);
+  const found = new Map();
+  for (const item of sessions.values()) {
+    for (let at = item, depth = 0; at && depth < 12; at = sessions.get(at.parent_id), depth++) {
+      const { taskId, stage } = index.get(at.id) ?? {};
+      if (!tasks.has(taskId)) continue;
+      found.set(item.id, { task: tasks.get(taskId), stage: at === item ? stage : null });
+      break;
+    }
+  }
+  return found;
+}
+
+/// The sidebar's list: one project's sessions by day, or every project's
+/// under its name.
+function sideList() {
+  const touched = touchedAt();
+  const tasks = sideTasks();
+  const caption = (name) => `<div class="side-caption">${escape(name)}</div>`;
+  // Pinned ones are at hand from every project, as they were pinned to be.
+  const pinned = state.projects.flatMap((item) => sessionsOf(item.id)).filter((item) => item.pinned);
+  const top = pinned.length ? `${caption(t("Pinned"))}${sideRows(pinned, touched, SIDE_ROWS)}` : "";
+  const rest = (id) => sessionsOf(id).filter((item) => !item.pinned);
+  if (state.allProjects) {
+    return top + state.projects
+      .map((item) => [item, rest(item.id)])
+      .map(
+        ([item, items]) => `
+        <button class="side-caption side-caption--project" data-project="${escape(item.id)}" data-menu-project="${escape(item.id)}" aria-current="${onProjectPage(item.id) ? "page" : "false"}" title="${escape(item.path)}">
+          ${projectIcon(item)}<span>${escape(item.title)}</span>${items.length > SIDE_ROWS_EACH ? `<span class="side-caption__count">${items.length}</span>` : ""}
+        </button>
+        ${sideRows(items, touched, SIDE_ROWS_EACH, tasks)}`,
+      )
+      .join("");
+  }
+  if (!project()) return top;
+  const items = rest(state.projectId);
+  const days = [["Today", []], ["Yesterday", []], ["Last 7 days", []], ["Earlier", []]];
+  // A task's sessions are together on the day of the newest.
+  const newest = new Map();
+  const daysOf = (item) => (isRunning(item.id) ? 0 : touched(item) ? daysAgo(touched(item)) : Infinity);
+  for (const item of items) {
+    const task = tasks.get(item.id)?.task;
+    if (task) newest.set(task, Math.min(newest.get(task) ?? Infinity, daysOf(item)));
+  }
+  for (const item of items) {
+    const ago = newest.get(tasks.get(item.id)?.task) ?? daysOf(item);
+    days[ago < 1 ? 0 : ago < 2 ? 1 : ago < 8 ? 2 : 3][1].push(item);
+  }
+  let left = SIDE_ROWS;
+  return (
+    top +
+    days
+      .filter(([, group]) => group.length && left > 0)
+      .map(([name, group]) => {
+        const rows = sideRows(group, touched, left, tasks);
+        left -= group.length;
+        return `${caption(t(name))}${rows}`;
+      })
+      .join("") +
+    (left < 0 ? `<button class="side-all" data-tab="sessions">${escape(t("All sessions: {count}", { count: sessionsOf(state.projectId).length }))}</button>` : "")
+  );
 }
 
 /// A project's sessions, for its row's dot: the selected project's come
@@ -118,21 +264,43 @@ export const taskOfSession = (id) => {
   return stage ? { ...stage, task: knownTasks().get(stage.taskId) } : null;
 };
 
-/// The arrow on the sidebar's narrow/widen button points the way the
-/// sidebar will go: towards its own edge to narrow, away from it to widen.
-function slimIcon() {
-  const right = state.settings.sidebar_side === "right";
-  return state.sidebarSlim !== right ? icons.chevronRight : icons.back;
+
+const daysAgo = (at, now = Date.now()) => Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86400000);
+
+/// Too narrow for a sidebar beside the page: it opens over it instead.
+export const narrow = () => window.matchMedia("(max-width: 900px)").matches;
+export const sidebarShown = () => (narrow() ? !!state.sidebarOver : !state.sidebarHidden);
+
+/// A title with its shortcut, as the window's own buttons say it.
+const titled = (name, action) => (binding(action) ? `${name}, ${label(binding(action))}` : name);
+
+/// The window's own buttons. They keep their place at the top left whether the
+/// sidebar is there or not: the page's bar moves over for them (`shell--nosidebar`).
+export function nav() {
+  const tool = (icon, action, title, { on = false, off = false, dot = false } = {}) => `
+    <button class="nav__button${dot ? " nav__button--dot" : ""}" data-action="${action}" title="${escape(title)}" aria-label="${escape(title)}"
+            ${on ? 'aria-pressed="true"' : ""} ${off ? "disabled" : ""}>${icons[icon]}</button>`;
+  const home = ["home", "dashboard"].includes(state.page);
+  // What waits and is not in the list below, where its own row says so.
+  const away = inboxItems().filter((item) => !sidebarShown() || (!state.allProjects && anySession(item.id)?.project_id !== state.projectId)).length;
+  return `
+    <div class="nav">
+      ${tool("sidebar", "toggle-sidebar", titled(sidebarShown() ? t("Hide sidebar") : t("Show sidebar"), "sidebar"))}
+      ${tool("home", "home", away ? `${titled(t("Home"), "home")} · ${plural(away, "needs you", "need you")}` : titled(t("Home"), "home"), { on: home, dot: away && !home })}
+      ${tool("arrowLeft", "go-back", titled(t("Back"), "back"), { off: !state.trail.back.length })}
+      ${tool("arrowRight", "go-forward", titled(t("Forward"), "forward"), { off: !state.trail.forward.length })}
+    </div>`;
 }
 
-export function sidebar() {
-  const needle = state.search.toLowerCase();
+/// The project the window works in, or all of them, with every other one
+/// behind it: folders, groups, their order and their menus.
+export function projectsMenu() {
   const groups = new Map();
   const loose = [];
   // As on macOS, a project found inside a folder sits under that folder's
-  // row; a search lists every match on its own.
+  // row.
   const known = new Set(state.projects.map((item) => item.id));
-  const nested = (item) => !needle && item.parent_id && known.has(item.parent_id) && item.parent_id !== item.id;
+  const nested = (item) => item.parent_id && known.has(item.parent_id) && item.parent_id !== item.id;
   const children = new Map();
   for (const item of state.projects) {
     if (!nested(item)) continue;
@@ -140,9 +308,6 @@ export function sidebar() {
     children.get(item.parent_id).push(item);
   }
   for (const item of state.projects) {
-    if (needle && !`${item.title} ${item.path}`.toLowerCase().includes(needle)) {
-      continue;
-    }
     if (nested(item)) continue;
     if (item.group) {
       if (!groups.has(item.group)) groups.set(item.group, []);
@@ -160,14 +325,14 @@ export function sidebar() {
   }
 
   const row = (item, depth = 0) => {
-    const current = item.id === state.projectId;
+    const current = !state.allProjects && item.id === state.projectId;
     // A project is one row: its sessions are on its Sessions page, in the
     // tabs and on Home. A folder still folds away the projects inside it.
     const sessions = sessionsOf(item.id);
     const kids = depth < 12 ? (children.get(item.id) ?? []) : [];
     const foldable = kids.length > 0;
-    const expanded = foldable && !state.collapsed.has(item.id) && !needle;
-    const waiting = sessions.some((entry) => entry.running && state.agentState.get(entry.id) === "waiting");
+    const expanded = foldable && !state.collapsed.has(item.id);
+    const waiting = sessions.filter((entry) => entry.running && state.agentState.get(entry.id) === "waiting").length;
     return `
       <div class="project-row${current ? " project-row--current" : ""}"
            data-menu-project="${escape(item.id)}"
@@ -186,12 +351,12 @@ export function sidebar() {
         </button>
         ${
           waiting
-            ? `<span class="dot dot--waiting" title="${escape(t("A session needs you"))}"></span>`
+            ? `<span class="project-row__count">${escape(plural(waiting, "waiting"))}</span>`
             : item.running
               ? `<span class="dot dot--running" title="${escape(t("{count} running", { count: item.running }))}"></span>`
               : ""
         }
-        ${item.sessions ? `<span class="project-row__count">${item.sessions}</span>` : ""}
+        ${current ? `<span class="project-row__tick">${icons.check}</span>` : ""}
         <button class="project-row__more" data-project-more="${escape(item.id)}"
                 title="${escape(t("Actions for {name}", { name: item.title }))}">${icons.more}</button>
       </div>
@@ -202,20 +367,13 @@ export function sidebar() {
       }`;
   };
 
-  const pinned = needle ? [] : state.allSessions.filter((entry) => entry.pinned && !entry.archived);
   const body = [
-    pinned.length
-      ? `<div class="sidebar__group">${escape(t("Pinned"))}</div>
-         <div class="project-row__sessions project-row__sessions--pinned">${pinned
-           .map((entry) => sidebarSession(entry))
-           .join("")}</div>`
-      : "",
     // With the hierarchy on, a group is a row that folds its projects away,
     // as on macOS; off, its projects sit in the list like any other.
     ...(state.groupHierarchy === false
       ? [...groups.values()].flat().map((item) => row(item))
       : [...groups].map(([name, items]) => {
-          const folded = state.collapsed.has(`group:${name}`) && !needle;
+          const folded = state.collapsed.has(`group:${name}`);
           return `
             <button class="sidebar__group sidebar__group--fold" data-group-toggle="${escape(name)}" aria-expanded="${!folded}">
               ${folded ? icons.chevronRight : icons.chevronDown}<span>${escape(name)}</span>
@@ -225,37 +383,63 @@ export function sidebar() {
         })),
     ...loose.map((item) => row(item)),
   ].join("");
-
   return `
-    <aside class="sidebar${state.sidebarSlim ? " sidebar--slim" : ""}" aria-label="${escape(t("Projects"))}">
-      <div class="sidebar__brand">
-        <span class="sidebar__mark">${appMark(22)}</span>
-        <span class="sidebar__name">Convoy</span>
-        <button class="sidebar__tool" data-action="sidebar-slim" aria-pressed="${state.sidebarSlim}"
-                title="${escape(state.sidebarSlim ? t("Show names in the sidebar") : t("Narrow the sidebar to icons"))}">${slimIcon()}</button>
+    <div class="scrim scrim--clear" data-dismiss="1">
+      <div class="menu menu--anchored projects-menu" role="menu" aria-label="${escape(t("Projects"))}" style="${anchorStyle()}">
+        ${state.projects.length ? menuItem("layers", t("All projects"), 'data-action="all-projects"', { on: !!state.allProjects }) : ""}
+        <div class="projects-menu__list" data-scroll="projects">${body || `<div class="menu__empty">${escape(t("No projects yet."))}</div>`}</div>
+        <div class="menu__divider"></div>
+        ${project() && !state.allProjects ? menuItem("gear", t("Project settings…"), 'data-action="project-settings"') : ""}
+        ${menuItem("folderPlus", t("Add a project…"), 'data-action="open-folder"', { end: keys("openFolder") })}
+        ${menuItem("sliders", t("List options"), 'data-action="workspace-menu"')}
       </div>
-      <div class="sidebar__search">
-        ${icons.search}
-        <input id="project-search" type="search" placeholder="${escape(t("Find a project"))}"
-               value="${escape(state.search)}" spellcheck="false" />
+    </div>`;
+}
+
+/// Whether a project's own page, with its sections, is what the window shows.
+const onProjectPage = (id) => id === state.projectId && !state.page && !state.sessionId && !state.taskId && !filesPage();
+
+/// The project's name opens its page; the arrow by it lists the others. All
+/// projects have no page of their own, so there the whole of it is the list.
+function switcher(current, name) {
+  const list = `data-action="projects-menu" aria-haspopup="menu" aria-expanded="${state.menu?.kind === "projects"}"`;
+  const label = `${appMark(20)}<span class="switcher__name">${escape(name)}</span>`;
+  if (!current) return `<div class="switcher"><button class="switcher__open" ${list} title="${escape(name)}">${label}${icons.chevronDown}</button></div>`;
+  return `
+    <div class="switcher" data-menu-project="${escape(current.id)}">
+      <button class="switcher__open" data-project="${escape(current.id)}" aria-current="${onProjectPage(current.id) ? "page" : "false"}" title="${escape(current.path)}">${label}</button>
+      <button class="switcher__list" ${list} title="${escape(t("Projects"))}" aria-label="${escape(t("Projects"))}">${icons.chevronDown}</button>
+    </div>`;
+}
+
+export function sidebar() {
+  const current = state.allProjects ? null : project();
+  const name = current?.title ?? (state.projects.length ? t("All projects") : t("No projects yet."));
+  const ready = gettingStarted().complete;
+  const gear = ready ? titled(t("Settings"), "settings") : t("Settings · setup is not finished");
+  return `
+    <aside class="sidebar${narrow() ? " sidebar--over" : ""}" aria-label="${escape(t("Project and sessions"))}">
+      <div class="sidebar__top">
+        <button class="nav__button" data-action="palette" title="${escape(titled(t("Find or do anything"), "palette"))}" aria-label="${escape(t("Find or do anything"))}">${icons.search}</button>
       </div>
-      <div class="sidebar__label">
-        <span>${escape(t("Projects"))}</span>
-        <button class="sidebar__add" data-action="workspace-menu" title="${escape(t("Workspace options"))}">${icons.more}</button>
-        <button class="sidebar__add" data-action="open-folder" title="${escape(t("Open folder"))}">${icons.plus}</button>
+      <div class="sidebar__project">
+        ${switcher(current, name)}
+        ${
+          state.projects.length
+            ? `<button class="nav__button" data-action="new-session" title="${escape(titled(t("New session"), "newSession"))}" aria-label="${escape(t("New session"))}">${icons.plus}</button>`
+            : `<button class="nav__button" data-action="open-folder" title="${escape(titled(t("Open folder"), "openFolder"))}" aria-label="${escape(t("Open folder"))}">${icons.plus}</button>`
+        }
       </div>
-      <div class="sidebar__list" data-scroll="sidebar">
-        ${body || `<div class="sidebar__none">${escape(state.search ? t("No matching projects") : t("No projects yet."))}</div>`}
-      </div>
+      <nav class="sidebar__list" data-scroll="sidebar" aria-label="${escape(t("Sessions"))}">
+        ${sideList() || (state.projects.length ? `<p class="sidebar__none">${escape(t("Sessions of the project show here. Start one with the plus."))}</p>` : "")}
+      </nav>
       <div class="sidebar__footer">
-        <div class="sidebar__open">
-          <button class="sidebar__link" data-action="open-folder">${icons.folder} ${escape(t("Open folder…"))}</button>
-          <span class="sidebar__hint">${escape(t("A repository, or a folder of related projects."))}</span>
+        ${hostChip()}
+        ${updateButton()}
+        <div class="sidebar__foot">
+          ${limitsButton()}
+          <button class="nav__button${ready ? "" : " nav__button--dot"}" data-action="settings" title="${escape(gear)}" aria-label="${escape(gear)}">${icons.gear}</button>
         </div>
-        <button class="sidebar__help" data-action="glossary" title="${escape(t("Words Convoy uses"))}">?</button>
-        <button class="sidebar__gear${gettingStarted().complete ? "" : " sidebar__gear--setup"}" data-action="settings"
-                title="${escape(gettingStarted().complete ? t("Settings") : t("Settings · setup is not finished"))}"
-                aria-pressed="${state.page === "settings"}">${icons.gear}</button>
       </div>
     </aside>`;
 }
@@ -263,9 +447,13 @@ export function sidebar() {
 /// Right-click and "…" menus for a project or a sidebar session, opened at
 /// the pointer. Entries mirror the macOS app's.
 export function contextMenu(menu) {
+  if (menu.kind === "projects") return projectsMenu();
   if (menu.kind === "workspace") return workspaceMenu();
-  if (menu.kind === "helpers") return helpersMenu(menu.id, anchorStyle());
-  if (menu.kind === "skills") return skillsMenu(menu.id, anchorStyle());
+  if (menu.kind === "new-task") return newTaskMenu();
+  if (menu.kind === "doc") return docMenu(anchorStyle());
+  if (menu.kind === "panes") return panesMenu();
+  if (menu.kind === "files") return filesMenu();
+  if (menu.kind === "file") return fileMenu();
   if (menu.kind === "account") return accountMenu(menu.agent);
   if (menu.kind === "limits") return limitsPanel();
   if (menu.kind === "awake") return awakeMenu();
@@ -275,145 +463,107 @@ export function contextMenu(menu) {
   if (menu.kind === "activity") return activityPanel();
   if (menu.kind === "approvals") return approvalsPanel();
   if (menu.kind === "task-filters") return taskFiltersMenu(anchorStyle());
-  const item = (label, act, { icon = "", enabled = true, danger = false, hint = "" } = {}) => `
-    <button class="menu__item${danger ? " menu__item--danger" : ""}" data-menu-act="${act}"
-            ${enabled ? "" : "disabled"}>
-      <span class="menu__icon">${icons[icon] ?? ""}</span>
-      <span>${escape(label)}</span>
-      ${hint ? `<span class="menu__hint">${escape(t(hint))}</span>` : ""}
-    </button>`;
+  if (menu.kind === "stage") return stageMenu(menu, anchorStyle());
+  if (menu.kind === "compose") return composeMenu(menu, anchorStyle());
+  const item = (label, act, { icon = "", danger = false, enabled = true, hint = "" } = {}) =>
+    menuItem(icon, label, `data-menu-act="${act}"${enabled ? "" : " disabled"}`, { danger, note: hint ? t(hint) : "" });
   const divider = '<div class="menu__divider"></div>';
   let entries = "";
 
   if (menu.kind === "project") {
-    entries = [
-      item(t("New session…"), "new-session", { icon: "plus" }),
-      item(t("Import provider history…"), "import-history", { icon: "history" }),
-      item(
-        state.projects.find((entry) => entry.id === menu.id)?.is_group ? t("Refresh projects") : t("Import projects from this folder"),
-        "refresh",
-        { icon: "refresh" },
-      ),
-      divider,
-      item(revealLabel(), "reveal", { icon: "folder" }),
-      item(t("Copy folder path"), "copy-path", { icon: "copy" }),
-      item(t("Reconnect folder…"), "reconnect", { icon: "link" }),
-      divider,
-      ...(state.tabs.some((id) => tabProject(id) === menu.id)
+    const group = state.projects.find((entry) => entry.id === menu.id)?.is_group;
+    const tabbed = tabsVertical() && state.tabs.some((id) => tabProject(id) === menu.id);
+    entries = (
+      menu.more
         ? [
-            item(state.collapsedTabs.has(menu.id) ? t("Show tabs") : t("Hide tabs"), "tabs-fold", { icon: "list" }),
-            item(t("Close tabs"), "tabs-close", { icon: "close" }),
-            divider,
+            item(t("Import provider history…"), "import-history", { icon: "download" }),
+            item(group ? t("Refresh projects") : t("Import projects from this folder"), "refresh", { icon: "refresh" }),
+            item(t("Reconnect folder…"), "reconnect", { icon: "link" }),
+            tabbed ? item(state.collapsedTabs.has(menu.id) ? t("Show tabs") : t("Hide tabs"), "tabs-fold", { icon: "list" }) : "",
+            tabbed ? item(t("Close tabs"), "tabs-close", { icon: "close" }) : "",
+            state.settings.sort_projects ? "" : item(t("Move up"), "move-up"),
+            state.settings.sort_projects ? "" : item(t("Move down"), "move-down"),
           ]
-        : []),
-      item(t("Project settings…"), "project-settings", { icon: "gear" }),
-      ...(state.settings.sort_projects
-        ? []
-        : [item(t("Move up"), "move-up"), item(t("Move down"), "move-down")]),
-      divider,
-      item(t("Remove from Convoy…"), "remove", { icon: "trash", danger: true }),
-    ].join("");
+        : [
+            item(t("New session"), "new-session", { icon: "newSession" }),
+            item(t("Project settings…"), "project-settings", { icon: "gear" }),
+            divider,
+            item(revealLabel(), "reveal", { icon: "folder" }),
+            item(t("Copy folder path"), "copy-path", { icon: "copy" }),
+            item(t("More actions"), "more", { icon: "more" }),
+            divider,
+            item(t("Remove from Convoy…"), "remove", { icon: "trash", danger: true }),
+          ]
+    ).join("");
   } else if (menu.kind === "task") {
     const task = [...(state.planning?.tasks ?? []), ...(state.allTasks ?? [])].find((entry) => entry.id === menu.id);
     if (!task) return "";
     const phase = phaseOf(task);
     const building = !movable(phase);
     const move = (label, target, icon = "") => (phase.phase === target ? "" : item(t(label), `task-status:${target}`, icon ? { icon } : {}));
-    entries = [
-      ...(task.status === "failed"
+    const tested = ["testing", "review", "pr", "done", "attention"].includes(task.status);
+    entries = (
+      menu.more
         ? [
-            item(t("Retry"), "task-retry", { icon: "refresh", hint: "continues its conversation" }),
-            item(t("Start over"), "task-retry-fresh", { icon: "play", hint: "in a new session" }),
+            task.status === "plan_review" ? item(t("Review the plan…"), "task-plan", { icon: "check" }) : "",
+            task.plan?.session_id ? item(t("Open planner"), "task-planner", { icon: "terminal" }) : "",
+            task.review?.session_id ?? task.review_session_id ? item(t("Open reviewer"), "task-reviewer", { icon: "review" }) : "",
+            ["review", "pr", "testing", "changes", "attention", "failed"].includes(task.status) && task.session_id
+              ? item(task.review?.status === "reviewing" ? t("Restart the review") : t("Review now"), "task-review-now", { icon: "review" })
+              : "",
+            ["reviewing", "no_verdict", "failed"].includes(task.review?.status) ? item(t("Skip review"), "task-skip-review", { icon: "chevronRight" }) : "",
+            state.projects.find((entry) => entry.id === task.project_id)?.qa
+              ? item(t("Test now"), "task-qa", { icon: "checkCircle", enabled: !building && !["checking", "testing"].includes(task.qa?.status) })
+              : "",
+            // The first publish: after it, the Publish step on the task's page has it.
+            task.mode !== "none" && !task.publish_run && !task.pr_url && ["review", "testing", "attention"].includes(task.status)
+              ? item(t("Publish now"), "task-publish", { icon: "open", enabled: !building })
+              : "",
+            tested && task.docs_run?.status !== "writing" ? item(task.docs?.length ? t("Write the document again") : t("Write the document"), "task-docs", { icon: "doc" }) : "",
+            task.pr_url ? item(t("Checks and comments…"), "task-pr-checks", { icon: "review" }) : "",
+            task.pr_url ? item(t("Open pull request"), "task-pr", { icon: "pull" }) : "",
+            task.sync?.failed ? item(t("Retry tracker sync"), "task-sync-retry", { icon: "refresh" }) : "",
+            divider,
+            ...(building
+              ? [item(t("Move…"), "task-status:none", { enabled: false, hint: "stop it first" })]
+              : [
+                  move("Move to To do", "todo"),
+                  move("Mark ready", "ready"),
+                  move("Mark done", "done", "check"),
+                  task.status === "changes" ? "" : item(t("Send back for changes"), "task-status:changes"),
+                ]),
           ]
-        : [item(task.plan_first && task.plan?.status !== "approved" ? t("Make a plan") : t("Run"), "task-run", { icon: "play", enabled: runnable(task) })]),
-      task.status === "plan_review" ? item(t("Review the plan…"), "task-plan", { icon: "check" }) : "",
-      task.plan?.session_id ? item(t("Open planner"), "task-planner", { icon: "terminal" }) : "",
-      item(t("Open session"), "task-session", { icon: "terminal", enabled: !!task.session_id }),
-      item(t("Open reviewer"), "task-reviewer", { icon: "review", enabled: !!(task.review?.session_id ?? task.review_session_id) }),
-      ["review", "pr", "testing", "changes", "attention", "failed"].includes(task.status) && task.session_id
-        ? item(task.review?.status === "reviewing" ? t("Restart the review") : t("Review now"), "task-review-now", { icon: "review" })
-        : "",
-      ["reviewing", "no_verdict", "failed"].includes(task.review?.status)
-        ? item(t("Skip review"), "task-skip-review", { icon: "chevronRight" })
-        : "",
-      task.pr_url ? item(t("Checks and comments…"), "task-pr-checks", { icon: "review" }) : "",
-      task.pr_url ? item(t("Open pull request"), "task-pr", { icon: "open" }) : "",
-      task.source?.url ? item(t("Open {key}", { key: task.source.key }), "task-issue", { icon: "open" }) : "",
-      item(t("Edit…"), "task-edit", { icon: "edit" }),
-      state.projects.find((entry) => entry.id === task.project_id)?.qa
-        ? item(t("Test now"), "task-qa", { icon: "checkCircle", enabled: !building && !["checking", "testing"].includes(task.qa?.status) })
-        : "",
-      // The first publish: after it, the Publish step on the task's page has it.
-      task.mode !== "none" && !task.publish_run && !task.pr_url && ["review", "testing", "attention"].includes(task.status)
-        ? item(t("Publish now"), "task-publish", { icon: "open", enabled: !building })
-        : "",
-      ["testing", "review", "pr", "done", "attention"].includes(task.status) && task.docs_run?.status !== "writing"
-        ? item(task.docs?.length ? t("Write the document again") : t("Write the document"), "task-docs", { icon: "doc" })
-        : "",
-      task.sync?.failed ? item(t("Retry tracker sync"), "task-sync-retry", { icon: "refresh" }) : "",
-      divider,
-      ...(building
-        ? [item(t("Move…"), "task-status:none", { enabled: false, hint: "stop it first" })]
         : [
-            move("Move to To do", "todo"),
-            move("Mark ready", "ready"),
-            move("Mark done", "done", "check"),
-            task.status === "changes" ? "" : item(t("Send back for changes"), "task-status:changes"),
-          ]),
-      divider,
-      item(t("Delete task…"), "task-delete", { icon: "trash", danger: true, enabled: !building }),
-    ].join("");
+            task.source?.url ? item(t("Open {key}", { key: task.source.key }), "task-issue", { icon: "link" }) : "",
+            item(t("Edit…"), "task-edit", { icon: "edit" }),
+            task.session_id ? item(t("Open session"), "task-session", { icon: "chat" }) : "",
+            divider,
+            ...(task.status === "failed"
+              ? [
+                  item(t("Retry"), "task-retry", { icon: "refresh", hint: "continues its conversation" }),
+                  item(t("Start over"), "task-retry-fresh", { icon: "restart", hint: "in a new session" }),
+                ]
+              : runnable(task)
+                ? [item(task.plan_first && task.plan?.status !== "approved" ? t("Make a plan") : t("Run"), "task-run", { icon: "play" })]
+                : []),
+            item(t("More actions"), "more", { icon: "more" }),
+            divider,
+            item(t("Delete…"), "task-delete", { icon: "trash", danger: true, enabled: !building, hint: building ? "stop it first" : "" }),
+          ]
+    ).join("");
   } else {
     const target = anySession(menu.id);
     if (!target) return "";
-    const running = target.running;
-    const owned = taskOfSession(target.id);
-    entries = [
-      item(t("Open"), "open", { icon: "open" }),
-      owned?.task ? item(t("Open task"), "open-task", { icon: "list" }) : "",
-      item(target.pinned ? t("Unpin") : t("Pin to top"), "pin", { icon: "pin" }),
-      running
-        ? item(t("Sleep"), "sleep", { icon: "moon", hint: "stops, keeps the conversation" }) +
-          item(t("Stop session…"), "stop", { icon: "stop", danger: true })
-        : item(target.started ? t("Resume") : t("Start"), "start", {
-            icon: "play",
-            enabled: !target.archived,
-          }),
-      divider,
-      item(t("Rename…"), "rename", { icon: "edit" }),
-      item(t("Edit name & notes…"), "edit", { icon: "edit" }),
-      item(t("Start review…"), "review", { icon: "review" }),
-      item(target.archived ? t("Restore") : t("Archive"), "archive", {
-        icon: "archive",
-        enabled: !running,
-        hint: running ? "stop it first" : "",
-      }),
-      item(t("Remove from Convoy…"), "remove", {
-        icon: "close",
-        enabled: !running,
-        hint: running ? "stop it first" : "",
-      }),
-      item(t("Delete…"), "delete", {
-        icon: "trash",
-        danger: true,
-        enabled: !running,
-        hint: running ? "stop it first" : "",
-      }),
-      ...(target.working_directory && !target.worktree_removed
-        ? [
-            divider,
-            item(t("{reveal} (worktree)", { reveal: revealLabel() }), "reveal-worktree", { icon: "folder" }),
-            item(t("Copy worktree path"), "copy-worktree", { icon: "copy" }),
-            item(t("Remove worktree…"), "remove-worktree", {
-              icon: "trash",
-              danger: true,
-              enabled: !running && target.owns_worktree,
-            }),
-          ]
-        : []),
-    ].join("");
+    entries = sessionEntries(target, menu.more);
   }
 
+  // Under the session's name in its header.
+  if (menu.kind === "session" && menu.x === undefined) {
+    return `
+    <div class="scrim scrim--clear" data-dismiss="1">
+      <div class="menu menu--session menu--anchored" role="menu" data-scroll="session-menu" style="${anchorStyle()}">${entries}</div>
+    </div>`;
+  }
   // Opened where it was asked for; render() keeps it inside the window by
   // its real size.
   return `
@@ -430,31 +580,53 @@ export function header() {
   const current = project();
   if (!current) return "";
   return `
-    <div class="header">
-      <div class="header__top">
-        <div class="header__titles">
-          <h1 class="header__name">
-            ${escape(current.title)}
-            ${current.group ? `<span class="badge">${escape(current.group)}</span>` : ""}
-          </h1>
-          <div class="header__path" title="${escape(current.path)}">${escape(current.path)}</div>
-        </div>
-        <div class="header__actions">
-          <button class="flow-chip" data-action="project-pipeline" title="${escape(t("How tasks run"))}">
-            <span class="flow-chip__label">${escape(t("How tasks run"))}</span>
-            ${flowSteps(current).map((step) => `<span class="flow-chip__step">${escape(t(step))}</span>`).join('<span class="flow-chip__arrow">→</span>')}
-          </button>
-          ${button({ icon: "gear", kind: "icon", action: "project-settings", title: t("Project settings") })}
-        </div>
-      </div>
-      <nav class="tabs">
-        ${[...TABS, ...(fleetEnabled() ? [["fleet", "Fleet"]] : [])].map(
-          ([key, label], index) =>
-            `${index > 0 ? '<span class="tab__divider"></span>' : ""}
-             <button class="tab" data-tab="${key}"
-                     aria-selected="${state.tab === key || (key === "sessions" && state.tab === "reviews")}">${escape(t(label))}${key === "fleet" ? `<span class="tab__beta">${escape(t("beta"))}</span>` : ""}</button>`,
-        ).join("")}
+    <header class="header">
+      <h1 class="header__name" data-menu-project="${escape(current.id)}" title="${escape(current.path)}">${escape(current.title)}</h1>
+      <nav class="tabs" data-scroll="tabs" aria-label="${escape(t("Project"))}">
+        ${[...TABS, ...(fleetEnabled() ? [["fleet", "Fleet"]] : [])]
+          .map(
+            ([key, label]) =>
+              `<button class="tab" data-tab="${key}"
+                     aria-selected="${state.tab === key}">${escape(t(label))}${key === "fleet" ? `<span class="tab__beta">${escape(t("beta"))}</span>` : ""}</button>`,
+          )
+          .join("")}
       </nav>
+      ${headerAction()}
+    </header>`;
+}
+
+/// The one action the open section is for.
+function headerAction() {
+  const act = (name, icon, attributes, kind = "primary") => `
+    <button class="button button--${kind} header__act" ${attributes} title="${escape(name)}" aria-label="${escape(name)}">${icons[icon]}<span>${escape(name)}</span></button>`;
+  switch (state.tab) {
+    case "tasks":
+      return `
+        <span class="split-button">
+          ${act(t("New task"), "plus", 'data-action="new-task"')}
+          <button class="button button--primary" data-action="new-task-menu" aria-haspopup="menu" aria-expanded="${state.menu?.kind === "new-task"}"
+                  title="${escape(t("Other ways to add tasks"))}" aria-label="${escape(t("Other ways to add tasks"))}">${icons.chevronDown}</button>
+        </span>`;
+    case "docs":
+      return act(t("New document"), "plus", 'data-action="doc-new-spec"');
+    case "automations":
+      return act(t("New automation"), "plus", 'data-auto="new"');
+    case "fleet":
+      return "";
+    default:
+      return act(t("Import conversations"), "download", 'data-action="import-all-history"', "");
+  }
+}
+
+function newTaskMenu() {
+  return `
+    <div class="scrim scrim--clear" data-dismiss="1">
+      <div class="menu menu--anchored" role="menu" style="${anchorStyle()}">
+        ${menuItem("download", t("Import from Linear, Jira, Notion…"), 'data-action="import"')}
+        ${menuItem("doc", t("From a specification…"), 'data-tab="docs"')}
+        <div class="menu__divider"></div>
+        ${menuItem("plug", t("Integrations"), 'data-action="integrations"')}
+      </div>
     </div>`;
 }
 
@@ -464,7 +636,7 @@ export function header() {
 /// Every row the Sessions list shows that can be deleted: its sessions that
 /// are not running, then its saved conversations.
 export const pickableKeys = () => [
-  ...visibleSessions().filter((item) => !item.running).map((item) => `s:${item.id}`),
+  ...shownSessions().filter((item) => !item.running).map((item) => `s:${item.id}`),
   ...shownConversations().map(conversationKey),
 ];
 
@@ -488,52 +660,24 @@ export function spendDetail(id) {
   ].join("\n");
 }
 
-function sessionRow(item, { picking = false } = {}) {
-  // What a person needs at a glance: is it running, which agent, where, and
-  // when it was last used. The provider ID is in the tooltip.
+/// One session: where it stands, its title, agent, branch and when it was
+/// last used. The provider ID and what it spent are in the tooltip.
+function sessionRow(item, at, picking) {
   const now = sessionState(item, !!item.running);
-  const status = item.running || now === "asleep"
-    ? `<span class="row__state row__state--${sessionTone(now)}">${escape(t(sessionLabel(now)))}</span>`
-    : "";
-  const at = lastActive(item);
-  const meta = [
-    agentName(item.agent),
-    now === "not_started" ? escape(t("Not started")) : null,
-    item.archived ? escape(t("archived")) : null,
-    item.branch ? escape(t("on {branch}", { branch: item.branch })) : null,
-    at ? escape(when(at)) : null,
-    spendLabel(item.id) ? `<span title="${escape(spendDetail(item.id))}">${escape(spendLabel(item.id))}</span>` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
   const key = `s:${item.id}`;
-  const opener = picking
-    ? `class="row row--picking"${item.running ? "" : ` data-pick-row="${escape(key)}"`}`
-    : `class="row" data-open="${escape(item.id)}" data-menu-session="${escape(item.id)}"`;
+  const cells = `
+    ${picking ? pickBox(key, item.title, item.running) : stateDot(item)}
+    <span class="line-row__title">${escape(item.title)}</span>
+    <span class="line-row__cell line-row__cell--extra line-row__cell--agent">${agentIcon(item.agent, 14)}${agentName(item.agent)}</span>
+    <span class="line-row__cell line-row__cell--extra line-row__cell--code">${escape(item.branch ?? "")}</span>
+    <span class="line-row__cell line-row__cell--state">${escape(t(sessionLabel(now)))}</span>
+    <span class="line-row__cell line-row__cell--extra line-row__cell--time">${escape(shortTime(at))}</span>`;
+  if (picking)
+    return `<div class="line-row"${item.running ? "" : ` data-pick-row="${escape(key)}"`} title="${escape(item.running ? t("Stop it to delete it") : item.title)}">${cells}</div>`;
   return `
-    <div ${opener} title="${escape(item.running && picking ? t("Stop it to delete it") : item.provider_id)}">
-      ${picking ? pickBox(key, item.title, item.running) : ""}
-      <span class="row__mark">${agentIcon(item.agent, 16)}</span>
-      <div class="row__body">
-        <div class="row__title">
-          ${item.pinned ? '<span class="row__pin">★</span>' : ""}${escape(item.title)}
-        </div>
-        <div class="row__meta">${status}${meta}</div>
-      </div>
-      ${picking ? "" : `<div class="row__actions">
-        ${
-          item.running
-            ? button({ label: t("Stop"), icon: "stop", kind: "danger", data: { stop: item.id } })
-            : button({
-                label: item.started ? t("Resume") : t("Start"),
-                icon: "play",
-                kind: "quiet",
-                data: { start: item.id },
-                disabled: item.archived,
-              })
-        }
-      </div>`}
+    <div class="line-item" data-menu-session="${escape(item.id)}">
+      <button class="line-row" data-open="${escape(item.id)}" title="${escape([item.provider_id, spendDetail(item.id)].filter(Boolean).join("\n"))}">${cells}</button>
+      ${button({ icon: "more", kind: "quiet", title: t("Actions for {name}", { name: item.title }), data: { "session-more": item.id } })}
     </div>`;
 }
 
@@ -550,166 +694,73 @@ function pickBar() {
       ${button({ label: t("Done"), action: "pick-done" })}`;
 }
 
+/// The list's filters. Reviews shows once there is one.
+const SHOWS = [
+  ["all", "All", () => true],
+  ["run", "Working now", (item) => sessionState(item) === "working"],
+  ["ask", "Waiting for an answer", (item) => sessionState(item) === "needs_you"],
+  ["review", "Reviews", (item) => !!item.review_of],
+  ["archive", "Archived", () => true],
+];
+
+/// The sessions the chosen filter shows. The archive is a list of its own.
+const shownSessions = () => {
+  const [, , keep] = SHOWS.find(([key]) => key === state.sessionsShow) ?? SHOWS[0];
+  return state.sessions.filter((item) => !!item.archived === (state.sessionsShow === "archive") && keep(item));
+};
+
 export function sessionsView() {
-  const saved = historySection();
-  if (!state.sessions.length && !state.showArchived) {
-    // New session stays where it always is, even with nothing listed yet.
-    if (!saved) {
-      return `
-      <div class="section">
-        <span class="section__spacer"></span>
-        ${button({ label: t("Import all history…"), icon: "history", action: "import-all-history" })}
-        ${button({ label: t("New session"), icon: "plus", action: "new-session", kind: "primary" })}
-      </div>
-      ${empty("review", t("No sessions yet"), t("Start one to run an agent in this folder."))}`;
-    }
-    return `
-      <div class="section">
-        <h2 class="section__title">${escape(t("No sessions yet"))}</h2>
-        <span class="section__spacer"></span>
-        ${
-          state.picked
-            ? pickBar()
-            : `${button({ label: t("Select"), icon: "check", action: "pick-start", title: t("Select conversations to delete") })}
-        ${button({ label: t("Import all history…"), icon: "history", action: "import-all-history" })}
-        ${button({ label: t("New session"), icon: "plus", action: "new-session", kind: "primary" })}`
-        }
-      </div>
-      <p class="section__hint">${escape(t("Resume a conversation below or start a new session."))}</p>
-      <div class="stack" data-scroll="sessions">${saved}</div>`;
-  }
-  // Running ones first: they are what someone comes back to. Then the
-  // newest, so the latest work is at the top.
-  const shown = newestFirst(visibleSessions());
+  const touched = touchedAt();
   const picking = !!state.picked;
-  const rows = [...shown.filter((item) => item.running), ...shown.filter((item) => !item.running)]
-    .map((item) => sessionRow(item, { picking }))
-    .join("");
+  // Running ones first: they are what someone comes back to.
+  const rows = shownSessions()
+    .map((item) => [item, touched(item)])
+    .sort(([a, at], [b, bt]) => !!b.running - !!a.running || bt - at);
+  const all = state.sessionsShow === "all";
+  const saved = all ? historySection() : "";
   return `
-    <div class="section">
-      <h2 class="section__title">${escape(t("Sessions"))}
-        <span class="section__count">${shown.length}</span>
-      </h2>
-      ${sessionsSwitch()}
-      <span class="section__spacer"></span>
-      <div class="filter">
-        ${icons.search}
-        <input id="session-filter" type="search" placeholder="${escape(t("Filter by name or ID"))}"
-               value="${escape(state.filter)}" spellcheck="false" />
+    <div class="page" data-scroll="sessions">
+      <div class="toolbar">
+        ${SHOWS.filter(([key]) => key !== "review" || state.sessionsShow === key || state.sessions.some((item) => item.review_of))
+          .map(([key, name]) => `<button class="button button--quiet${state.sessionsShow === key ? " button--on" : ""}" data-sessions-show="${key}" aria-pressed="${state.sessionsShow === key}">${escape(t(name))}</button>`)
+          .join("")}
+        <span class="section__spacer"></span>
+        ${picking ? "" : rows.length || saved ? button({ label: t("Select"), action: "pick-start", kind: "quiet", title: t("Select sessions to delete") }) : ""}
       </div>
+      ${picking ? `<div class="toolbar">${pickBar()}</div>` : ""}
       ${
-        picking
-          ? pickBar()
-          : `${button({ icon: "refresh", action: "refresh", kind: "icon", title: t("Refresh") })}
-      <label class="check">
-        <input type="checkbox" data-toggle-state="showArchived"
-               ${state.showArchived ? "checked" : ""} />
-        ${escape(t("Archived"))}
-      </label>
-      ${button({ label: t("Select"), icon: "check", action: "pick-start", title: t("Select sessions to delete") })}
-      ${button({ label: t("Import all history…"), icon: "history", action: "import-all-history", title: t("Every Claude Code and Codex conversation on this computer") })}
-      ${button({ label: t("New session"), icon: "plus", action: "new-session", kind: "primary" })}`
+        rows.map(([item, at]) => sessionRow(item, at, picking)).join("") ||
+        (all
+          ? `<div class="none none--big"><p>${escape(t("No sessions yet. Start one to run an agent in this folder."))}</p>${button({ label: t("New session"), icon: "plus", action: "new-session" })}</div>`
+          : `<div class="none">${escape(t("Nothing here."))}</div>`)
       }
-    </div>
-    <div class="stack" data-scroll="sessions">
-      <div class="list">
-        ${rows || `<div class="list__none">${escape(t("Nothing matches “{filter}”.", { filter: state.filter }))}</div>`}
-      </div>
       ${saved}
     </div>`;
 }
 
-/// All sessions, or only reviews: the Sessions page's two views.
-const sessionsSwitch = () => `
-  <div class="segmented">
-    <button data-sessions-show="sessions" aria-pressed="${state.tab !== "reviews"}">${escape(t("All"))}</button>
-    <button data-sessions-show="reviews" aria-pressed="${state.tab === "reviews"}">${escape(t("Reviews"))}</button>
-  </div>`;
-
-export function reviewsView() {
-  const reviews = state.sessions.filter((item) => item.review_of);
-  if (!reviews.length) {
-    return `
-      <div class="section">
-        <h2 class="section__title">${escape(t("Reviews"))}</h2>
-        ${sessionsSwitch()}
-      </div>
-      ${empty(
-        "review",
-        t("Review with another agent"),
-        t("Open a session and choose Start review. The other agent receives an editable brief."),
-      )}`;
-  }
-  return `
-    <div class="section">
-      <h2 class="section__title">${escape(t("Reviews"))}
-        <span class="section__count">${reviews.length}</span>
-      </h2>
-      ${sessionsSwitch()}
-    </div>
-    <p class="section__hint">
-      ${escape(t("A review runs in the builder's own folder, so it reads exactly what was written there."))}
-    </p>
-    <div class="list">${newestFirst(reviews).map((item) => sessionRow(item)).join("")}</div>`;
-}
-
 // -------------------------------------------------------------- workbench --
 
-/// `beside` is the browser's panel, when it is open.
+/// `beside` is the panel of the session's tools, when it is open.
 export function workbench(beside = "") {
   const current = session();
   if (!current) return "";
-  const git = state.settings.git_status === false ? null : state.git;
   const view = viewOf(current);
   return `
     <div class="workbench">
       <div class="workbench__bar">
-        <button class="crumb crumb--menu" data-project-more="${escape(current.project_id ?? state.projectId)}" title="${escape(t("Project actions"))}">
-          ${escape(project()?.title ?? "")} ${icons.chevronDown}
-        </button>
+        <button class="crumb crumb__muted" data-project="${escape(current.project_id ?? state.projectId)}" title="${escape(t("Open the project"))}">${escape(project()?.title ?? "")}</button>
         <span class="crumb__sep">/</span>
-        <button class="crumb crumb--menu crumb--session" data-action="session-menu" title="${escape(t("Session actions"))}">
-          <span>${escape(current.title)}</span> ${icons.chevronDown}
-        </button>
+        ${
+          state.layout > 1
+            ? `<span class="crumb crumb--session"><span>${escape(plural(state.layout, "pane"))}</span></span>`
+            : `<button class="crumb crumb--menu crumb--session" data-action="session-menu" aria-haspopup="menu" aria-expanded="${state.menu?.kind === "session" && state.menu.x === undefined}" title="${escape(t("Session actions"))}">
+          ${view === "chat" ? "" : agentIcon(current.agent, 14)}<span>${escape(current.title)}</span> ${icons.chevronDown}
+        </button>`
+        }
         <span class="section__spacer"></span>
-        ${
-          git
-            ? `<button type="button" class="bar-git" id="git-status" data-action="files" title="${escape(t("Open Files & Changes"))}">${icons.branch}<span class="bar-git__text">${escape(git.branch)} · ${escape(t("{count} changed", { count: git.changed }))}</span></button>`
-            : ""
-        }
-        ${view === "terminal" ? helpersButton(current.id) : ""}
-        ${view === "terminal" ? skillsChip(current.id) : ""}
-        ${chatOffered() || view === "chat" ? viewToggle(view) : ""}
-        ${spendLabel(current.id) ? `<button type="button" class="bar-spend" data-action="usage-page" title="${escape(spendDetail(current.id))}">${escape(spendLabel(current.id))}</button>` : ""}
-        ${
-          current.running
-            ? ""
-            : button({
-                label: current.started ? t("Resume") : t("Start"),
-                icon: "play",
-                data: { start: current.id },
-                disabled: current.archived,
-              })
-        }
-        ${isRemote ? "" : button({ icon: "browser", action: "browser", kind: "quiet", title: t("Browser") })}
-        ${current.worktree_removed || !isRemote ? "" : button({ icon: "preview", action: "preview", kind: "quiet", title: t("Preview…") })}
-        ${current.worktree_removed ? "" : button({ icon: "history", action: "checkpoints", kind: "quiet", title: t("Checkpoints…") })}
-        ${button({ icon: "bolt", action: "quick-menu", kind: "quiet", title: t("Quick commands") })}
-        ${button({ icon: "more", action: "session-menu", kind: "quiet", title: t("Session actions") })}
+        ${button({ icon: PANES.find(([count]) => count === state.layout)?.[1] ?? "paneOne", action: "panes-menu", kind: "quiet", title: t("Panes") })}
+        ${button({ icon: "sidebarRight", kind: state.tools ? "quiet button--on" : "quiet", title: t("Session tools"), data: { tool: "toggle" } })}
       </div>
-      ${
-        !current.running && missingConversation(current.id)
-          ? `<div class="session-banner session-banner--warn">
-               <div>
-                 <div class="session-banner__title">${escape(t("{agent} couldn't find this conversation", { agent: agentName(current.agent) }))}</div>
-                 <div class="session-banner__text">${escape(t("It may have closed before the first message. Start fresh; this session is kept."))}</div>
-               </div>
-               ${button({ label: t("Start fresh"), action: "start-fresh", kind: "primary" })}
-             </div>`
-          : shownAsTranscript(current)
-            ? `<div class="session-banner">${icons.history} ${escape(t("Saved conversation · read-only. Resume to reconnect to the agent."))}</div>`
-            : ""
-      }
       ${state.find ? findBar() : ""}
       <div class="workbench__body">${
         state.layout > 1
@@ -718,24 +769,26 @@ export function workbench(beside = "") {
             ? '<div class="chat-slot" id="chat-host"></div>'
             : shownAsTranscript(current)
               ? '<div class="chat-slot chat-slot--readonly" id="chat-host"></div>'
-              : '<div class="term" id="terminal-host"></div>'
+              : `<div class="term-slot"><div class="term" id="terminal-host"></div>${pausedBox(current)}</div>`
       }${beside}</div>
     </div>`;
 }
 
 /// Chat | Terminal: two ways to show the same conversation.
-function viewToggle(view) {
+const PANES = [
+  [1, "paneOne", "One session", "layout1"],
+  [2, "split", "Two side by side", "split"],
+  [4, "paneFour", "Four sessions", "layout4"],
+];
+
+const keys = (action) => (binding(action) ? label(binding(action)) : "");
+
+function panesMenu() {
   return `
-    <div class="segmented segmented--bar" role="group" aria-label="${escape(t("Show the session as"))}">
-      ${[
-        ["chat", t("Chat")],
-        ["terminal", t("Terminal")],
-      ]
-        .map(
-          ([value, text]) =>
-            `<button data-action="session-view" data-view="${value}" aria-pressed="${value === view}">${escape(text)}</button>`,
-        )
-        .join("")}
+    <div class="scrim scrim--clear" data-dismiss="1">
+      <div class="menu menu--anchored" role="menu" style="${anchorStyle()}">
+        ${PANES.map(([count, icon, name, action]) => menuItem(icon, t(name), `data-layout="${count}"`, { on: count === state.layout, end: keys(action) })).join("")}
+      </div>
     </div>`;
 }
 
@@ -778,7 +831,7 @@ function panesView() {
     if (!info) {
       return `
         <div class="pane pane--empty${focused ? " pane--focused" : ""}" data-pane="${index}">
-          <div class="pane__label"><span class="pane__number">${index + 1}</span> ${escape(t("Empty pane"))}</div>
+          <div class="pane__label"><span class="pane__title">${escape(t("Empty pane"))}</span><span class="section__spacer"></span>${button({ icon: "close", kind: "quiet", title: t("Close pane"), data: { "pane-close": index } })}</div>
           <div class="pane__empty">
             ${paneSuggestions()
               .map((item) => `
@@ -800,18 +853,12 @@ function panesView() {
     return `
       <div class="pane${focused ? " pane--focused" : ""}" data-pane="${index}">
         <div class="pane__label">
-          <span class="pane__number" style="background:${owner ? projectTint(owner) : "var(--text-faint)"}">${index + 1}</span>
-          ${agentIcon(info.agent, 11)}
+          <span class="state__dot state__dot--${sessionTone(sessionState(anySession(id) ?? info, running))}"></span>
+          ${viewOf(anySession(id) ?? info) === "chat" ? "" : agentIcon(info.agent, 14)}
           <span class="pane__title">${escape(info.title)}</span>
-          <span class="pane__project">${escape(owner?.title ?? "")}</span>
+          ${owner && owner.id !== state.projectId ? `<span class="pane__project">${escape(owner.title)}</span>` : ""}
           <span class="section__spacer"></span>
-          ${
-            running
-              ? ""
-              : button({ label: info.started ? t("Resume") : t("Start"), icon: "play", kind: "quiet", data: { start: id } })
-          }
-          ${running ? button({ icon: "bolt", kind: "quiet", title: t("Quick commands"), data: { "pane-quick": index } }) : ""}
-          ${button({ icon: "paneOne", kind: "quiet", title: t("Maximize (one pane)"), data: { "pane-max": index } })}
+          ${button({ icon: "more", kind: "quiet", title: t("Session actions"), data: { "session-more": id } })}
           ${button({ icon: "close", kind: "quiet", title: t("Close pane"), data: { "pane-close": index } })}
         </div>
         ${
@@ -819,96 +866,83 @@ function panesView() {
             ? `<div class="chat-slot" id="chat-host-${index}"></div>`
             : shownAsTranscript(anySession(id) ?? info)
               ? `<div class="chat-slot chat-slot--readonly" id="chat-host-${index}"></div>`
-              : `<div class="term" id="terminal-host-${index}"></div>`
+              : `<div class="term-slot"><div class="term" id="terminal-host-${index}"></div>${pausedBox(anySession(id))}</div>`
         }
       </div>`;
   }).join("");
   return `<div class="workbench__panes workbench__panes--${state.layout}">${cells}</div>`;
 }
 
-/// The thirteen entries, each offered only when it applies.
 /// Whether a session's conversation can be copied into a new one: Claude's
 /// and Codex's, once the agent has saved it.
 const forkable = (item) =>
   (item.agent === "claude" || item.agent === "codex") && item.started && !!item.provider_id && !item.worktree_removed;
 
-const forkHint = (item) =>
-  forkable(item)
-    ? "continues in a new session"
-    : item.agent !== "claude" && item.agent !== "codex"
-      ? "Claude Code and Codex only"
-      : "start it first";
-
-export function sessionMenu() {
-  const current = session();
-  if (!current) return "";
-  const busy = current.running;
-  const item = (label, action, enabled = true, hint = "") => `
-    <button class="menu__item" data-action="${action}" ${enabled ? "" : "disabled"}>
-      <span>${escape(t(label))}</span>
-      ${hint ? `<span class="menu__hint">${escape(t(hint))}</span>` : ""}
-    </button>`;
-
-  return `
-    <div class="scrim scrim--clear" data-dismiss="1">
-      <div class="menu menu--session menu--anchored" role="menu" data-scroll="session-menu" style="${anchorStyle()}">
-        ${busy ? item("Stop session…", "stop-session") : item(current.started ? "Resume" : "Start", "start-session", !current.archived)}
-        ${busy ? item("Sleep", "sleep-session", true, "keeps the conversation") : ""}
-        <div class="menu__divider"></div>
-        ${item("Rename…", "rename-current")}
-        ${item("Edit session…", "edit-session")}
-        ${item(current.pinned ? "Unpin" : "Pin", "pin-session")}
-        ${item(current.archived ? "Restore" : "Archive", "archive-session", !busy, busy ? "stop it first" : "")}
-        ${item("Fork conversation", "fork-session", forkable(current), forkHint(current))}
-        ${item("Start a new session from this one", "recover-session", !busy && !current.worktree_removed)}
-        <div class="menu__divider"></div>
-        ${item("Hand over to another agent…", "handoff", !current.review_of && !current.qa_of && !current.worktree_removed, "same folder, with a brief")}
-        ${item("Start review…", "start-review", !current.worktree_removed)}
-        ${item("Send feedback to builder…", "send-feedback", !!current.review_of)}
-        <div class="menu__divider"></div>
-        ${isRemote ? item("Preview…", "preview", !current.worktree_removed, "run the app") : item("Run the app", "preview", !current.worktree_removed, "in the browser")}
-        ${item("Pull request…", "pull-request", true, "checks and comments")}
-        ${item("Checkpoints…", "checkpoints", !current.worktree_removed, "undo a turn")}
-        ${item("Saved output…", "saved-output")}
-        ${item("Usage limits…", "usage")}
-        ${item("Refresh Git status", "git-status")}
-        <div class="menu__divider"></div>
-        ${item(
-          "Create worktree…",
-          "create-worktree",
-          !busy && !current.started && !current.working_directory && !current.review_of && !current.archived,
-        )}
-        ${item("Remove worktree…", "remove-worktree", !busy && current.owns_worktree && !current.worktree_removed)}
-        <div class="menu__divider"></div>
-        ${item("Two panes", "layout-2", state.layout !== 2)}
-        ${item("Four panes", "layout-4", state.layout !== 4)}
-        ${item("Single pane", "layout-1", state.layout > 1)}
-      </div>
-    </div>`;
+/// A session's menu, the same under its name, in the sidebar and on a pane.
+/// What is seldom needed is behind "More".
+function sessionEntries(target, more) {
+  const { running } = target;
+  const act = (name) => `data-menu-act="${name}"`;
+  const task = taskOfSession(target.id)?.task;
+  const kept = !target.worktree_removed;
+  const line = '<div class="menu__divider"></div>';
+  const chat = viewOf(target) === "chat";
+  const spent = spendLabel(target.id);
+  const rows = more
+    ? [
+        running ? menuItem("stop", t("Stop session…"), act("stop")) : "",
+        kept && !running ? menuItem("newSession", t("Start a new session from this one"), act("recover")) : "",
+        target.review_of ? menuItem("chat", t("Send feedback to builder…"), act("feedback")) : "",
+        menuItem("terminal", t("Saved output…"), act("output")),
+        menuItem("bolt", t("Quick commands"), act("quick"), { end: keys("quick") }),
+        line,
+        target.working_directory && kept ? menuItem("folder", t("{reveal} (worktree)", { reveal: revealLabel() }), act("reveal-worktree")) : "",
+        target.working_directory && kept ? menuItem("copy", t("Copy worktree path"), act("copy-worktree")) : "",
+        menuItem("refresh", t("Refresh Git status"), act("git")),
+        line,
+        menuItem("limits", t("Usage limits…"), act("usage")),
+        spent ? menuItem("chart", t("Spent"), `${act("spend")} title="${escape(spendDetail(target.id))}"`, { end: spent }) : "",
+        line,
+        running ? "" : menuItem("close", t("Remove from Convoy…"), act("remove"), { note: t("The conversation stays on disk") }),
+      ]
+    : [
+        menuItem("edit", t("Name and notes…"), act("edit")),
+        menuItem("pin", target.pinned ? t("Unpin") : t("Pin"), act("pin")),
+        running
+          ? menuItem("pause", t("Pause"), act("sleep"), { note: t("The conversation is kept") })
+          : target.archived
+            ? ""
+            : menuItem("play", target.started ? t("Resume") : t("Start"), act("start")),
+        line,
+        kept ? menuItem("review", t("Start a review"), act("review")) : "",
+        kept && !target.review_of && !target.qa_of ? menuItem("transfer", t("Hand over to another agent…"), act("handoff")) : "",
+        forkable(target) ? menuItem("copy", t("Continue in a new session"), act("fork")) : "",
+        task ? menuItem("checklist", t("Open task"), act("open-task")) : "",
+        !running && !target.started && !target.working_directory && !target.review_of && !target.archived ? menuItem("folderGit", t("Create worktree…"), act("create-worktree")) : "",
+        !running && target.owns_worktree && kept ? menuItem("folderGit", t("Remove worktree…"), act("remove-worktree")) : "",
+        kept ? menuItem("preview", isRemote ? t("Preview…") : t("Run the app"), act("app")) : "",
+        chatOffered() || chat ? menuItem("terminal", chat ? t("Show in the terminal") : t("Show as a chat"), act("view")) : "",
+        state.layout > 1 && state.panes.includes(target.id) ? menuItem("expand", t("Show only this session"), act("maximize")) : "",
+        menuItem("more", t("More actions"), act("more")),
+        line,
+        running ? "" : menuItem("archive", target.archived ? t("Restore") : t("Archive"), act("archive")),
+        menuItem("trash", t("Delete…"), `${act("delete")}${running ? " disabled" : ""}`, { danger: true, note: running ? t("stop it first") : "" }),
+      ];
+  return rows.join("");
 }
 
 export function quickMenu() {
-  const commands = state.quickCommands;
   return `
     <div class="scrim scrim--clear" data-dismiss="1">
       <div class="menu menu--anchored" role="menu" style="${anchorStyle()}">
+        <div class="menu__caption">${escape(t("Quick commands"))}</div>
         ${
-          commands.length
-            ? commands
-                .map(
-                  (command) => `
-            <button class="menu__item" data-quick="${escape(command.id)}">
-              <span>${escape(command.title)}</span>
-              ${command.submit ? `<span class="menu__hint">${escape(t("sends Enter"))}</span>` : ""}
-            </button>`,
-                )
-                .join("")
-            : `<div class="menu__empty">${escape(t("No quick commands yet."))}</div>`
+          state.quickCommands
+            .map((command) => menuItem("bolt", command.title, `data-quick="${escape(command.id)}"`, { end: command.submit ? t("sends Enter") : "" }))
+            .join("") || `<div class="menu__empty">${escape(t("No quick commands yet."))}</div>`
         }
         <div class="menu__divider"></div>
-        <button class="menu__item" data-action="manage-commands">
-          <span>${escape(t("Manage quick commands…"))}</span>
-        </button>
+        ${menuItem("sliders", t("Manage quick commands…"), 'data-action="manage-commands"')}
       </div>
     </div>`;
 }
@@ -920,48 +954,30 @@ function hostChip() {
   if (!isRemote) return "";
   const online = state.relay.status?.state === "online" && !!state.relay.hosts.find((host) => host.id === remoteHost)?.online;
   return `
-      <span class="status__item status__host" title="${escape(online ? t("Online") : t("Offline, trying again"))}">
+      <span class="sidebar__note status__host" title="${escape(online ? t("Online") : t("Offline, trying again"))}">
         <span class="relay-dot${online ? " relay-dot--on" : ""}" aria-hidden="true"></span>
         ${escape(t("Server: {name}", { name: remoteName }))}
-      </span>
-      <span class="status__sep"></span>`;
+      </span>`;
 }
 
-export function status() {
-  const running = state.running.length;
+function limitsButton() {
+  const read = [state.limits?.claude, state.limits?.codex].map(peak).filter((percent) => percent !== null);
+  const most = read.length ? Math.round(Math.max(...read)) : null;
   return `
-    <footer class="status">
-      ${hostChip()}
-      <button class="status__item status__button" data-action="limits"
-              aria-pressed="${state.menu?.kind === "limits"}" title="${escape(t("Usage limits"))}">
-        ${icons.limits} <strong>${escape(t("Usage limits"))}</strong>
-        ${limitsSummary()}
-      </button>
-      ${accountChip("claude")}${accountChip("codex")}
-      <span class="status__spacer"></span>
-      ${updateButton()}
-      ${needsYouButton()}
-      <button class="status__item status__button" data-action="running-menu" aria-haspopup="menu"
-              aria-pressed="${state.menu?.kind === "running"}" title="${escape(t("What is running, and why"))}">
-        ${icons.terminal} ${escape(t("{count} running", { count: running }))}
-      </button>
-      ${isRemote ? "" : `<span class="status__sep"></span>
-      <button class="status__item status__button${awakeActive() ? " status__button--on" : ""}" data-action="awake-menu"
-              aria-pressed="${state.menu?.kind === "awake"}" title="${escape(t("Keep the computer awake while agents work"))}">
-        ${awakeActive() ? icons.cupFilled : icons.cup} ${escape(awakeActive() ? t("Awake") : t("Keep awake"))} ${icons.chevronDown}
-      </button>`}
-    </footer>`;
+    <button class="sidebar__limits" data-action="limits" aria-haspopup="dialog" aria-expanded="${state.menu?.kind === "limits"}" title="${escape(titled(t("Usage limits"), "limits"))}">
+      ${icons.limits}<span>${escape(t("Limits"))}</span>
+      ${most === null ? "" : `<span class="status__limit${most >= 90 ? " status__limit--high" : ""}">${most}%</span>`}
+    </button>`;
 }
 
 
 /// A newer version, downloaded and waiting; restarting installs it.
 const updateButton = () =>
   state.update
-    ? `<button class="status__item status__button status__button--on" data-action="update-restart"
+    ? `<button class="sidebar__note" data-action="update-restart"
                title="${escape(t("Restart Convoy to install version {version}", { version: state.update.version }))}">
          ${icons.refresh} ${escape(state.updating ? t("Updating…") : t("Restart to update"))}
-       </button>
-       <span class="status__sep"></span>`
+       </button>`
     : "";
 
 export { escape, empty, group, setting, segmented, choice, toggle, button };
@@ -971,20 +987,6 @@ export { escape, empty, group, setting, segmented, choice, toggle, button };
 /// The most used window, which is the one that stops you first.
 const peak = (reading) =>
   reading?.windows?.length ? Math.max(...reading.windows.map((window) => window.percent)) : null;
-
-function limitsSummary() {
-  const limits = state.limits;
-  if (!limits) return "";
-  // A reading older than five minutes says so, as on macOS.
-  const stale = (reading) => !!reading?.updated_at && Date.now() / 1000 - reading.updated_at > 300;
-  const parts = [
-    ["Codex", peak(limits.codex), stale(limits.codex)],
-    ["Claude", peak(limits.claude), stale(limits.claude)],
-  ]
-    .filter(([, percent]) => percent !== null)
-    .map(([name, percent, stale]) => `<span class="status__limit${percent >= 90 ? " status__limit--high" : ""}">${escape(t("{name} {percent}% used", { name, percent: Math.round(percent) }))}${stale ? ` · ${escape(t("cached"))}` : ""}</span>`);
-  return parts.join("");
-}
 
 const windowName = (window) => {
   if (window.minutes) {
@@ -1039,6 +1041,11 @@ export function limitsPanel() {
         </div>
         ${limitsBlock("Claude", "claude", limits.claude, false)}
         ${limitsBlock("Codex", "codex", limits.codex, limits.loading && !limits.codex?.windows?.length)}
+        <div class="limits__rows">
+          ${accountRow("claude")}${accountRow("codex")}
+          ${isRemote ? "" : menuItem(awakeActive() ? "cupFilled" : "cup", t("Keep the computer awake"), 'data-action="awake-menu"', { end: state.settings.keep_awake === "off" || !state.settings.keep_awake ? t("Off") : t("On") })}
+          ${menuItem("limits", t("Usage by day and project"), 'data-action="usage-page"', { end: keys("usage") })}
+        </div>
         <div class="limits__foot">
           <span>${escape(t("Read from your own logins. No tokens are copied and no model request is sent."))}</span>
           <button class="sidebar__link" data-action="limits-settings">${escape(t("Settings…"))}</button>
@@ -1049,22 +1056,6 @@ export function limitsPanel() {
 
 // --------------------------------------------------------------- activity --
 
-/// Events newer than the last time the feed was opened.
-export const unreadActivity = () =>
-  (state.activity ?? []).filter((event) => !state.activitySeen || event.at > state.activitySeen).length;
-
-/// The bell, as in the macOS top bar: the feed spans every project, and the
-/// badge counts what arrived since it was last opened.
-export function bell() {
-  const unread = unreadActivity();
-  return `
-    <button class="button button--icon bell" data-action="activity" title="${escape(t("Activity"))}"
-            aria-pressed="${state.menu?.kind === "activity"}">
-      ${icons.bell}
-      ${unread ? `<span class="bell__badge">${Math.min(99, unread)}</span>` : ""}
-    </button>`;
-}
-
 const ACTIVITY = {
   waiting: ["needs you", "warn", "activity--waiting"],
   done: ["finished", "check", "activity--done"],
@@ -1074,6 +1065,18 @@ const ACTIVITY = {
   exited: ["stopped", "stop", ""],
   worktree: ["worktree", "branch", "activity--worktree"],
 };
+
+/// What an event was, its mark and colour, and its detail in plain words.
+function eventKind(event) {
+  const helper = helperActivity(event.detail);
+  const automation = helper ? null : automationActivity(event.detail);
+  const tone = event.kind === "done" ? "activity--done" : "";
+  if (helper) return [helper[0], "helpers", tone, helper[1]];
+  if (automation) return [automation[0], "clock", tone, automation[1]];
+  return [...(ACTIVITY[sleptBy(event) ? "hibernated" : event.kind] ?? [event.kind, "clock", ""]), event.detail];
+}
+
+export const eventText = (event) => `${event.title}: ${t(eventKind(event)[0])}`;
 
 function activityPanel() {
   const needle = (state.activityFilter ?? "").trim().toLowerCase();
@@ -1092,15 +1095,8 @@ function activityPanel() {
     days.get(name).push(event);
   }
   const row = (event) => {
-    const helper = helperActivity(event.detail);
-    const automation = helper ? null : automationActivity(event.detail);
-    const [label, glyph, tone] = helper
-      ? [helper[0], "helpers", event.kind === "done" ? "activity--done" : ""]
-      : automation
-        ? [automation[0], "clock", event.kind === "done" ? "activity--done" : ""]
-        : (ACTIVITY[sleptBy(event) ? "hibernated" : event.kind] ?? [event.kind, "clock", ""]);
-    if (helper) event = { ...event, detail: helper[1] };
-    if (automation) event = { ...event, detail: automation[1] };
+    const [label, glyph, tone, detail] = eventKind(event);
+    event = { ...event, detail };
     const time = new Date(event.at).toLocaleTimeString(language(), { hour: "numeric", minute: "2-digit" });
     return `
       <button class="activity ${tone}" data-activity-open="${escape(event.session_id)}"
@@ -1304,18 +1300,18 @@ function drawnGroups() {
 /// A project's header in the tab strip or column. The arrow folds its tabs
 /// away; the name opens the project's page. Folded, it says how many tabs it
 /// holds and whether any of their agents need you.
-function groupHeader(group, vertical) {
+function groupHeader(group) {
   const { owner, folded, tabs } = group;
   const fold = folded
     ? t("Show {project}'s tabs", { project: owner.title })
     : t("Hide {project}'s tabs", { project: owner.title });
   return `
-    <div class="tab-group${vertical ? " tab-group--row" : ""}${folded ? " tab-group--folded" : ""}${folded && group.holdsCurrent ? " tab-group--current" : ""}"
+    <div class="tab-group tab-group--row${folded ? " tab-group--folded" : ""}${folded && group.holdsCurrent ? " tab-group--current" : ""}"
          data-tab-group="${escape(owner.id)}" style="--group-tint:${projectTint(owner)}">
       <button class="tab-group__chevron" data-tab-group-toggle="${escape(owner.id)}"
               aria-expanded="${!folded}" title="${escape(fold)}" aria-label="${escape(fold)}">${folded ? icons.chevronRight : icons.chevronDown}</button>
       <button class="tab-group__open" data-project="${escape(owner.id)}" title="${escape(t("Open {project}", { project: owner.title }))}">
-        ${projectIcon(owner, vertical ? 13 : 12)}
+        ${projectIcon(owner, 13)}
         <span class="tab-group__title">${escape(owner.title)}</span>
         ${
           group.hidden.needs
@@ -1324,7 +1320,7 @@ function groupHeader(group, vertical) {
               ? `<span class="tab-group__state tab-group__state--done" title="${escape(t("{count} finished", { count: group.hidden.done }))}">${icons.checkCircle}</span>`
               : ""
         }
-        ${folded || vertical ? `<span class="tab-group__count">${tabs.length}</span>` : ""}
+        <span class="tab-group__count">${tabs.length}</span>
       </button>
     </div>`;
 }
@@ -1362,8 +1358,8 @@ function filteredTabs() {
 
 /// The tabs, grouped or not, for the bar or the column: pinned tiles first,
 /// then each project's header and tabs.
-function tabList(vertical) {
-  if (vertical && state.tabFilter.trim()) {
+function tabList() {
+  if (state.tabFilter.trim()) {
     const found = filteredTabs();
     return found.length
       ? `<div class="vtabs__group">${found.map((id) => tabItem(id, -1)).join("")}</div>`
@@ -1372,19 +1368,15 @@ function tabList(vertical) {
   const pinned = pinnedTabs();
   let number = 0;
   const tiles = pinned.map((id) => pinnedTile(id, number++)).join("");
-  const pins = tiles ? `<div class="${vertical ? "vtabs__pins" : "tabbar__pins"}" data-group-key="${escape(PINNED)}">${tiles}</div>` : "";
+  const pins = tiles ? `<div class="vtabs__pins" data-group-key="${escape(PINNED)}">${tiles}</div>` : "";
   if (!tabsGrouped()) return pins + unpinnedTabs().map((id) => tabItem(id, number++)).join("");
   return (
     pins +
     drawnGroups()
       .map((group) => {
         const items = group.shown.map((id) => tabItem(id, number++, !!group.owner)).join("");
-        if (!group.owner) return vertical ? `<div class="vtabs__group">${items}</div>` : items;
-        const header = groupHeader(group, vertical);
-        const key = `data-group-key="${escape(group.owner.id)}"`;
-        return vertical
-          ? `<div class="vtabs__group" ${key}>${header}${items}</div>`
-          : `<span class="tabbar__group" ${key}>${header}${items}</span>`;
+        if (!group.owner) return `<div class="vtabs__group">${items}</div>`;
+        return `<div class="vtabs__group" data-group-key="${escape(group.owner.id)}">${groupHeader(group)}${items}</div>`;
       })
       .join("")
   );
@@ -1393,7 +1385,7 @@ function tabList(vertical) {
 /// The open tabs as a column beside the content, one header per project.
 /// Slim, it shows icons only and widens while the pointer is over it.
 export function verticalTabs() {
-  const tabs = tabList(true);
+  const tabs = tabList();
   const slim = state.tabColumnSlim;
   return `
     <aside class="vtabs${slim ? " vtabs--slim" : ""}" aria-label="${escape(t("Open tabs"))}">
@@ -1416,57 +1408,6 @@ export function verticalTabs() {
       </div>
       <div class="vtabs__resize" data-vtabs-resize="1" title="${escape(t("Drag to resize"))}"></div>
     </aside>`;
-}
-
-/// The bar across the top, as in the macOS app: Home, one tab per open
-/// session or project page, then Files & Changes, the bell and New session.
-/// With vertical tabs the tabs move to their own column and the bar keeps
-/// the rest.
-export function tabBar() {
-  const vertical = tabsVertical();
-  const tabs = vertical ? "" : tabList(false);
-  const home = ["home", "dashboard", "usage"].includes(state.page);
-  // The Tasks page and Home have New task in their own headers; one is enough.
-  const tasksShown = (state.tab === "tasks" && !state.page && !state.sessionId && !state.files) || state.page === "home";
-  return `
-    <div class="tabbar${vertical ? " tabbar--notabs" : ""}">
-      <button class="tabbar__home${state.sidebarHidden ? "" : " tabbar__home--on"}" data-action="toggle-sidebar"
-              title="${escape(state.sidebarHidden ? t("Show sidebar") : t("Hide sidebar"))}">${icons.sidebar}</button>
-      <button class="tabbar__home${home ? " tabbar__home--on" : ""}" data-action="home" title="${escape(t("Home"))}">${icons.home}</button>
-      <span class="tabbar__divider"></span>
-      <div class="tabbar__tabs" data-scroll="tabs">
-        ${vertical ? "" : tabs || `<span class="tabbar__none">${escape(t("No open terminals"))}</span>`}
-      </div>
-      <span class="tabbar__actions">
-        <button class="tabbar__search" data-action="palette" title="${escape(t("Search sessions, projects and actions"))}">
-          ${icons.search}<span>${escape(t("Search"))}</span><kbd>${mac() ? "⌘K" : "Ctrl+K"}</kbd>
-        </button>
-        <span class="layouts">
-          ${[
-            [1, "paneOne", "One pane"],
-            [2, "split", "Two panes"],
-            [4, "paneFour", "Four panes"],
-          ]
-            .map(
-              ([count, glyph, name]) =>
-                `<button class="layouts__button" data-layout="${count}" aria-pressed="${state.layout === count}" title="${escape(t(name))}">${icons[glyph]}</button>`,
-            )
-            .join("")}
-        </span>
-        ${
-          project() || state.sessionId
-            ? `<button class="tabbar__changes" data-action="files" title="${escape(t("Files & Changes"))}">
-                ${icons.git}<span>${escape(t("Changes"))}</span>
-                ${state.settings.git_status !== false && state.git?.changed ? `<span class="tabbar__count">${Math.min(99, state.git.changed)}</span>` : ""}
-              </button>`
-            : ""
-        }
-        ${approvalsButton()}
-        ${bell()}
-        ${state.projects.length ? button({ icon: "terminal", action: "new-session", kind: "icon", title: t("New session") }) : ""}
-        ${project() && !tasksShown ? button({ label: t("New task"), icon: "plus", action: "new-task", kind: "primary" }) : ""}
-      </span>
-    </div>`;
 }
 
 /// Right-click on a project's header in the tabs.
@@ -1518,48 +1459,30 @@ function tabMenu(menu) {
 /// answered, not just what the setting asks for.
 export const awakeActive = () => state.awake === true;
 
-/// "N need you": what waits for an answer, in any project. One opens its
-/// session; more open the approvals inbox.
-function needsYouButton() {
-  const items = inboxItems();
-  if (!items.length) return "";
-  const titles = [...new Set(items.map((item) => tabInfo(item.id)?.title).filter(Boolean))].join(", ");
-  const target = items.length === 1 ? `data-needs-you="${escape(items[0].id)}"` : 'data-action="approvals"';
-  return `
-    <button class="status__item status__button status__needs" ${target}
-            title="${escape(titles)}">
-      ${icons.warn} ${escape(plural(items.length, "needs you", "need you"))}
-    </button>
-    <span class="status__sep"></span>`;
-}
-
 /// "Awake ⌄", as on macOS: the three modes, then Settings.
 /// The sidebar's own options, as the macOS sidebar menu has them.
 function workspaceMenu() {
-  const item = (on, act, name) => `
-    <button class="menu__item" data-workspace-option="${act}">
-      <span class="menu__icon">${on ? icons.check : ""}</span><span>${escape(t(name))}</span>
-    </button>`;
+  const item = (on, act, name) => menuItem("", t(name), `data-workspace-option="${act}"`, { on });
   return `
     <div class="scrim scrim--clear" data-dismiss="1">
       <div class="menu menu--anchored" role="menu" style="${anchorStyle()}">
-        <div class="menu__heading">${escape(t("Sidebar"))}</div>
+        <div class="menu__caption">${escape(t("Projects"))}</div>
         ${item(state.groupHierarchy !== false, "hierarchy", "Show group hierarchy")}
         ${item(!!state.settings.sort_projects, "sort", "Sort projects by name")}
         ${item(state.settings.compact_sidebar !== false, "compact", "Compact rows")}
         <div class="menu__divider"></div>
-        <button class="menu__item" data-action="settings"><span class="menu__icon">${icons.gear}</span><span>${escape(t("Settings…"))}</span></button>
+        ${menuItem("book", t("Words Convoy uses"), 'data-action="glossary"')}
         ${
           state.projects.length
             ? `<div class="menu__divider"></div>
-               <button class="menu__item menu__item--danger" data-action="remove-all-projects"><span class="menu__icon">${icons.trash}</span><span>${escape(t("Remove all projects…"))}</span></button>`
+               ${menuItem("trash", t("Remove all projects…"), 'data-action="remove-all-projects"', { danger: true })}`
             : ""
         }
       </div>
     </div>`;
 }
 
-/// Which account new sessions of one agent start with, from the status bar.
+/// Which account new sessions of one agent start with, from the limits.
 function accountMenu(agent) {
   const active = activeAccount(agent);
   const item = (id, name) => `
@@ -1568,7 +1491,7 @@ function accountMenu(agent) {
     </button>`;
   return `
     <div class="scrim scrim--clear" data-dismiss="1">
-      <div class="menu menu--status" role="menu" style="left:${Math.max(8, state.anchor?.left ?? 8)}px">
+      <div class="menu menu--status" role="menu">
         <div class="menu__heading">${escape(t("{agent} account", { agent: agentName(agent) }))}</div>
         ${item("", t("System login"))}
         ${(state.profiles ?? []).filter((profile) => profile.agent === agent).map((profile) => item(profile.id, profile.label)).join("")}
@@ -1579,15 +1502,11 @@ function accountMenu(agent) {
 }
 
 /// The account chip for an agent, shown once there is an account to pick.
-function accountChip(agent) {
+function accountRow(agent) {
   if (!(state.profiles ?? []).some((profile) => profile.agent === agent)) return "";
   const id = activeAccount(agent);
-  const name = id ? state.profiles.find((profile) => profile.id === id)?.label : t("System");
-  return `
-    <button class="status__item status__button" data-action="account-menu" data-agent="${agent}"
-            title="${escape(t("Account for new {agent} sessions", { agent: agentName(agent) }))}">
-      ${agentIcon(agent, 12)} ${escape(name ?? t("System"))} ${icons.chevronDown}
-    </button>`;
+  const name = id ? state.profiles.find((profile) => profile.id === id)?.label : null;
+  return menuItem("person", t("{agent} account", { agent: agentName(agent) }), `data-action="account-menu" data-agent="${agent}"`, { end: name ?? t("System") });
 }
 
 /// Why a session's agent runs, in words.
@@ -1596,7 +1515,7 @@ export function reasonText(item) {
   return t(label, vars);
 }
 
-/// The status bar's "N running": each agent, why it runs, what it does and
+/// Home's "N running": each agent, why it runs, what it does and
 /// for how long, and each project's queue. A row opens its session; Sleep
 /// stops it and keeps the conversation.
 function runningMenu() {
@@ -1635,7 +1554,7 @@ function runningMenu() {
     .join("");
   return `
     <div class="scrim scrim--clear" data-dismiss="1">
-      <div class="menu menu--running" role="menu" aria-label="${escape(t("Running"))}">
+      <div class="menu menu--running" role="menu" style="${anchorStyle()}" aria-label="${escape(t("Running"))}">
         <div class="menu__heading">${escape(t("Running"))}</div>
         ${rows || `<div class="menu__empty">${escape(t("Nothing is running."))}</div>`}
         ${queues ? `<div class="menu__divider"></div>${queues}` : ""}

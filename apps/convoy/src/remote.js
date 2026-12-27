@@ -2,7 +2,7 @@
 // opened on other hosts (docs/remote.md). The link itself lives in the backend;
 // this keeps what the views show and what the settings page does.
 
-import { attempt, call, done, setAgentState, state, toast } from "./state.js";
+import { attempt, call, done, setAgentState, state } from "./state.js";
 import { isRemote, listen, listenLocal, remoteHost } from "./transport.js";
 import { t } from "./i18n.js";
 import * as terminal from "./terminal.js";

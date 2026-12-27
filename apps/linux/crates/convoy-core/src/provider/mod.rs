@@ -116,18 +116,63 @@ pub fn permission_flags(agent: Agent, settings: &crate::model::Settings) -> Vec<
     }
 }
 
-/// `--add-dir` for each other folder a session may work in; both agents
-/// take the flag once per folder.
-/// `--permission-mode` for a Claude session that asks for one; the others
-/// take no such flag.
-pub fn permission_mode_flags(session: &Session) -> Vec<String> {
-    match (session.agent, session.permission_mode.as_deref()) {
-        (Agent::Claude, Some(mode)) if !mode.is_empty() => {
-            vec!["--permission-mode".into(), mode.to_string()]
+/// What a session may do without asking, as Claude Code names the modes;
+/// Codex gets the nearest it has. None follows the settings.
+/// In `auto` a model of the agent's own reviews what would have been asked.
+pub const PERMISSION_MODES: &[&str] = &[
+    "default",
+    "acceptEdits",
+    "plan",
+    "auto",
+    "bypassPermissions",
+];
+
+/// Whether this session skips every question: its own choice, else the
+/// settings'.
+pub fn skips_permissions(session: &Session, settings: &crate::model::Settings) -> bool {
+    match session.permission_mode.as_deref() {
+        // A plan is written as the settings say, so nobody has to be there.
+        None | Some("" | "plan") => !permission_flags(session.agent, settings).is_empty(),
+        Some(mode) => mode == "bypassPermissions",
+    }
+}
+
+/// The flags for what this session may do without asking.
+pub fn access_flags(session: &Session, settings: &crate::model::Settings) -> Vec<String> {
+    let mode = session.permission_mode.as_deref().unwrap_or_default();
+    let skip = skips_permissions(session, settings);
+    let flags = |list: &[&str]| list.iter().map(|flag| flag.to_string()).collect::<Vec<_>>();
+    match (session.agent, mode) {
+        (Agent::Claude, "" | "bypassPermissions") if skip => {
+            flags(&["--dangerously-skip-permissions"])
         }
+        (Agent::Claude, "") => Vec::new(),
+        (Agent::Claude, "plan") if skip => flags(&[
+            "--dangerously-skip-permissions",
+            "--permission-mode",
+            "plan",
+        ]),
+        (Agent::Claude, mode) => flags(&["--permission-mode", mode]),
+        (Agent::Codex, "plan") => flags(&[
+            "--sandbox",
+            "read-only",
+            "--ask-for-approval",
+            if skip { "never" } else { "on-request" },
+        ]),
+        (Agent::Codex, _) if skip => flags(&["--dangerously-bypass-approvals-and-sandbox"]),
+        (Agent::Codex, "acceptEdits") => flags(&[
+            "--sandbox",
+            "workspace-write",
+            "--ask-for-approval",
+            "on-request",
+        ]),
+        (Agent::Codex, "auto") => flags(&["--approve-for-me"]),
         _ => Vec::new(),
     }
 }
+
+/// `--add-dir` for each other folder a session may work in; both agents
+/// take the flag once per folder.
 
 pub fn add_dir_flags(dirs: Option<&[std::path::PathBuf]>) -> Vec<String> {
     let flag = "--add-dir";

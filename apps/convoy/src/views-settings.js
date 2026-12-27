@@ -1,10 +1,9 @@
-// The settings page. Like the macOS app it replaces the window rather than
-// floating over it: a searchable list of sections on the left, one page per
-// section, and every change saved the moment it is made.
+// Settings: a window over the app with its sections on the left, and every
+// change saved the moment it is made. ⌘K finds a section by its words.
 
 import { catalog, storageNote } from "./integrations-catalog.js";
 import { agentIcon, icons, maskIcon } from "./icons.js";
-import { button, escape, hint, plural, shorten } from "./ui.js";
+import { bigWindow, button, escape, hint, plural, shorten } from "./ui.js";
 import { GLOSSARY, GLOSSARY_ORDER } from "./glossary.js";
 import { activeAccount, state } from "./state.js";
 import { acpAgents, agentOptions } from "./agents.js";
@@ -19,20 +18,19 @@ import { checklistCard, gettingStarted } from "./views-home.js";
 import { otherHosts } from "./remote.js";
 import { fleetEnabled } from "./views-fleet.js";
 
-/// Ten sections, what is set most first. Each keeps the search words of the
-/// older sections folded into it.
+/// What is set most first. Each has the words ⌘K finds it by.
 export const SECTIONS = [
-  ["Get started", "check", ["setup", "check", "diagnostics", "doctor", "missing", "install", "path", "login", "gh", "git", "node", "problem", "first", "start", "macos"]],
-  ["General", "sliders", ["keep awake", "sleep", "sidebar", "sort", "compact", "tabs", "tab", "vertical", "horizontal", "group", "вкладки", "notifications", "notify", "sound", "waiting", "finished", "done", "focus", "version", "update", "updates", "about", "версия", "обновление"]],
-  ["Appearance", "paint", ["theme", "dark", "light", "system", "language", "russian", "english", "язык", "русский", "terminal", "font", "size", "scrollback", "lines"]],
-  ["Agents", "sparkles", ["claude", "codex", "default agent", "chat", "terminal", "view", "yolo", "permissions", "skip", "review", "template", "brief", "hibernate", "idle", "sleep", "role", "roles", "planner", "builder", "qa", "documentation", "роль", "helpers", "messages", "sessions together", "помощники"]],
-  ["Accounts", "person", ["account", "profile", "login", "sign in", "claude", "codex"]],
-  ["Worktrees", "git", ["git", "branch", "worktree", "worktree default", "branch prefix", "new sessions", "setup", "shared", "location", "status", "changes", "clean", "space", "disk", "idle", "очистить", "место"]],
-  ["Integrations", "link", ["linear", "jira", "atlassian", "peshbar", "notion", "issues", "import", "api key", "token", "mcp", "integrations"]],
-  ["Remote access", "server", ["remote", "server", "phone", "mobile", "relay", "host", "pair", "pairing", "qr", "code", "device", "devices", "headless", "android", "сервер", "телефон", "удалённый", "удаленный", "доступ"]],
-  ["Skills", "book", ["skill", "skills", "instructions", "system prompt", "template", "markdown", "навык"]],
-  ["Commands & shortcuts", "keyboard", ["prompt", "command", "snippet", "quick", "keyboard", "keys", "bindings", "palette", "shortcuts"]],
-  ["Usage & limits", "limits", ["usage", "limits", "codex", "claude", "quota", "status line", "price", "prices", "cost", "tokens", "model", "estimate", "dollars", "цены", "стоимость"]],
+  ["Get started", ["setup", "check", "diagnostics", "doctor", "missing", "install", "path", "login", "gh", "git", "node", "problem", "first", "start", "macos"]],
+  ["General", ["keep awake", "sleep", "sidebar", "sort", "compact", "tabs", "tab", "vertical", "horizontal", "group", "вкладки", "notifications", "notify", "sound", "waiting", "finished", "done", "focus", "version", "update", "updates", "about", "версия", "обновление"]],
+  ["Appearance", ["theme", "dark", "light", "system", "language", "russian", "english", "язык", "русский", "terminal", "font", "size", "scrollback", "lines"]],
+  ["Agents", ["claude", "codex", "default agent", "chat", "terminal", "view", "yolo", "permissions", "skip", "review", "template", "brief", "hibernate", "idle", "sleep", "archive", "old", "архив", "старые", "role", "roles", "planner", "builder", "qa", "documentation", "роль", "helpers", "messages", "sessions together", "помощники"]],
+  ["Accounts", ["account", "profile", "login", "sign in", "claude", "codex"]],
+  ["Worktrees", ["git", "branch", "worktree", "worktree default", "branch prefix", "new sessions", "setup", "shared", "location", "status", "changes", "clean", "space", "disk", "idle", "очистить", "место"]],
+  ["Integrations", ["linear", "jira", "atlassian", "peshbar", "notion", "issues", "import", "api key", "token", "mcp", "integrations"]],
+  ["Remote access", ["remote", "server", "phone", "mobile", "relay", "host", "pair", "pairing", "qr", "code", "device", "devices", "headless", "android", "сервер", "телефон", "удалённый", "удаленный", "доступ"]],
+  ["Skills", ["skill", "skills", "instructions", "system prompt", "template", "markdown", "навык"]],
+  ["Commands & shortcuts", ["prompt", "command", "snippet", "quick", "keyboard", "keys", "bindings", "palette", "shortcuts"]],
+  ["Usage & limits", ["usage", "limits", "codex", "claude", "quota", "status line", "price", "prices", "cost", "tokens", "model", "estimate", "dollars", "цены", "стоимость"]],
 ];
 
 /// Where the older sections went, so links to them still land.
@@ -54,17 +52,6 @@ const AGENTS = [
   ["claude", "Claude Code"],
   ["codex", "Codex"],
 ];
-
-const visibleSections = () => {
-  const query = state.settingsQuery.trim().toLowerCase();
-  if (!query) return SECTIONS;
-  return SECTIONS.filter(
-    ([name, , words]) =>
-      name.toLowerCase().includes(query) ||
-      t(name).toLowerCase().includes(query) ||
-      words.some((word) => word.includes(query)),
-  );
-};
 
 // ------------------------------------------------------------ building blocks
 
@@ -206,35 +193,18 @@ function general(settings) {
     ${groupBox(
       t("Sidebar"),
       row(t("Sort projects by name"), t("Otherwise projects keep the order they were added in."), toggle("sort_projects", settings.sort_projects, t("Sort projects by name"))) +
-        row(t("Compact rows"), t("Hides the branch and status line under projects and sessions."), toggle("compact_sidebar", settings.compact_sidebar !== false, t("Compact rows"))) +
-        row(
-          t("Sidebar side"),
-          t("The side of the window the projects sidebar sits on."),
-          segmented(
-            "sidebar_side",
-            [
-              ["left", t("Left")],
-              ["right", t("Right")],
-            ],
-            settings.sidebar_side === "right" ? "right" : "left",
-          ),
-        ) +
-        row(
-          t("Narrow sidebar"),
-          t("Only the projects' icons, widening over the content while the pointer is on it."),
-          toggle("sidebar_slim", state.sidebarSlim, t("Narrow sidebar")),
-        ),
+        row(t("Compact rows"), t("Hides the branch and status line under projects and sessions."), toggle("compact_sidebar", settings.compact_sidebar !== false, t("Compact rows"))),
     )}
     ${groupBox(
       t("Tabs"),
       row(
-        t("Tab layout"),
-        t("A bar along the top, or a column beside the content."),
+        t("Open sessions"),
+        t("The sidebar lists the sessions. A column beside the content lists only the open ones."),
         segmented(
           "tab_layout",
           [
-            ["horizontal", t("Top bar")],
-            ["vertical", t("Vertical")],
+            ["horizontal", t("In the sidebar")],
+            ["vertical", t("In a column")],
           ],
           settings.tab_layout === "vertical" ? "vertical" : "horizontal",
         ),
@@ -251,19 +221,19 @@ function general(settings) {
                 ],
                 settings.tab_side === "right" ? "right" : "left",
               ),
-            )
-          : "") +
-        row(
-          t("Group tabs by project"),
-          t("Each project's tabs sit under its name. Click the name to hide them."),
-          toggle("tab_grouping", settings.tab_grouping !== false, t("Group tabs by project")),
-        ) +
-        (settings.tab_grouping !== false
-          ? row(
-              t("Fold other projects automatically"),
-              t("Opening a tab of another project hides every other project's tabs."),
-              toggle("tab_auto_fold", !!settings.tab_auto_fold, t("Fold other projects automatically")),
-            )
+            ) +
+            row(
+              t("Group tabs by project"),
+              t("Each project's tabs sit under its name. Click the name to hide them."),
+              toggle("tab_grouping", settings.tab_grouping !== false, t("Group tabs by project")),
+            ) +
+            (settings.tab_grouping !== false
+              ? row(
+                  t("Fold other projects automatically"),
+                  t("Opening a tab of another project hides every other project's tabs."),
+                  toggle("tab_auto_fold", !!settings.tab_auto_fold, t("Fold other projects automatically")),
+                )
+              : "")
           : ""),
     )}
     ${groupBox(
@@ -314,7 +284,7 @@ function about() {
     : button({ label: t("Check for updates"), icon: "refresh", action: "update-check", disabled: !!check.busy });
   return groupBox(
     "Convoy",
-    row(t("Version"), "", `<span class="pref-muted">${escape(state.version)}</span>`) + row(t("Updates"), detail, control),
+    row(t("Version"), state.storage, `<span class="pref-muted">${escape(state.version)}</span>`) + row(t("Updates"), detail, control),
   );
 }
 
@@ -444,11 +414,11 @@ function acpSection() {
   const form = `
     <div class="pref-block pref-stack">
       <div class="pref-row__title">${escape(t("Add an agent"))}</div>
-      <div class="pref-inline">
+      <div class="pref-inline pref-inline--flush">
         <input id="acp-name" placeholder="${escape(t("Name, e.g. Kimi"))}" spellcheck="false" />
         <input id="acp-command" class="pref-text--wide" placeholder="${escape(t("Command that speaks ACP, e.g. kimi acp"))}" spellcheck="false" />
       </div>
-      <div class="pref-inline">
+      <div class="pref-inline pref-inline--flush">
         <input id="acp-tui" placeholder="${escape(t("Terminal command (optional)"))}" spellcheck="false" />
         <input id="acp-login" placeholder="${escape(t("Sign-in command (optional)"))}" spellcheck="false" />
       </div>
@@ -611,6 +581,15 @@ function agents(settings) {
       ),
       t("Frees memory; opening a sleeping session resumes the same conversation. Closing a session's tab puts its agent to sleep once it finishes."),
       "sleep",
+    )}
+    ${groupBox(
+      t("Old sessions"),
+      row(
+        t("Move to the archive after"),
+        t("Days nobody used the session. The archive is on the project's Sessions page, and a session comes back from it as it was."),
+        select("archive_idle_days", idleChoices(settings.archive_idle_days ?? 14), String(settings.archive_idle_days ?? 14)),
+      ),
+      t("Pinned and running sessions stay, and so do those of an unfinished task or with a worktree that is still there."),
     )}
     ${groupBox(
       "Claude Code",
@@ -943,41 +922,16 @@ const PAGES = {
   "Usage & limits": (settings) => limits(settings) + pricesSection(settings),
 };
 
-export function settingsPage() {
-  const sections = visibleSections();
-  const current = PAGES[settingsSectionOf(state.settingsSection)] ? settingsSectionOf(state.settingsSection) : "General";
-  const version = state.version ? `Convoy ${escape(state.version)}` : "Convoy";
-  return `
-    <div class="prefs">
-      <aside class="prefs__nav">
-        <button class="prefs__back" data-action="close-settings">${icons.back} ${escape(t("Back to app"))}</button>
-        <div class="sidebar__search prefs__search">
-          ${icons.search}
-          <input id="settings-search" type="search" placeholder="${escape(t("Search settings"))}"
-                 value="${escape(state.settingsQuery)}" spellcheck="false" />
-        </div>
-        <nav class="prefs__list" data-scroll="settings-nav">
-          ${
-            sections.length
-              ? sections
-                  .map(
-                    ([name, icon]) => `
-            <button class="prefs__item" data-settings-section="${escape(name)}"
-                    aria-current="${name === current}">
-              ${icons[icon] ?? ""}<span>${escape(t(name))}</span>
-            </button>`,
-                  )
-                  .join("")
-              : `<div class="sidebar__none">${escape(t("No matching settings"))}</div>`
-          }
-        </nav>
-        <div class="prefs__foot" title="${escape(state.storage)}">${version}<br />${escape(shorten(state.storage, 34))}</div>
-      </aside>
-      <div class="prefs__page" data-scroll="settings">
-        <div class="prefs__content">
-          <h1 class="prefs__title">${escape(t(current))}</h1>
-          ${PAGES[current](state.settings)}
-        </div>
-      </div>
-    </div>`;
+export function settingsWindow() {
+  const name = settingsSectionOf(state.settingsSection);
+  const current = PAGES[name] ? name : "General";
+  return bigWindow({
+    title: t("Settings"),
+    action: "close-settings",
+    scroll: "settings",
+    nav: SECTIONS.map(
+      ([key]) => `<button class="window__item" data-settings-section="${escape(key)}" aria-current="${key === current}">${escape(t(key))}</button>`,
+    ).join(""),
+    body: PAGES[current](state.settings),
+  });
 }

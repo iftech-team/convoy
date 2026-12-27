@@ -366,3 +366,118 @@ fn only_real_folders_in_convoys_own_root_are_looked_at() {
     assert!(cleanup::remove(&world.git, &world.storage, &elsewhere, true).is_err());
     world.main_checkout_is_untouched();
 }
+
+#[test]
+fn a_session_nobody_uses_moves_to_the_archive_but_never_one_that_is_needed() {
+    let mut world = world();
+    let project = world.project.clone();
+    let mut plain = |title: &str| {
+        world
+            .workspace
+            .add_session(new_session(&project, Agent::Claude, title))
+            .unwrap();
+        world.workspace.state().sessions.last().unwrap().id.clone()
+    };
+    let old = plain("old");
+    let pinned = plain("pinned");
+    let running = plain("running");
+    let told = plain("told");
+    let building = plain("building");
+    let reviewing = plain("reviewing");
+    // Uncommitted work in a worktree: the archive must not call it over.
+    let (tree, directory) = world.session("convoy/open");
+    fs::write(directory.join("draft.txt"), "draft").unwrap();
+    world
+        .workspace
+        .save_task(TaskInput {
+            project_id: project,
+            title: "Task".into(),
+            skills: None,
+            id: None,
+            spec_id: None,
+            details: String::new(),
+            findings: String::new(),
+            agent: Agent::Claude,
+            acp_agent: None,
+            mode: PublishMode::None,
+            auto_review: false,
+        })
+        .unwrap();
+    world
+        .workspace
+        .update(|state| {
+            let task = state.tasks[0].id.clone();
+            state.tasks[0].status = TaskStatus::Review;
+            for session in &mut state.sessions {
+                match session.title.as_str() {
+                    "pinned" => session.pinned = Some(true),
+                    "told" => session.resume_prompt = Some("Go on".into()),
+                    "building" => session.task_id = Some(task.clone()),
+                    "reviewing" => session.review_of = Some(building.clone()),
+                    _ => {}
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let after = |world: &World, days: i64| {
+        cleanup::set_aside(
+            world.workspace.state(),
+            &world.storage,
+            &|id| id == running,
+            now + days * 86_400 + 60,
+        )
+    };
+    assert!(after(&world, 13).is_empty());
+    assert_eq!(after(&world, 14), [old.clone()]);
+
+    // Done work and a worktree that has gone let their sessions go too.
+    world
+        .workspace
+        .update(|state| {
+            state.tasks[0].status = TaskStatus::Done;
+            for session in &mut state.sessions {
+                if session.id == tree {
+                    session.worktree_removed = Some(true);
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    let gone = after(&world, 14);
+    assert_eq!(gone, [&old, &building, &reviewing, &tree].map(String::clone));
+    assert!(!gone.contains(&pinned) && !gone.contains(&told));
+
+    // One taken out of the archive has been used: it does not go straight back.
+    world
+        .workspace
+        .update(|state| {
+            for session in &mut state.sessions {
+                session.created_at = Some("2020-01-01T00:00:00Z".into());
+                session.archived = Some(true);
+            }
+            Ok(())
+        })
+        .unwrap();
+    let back = convoy_core::workspace::SessionPatch {
+        archived: Some(false),
+        ..Default::default()
+    };
+    world.workspace.edit_session(&old, back, false).unwrap();
+    assert!(after(&world, 1).is_empty());
+    assert_eq!(after(&world, 14), [old]);
+
+    world
+        .workspace
+        .save_settings(convoy_core::workspace::SettingsPatch {
+            archive_idle_days: Some(0),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(after(&world, 300).is_empty(), "turned off");
+}

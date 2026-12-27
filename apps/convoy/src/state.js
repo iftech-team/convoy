@@ -4,6 +4,7 @@
 // that cannot survive that — the terminals — live outside the rendered tree.
 
 import { invoke, isRemote } from "./transport.js";
+import { icons } from "./icons.js";
 import { applyThemeColors } from "./themes.js";
 import { sessionStateOf, sleptBy } from "./session-state.js";
 import { taskPhase, taskSteps } from "./phase.js";
@@ -53,7 +54,7 @@ export function saveTabColumn() {
   }
 }
 
-/// Tabs pinned to the top of the strip or column, ahead of every project.
+/// Tabs pinned to the top of the column, ahead of every project.
 export function savePinnedTabs() {
   try {
     localStorage.setItem("convoy.pinnedTabs", JSON.stringify([...state.pinnedTabs]));
@@ -65,14 +66,6 @@ export function savePinnedTabs() {
 export function saveTabColumnSlim() {
   try {
     localStorage.setItem("convoy.tabColumnSlim", state.tabColumnSlim ? "1" : "0");
-  } catch {
-    /* not remembered */
-  }
-}
-
-export function saveSidebarSlim() {
-  try {
-    localStorage.setItem("convoy.sidebarSlim", state.sidebarSlim ? "1" : "0");
   } catch {
     /* not remembered */
   }
@@ -115,6 +108,7 @@ export const state = {
     keep_awake: "off",
     hibernate_minutes: 0,
     worktree_idle_days: 14,
+    archive_idle_days: 14,
     shortcuts: {},
   },
   projects: [],
@@ -138,7 +132,8 @@ export const state = {
   tab: "tasks",
   filter: "",
   search: "",
-  showArchived: false,
+  // Which sessions the list shows: all, run, ask, review or archive.
+  sessionsShow: "all",
   dialog: null,
   /// The Files & Changes view, when it is open.
   files: null,
@@ -183,15 +178,19 @@ export const state = {
       return false;
     }
   })(),
-  // The projects sidebar narrowed to icons, widening while hovered; per
-  // machine, like the tab column's.
-  sidebarSlim: (() => {
+  // The sidebar lists every project's sessions rather than the current
+  // one's, until one is picked; per machine.
+  allProjects: (() => {
     try {
-      return localStorage.getItem("convoy.sidebarSlim") === "1";
+      return localStorage.getItem("convoy.allProjects") !== "0";
     } catch {
-      return false;
+      return true;
     }
   })(),
+  // In a narrow window the sidebar opens over the page.
+  sidebarOver: false,
+  // Where the window has been, for Back and Forward.
+  trail: { back: [], forward: [], at: null, moving: false },
   // What the vertical column's filter box holds. In memory only.
   tabFilter: "",
   // The vertical tab column's width, per machine since screens differ.
@@ -211,6 +210,13 @@ export const state = {
     }
   })(),
   // Tasks as a board (the default) or a list grouped by status; per machine.
+  hideDone: (() => {
+    try {
+      return !!localStorage.getItem("convoy.hideDone");
+    } catch {
+      return false;
+    }
+  })(),
   taskView: (() => {
     try {
       return localStorage.getItem("convoy.taskView") === "list" ? "list" : "board";
@@ -242,7 +248,8 @@ export const state = {
   // "settings" while the settings page replaces the window.
   page: null,
   settingsSection: "General",
-  settingsQuery: "",
+  /// The page under Settings or a project's settings.
+  behind: null,
   capturing: null,
 };
 
@@ -287,19 +294,22 @@ const TOASTS = 3;
 
 /// An error toast's mark, so an error is told apart by more than its colour.
 const ERROR_MARK =
-  '<svg class="toast__mark" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.8 14 13H2z"/><path d="M8 6.8v2.6M8 11.3v.1"/></svg>';
+`<span class="toast__mark">${icons.warn}</span>`;
 
 export function toast(message, kind = "info") {
   const host = toastHost();
   if (!host) return;
   const error = kind === "error";
+  // The same thing said again while it still shows is not news.
+  const said = String(message).replace(/^Error:\s*/, "");
+  if ([...host.children].some((shown) => shown.textContent === said && !shown.classList.contains("toast--leaving"))) return;
   const element = document.createElement("div");
   element.className = `toast${error ? " toast--error" : ""}`;
   // An error is read out at once; anything else waits its turn.
   if (error) element.setAttribute("role", "alert");
   const text = document.createElement("span");
   // A raw error reads "Error: …"; the mark already says so.
-  text.textContent = String(message).replace(/^Error:\s*/, "");
+  text.textContent = said;
   if (error) element.insertAdjacentHTML("afterbegin", ERROR_MARK);
   element.append(text);
   // A click dismisses it; an error stays longer, to be read.
@@ -388,16 +398,21 @@ export const isProjectTab = (id) => typeof id === "string" && id.startsWith(PROJ
 /// The tab of what the main area shows: the open session, or the page of
 /// the selected project. `null` on Home, Files, Settings and the like.
 export function currentTab() {
-  if (state.files || (state.page && state.page !== "project")) return null;
+  if (filesPage() || (state.page && state.page !== "project")) return null;
   if (state.sessionId) return state.sessionId;
   return state.projectId ? projectTab(state.projectId) : null;
 }
-/// Open tabs as a column beside the content rather than a bar on top.
+/// Open tabs in a column of their own; without it the sidebar's sessions
+/// are the only list.
 export const tabsVertical = () => state.settings.tab_layout === "vertical";
 /// Tabs drawn under a header per project, which folds.
 export const tabsGrouped = () => state.settings.tab_grouping !== false;
 /// The group key pinned tabs share, never a project id.
 export const PINNED = "\u0000pinned";
+/// Files & Changes as a page of its own; beside a session it is a tab of the
+/// panel, and holds the same.
+export const filesPage = () => (state.files && !state.files.beside ? state.files : null);
+
 export const anySession = (id) =>
   state.sessions.find((item) => item.id === id) ??
   state.allSessions.find((item) => item.id === id);
@@ -417,16 +432,6 @@ export async function ensureWorktree(id) {
   if (result.value) toast(result.value, "error");
   await loadWorkspace();
   return true;
-}
-
-/// Sessions of the selected project, filtered the way the list shows them.
-export function visibleSessions() {
-  const needle = state.filter.toLowerCase();
-  return state.sessions.filter(
-    (item) =>
-      !needle ||
-      `${item.title} ${item.provider_id}`.toLowerCase().includes(needle),
-  );
 }
 
 /// The account last used per agent, which new sessions start with, as the
@@ -498,6 +503,21 @@ export function applyTheme() {
   if (state.settings.theme === "system") root.removeAttribute("data-theme");
   else root.setAttribute("data-theme", state.settings.theme);
   applyThemeColors();
+  paintFrame();
+}
+
+/// The window's own frame, its title bar and what shows before a page is
+/// drawn, in the page's colours. Not every system can; there it stays as is.
+async function paintFrame() {
+  const { theme } = state.settings;
+  const color = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+  try {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    await getCurrentWindow().setTheme(theme === "system" ? null : theme);
+    await getCurrentWindow().setBackgroundColor(color);
+  } catch {
+    /* unsupported here */
+  }
 }
 
 /// `required` is for the first load: a workspace that cannot be read at all is
@@ -533,7 +553,7 @@ export async function loadSessions() {
   }
   const sessions = await call("sessions_for", {
     projectId: state.projectId,
-    archived: state.showArchived,
+    archived: state.sessionsShow === "archive",
   });
   state.sessions = sessions ?? [];
   // The selected project's list is the fresher one.
