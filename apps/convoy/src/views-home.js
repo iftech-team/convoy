@@ -1,9 +1,9 @@
 // Home and the Agent Dashboard: views over every project at once, as the
-// macOS app has them.
+// macOS app has them. Home is also a project's first section, about it alone.
 
 import { agentIcon, icons, projectIcon } from "./icons.js";
 import { button, escape, plural } from "./ui.js";
-import { agentAt, isRunning, phaseOf, sessionState, state, stepsOf } from "./state.js";
+import { agentAt, anySession, isRunning, phaseOf, sessionState, state, stepsOf } from "./state.js";
 import { sessionLabel, sessionTone } from "./session-state.js";
 import { eventText, reasonText } from "./views.js";
 import { ASKS, inboxItems } from "./views-inbox.js";
@@ -86,19 +86,20 @@ const section = (title, rows, aside = "") => `
   <section class="home-part"><div class="home-part__head"><h2>${escape(title)}</h2>${aside}</div>${rows}</section>`;
 
 /// What only you can decide, each with its answer beside it: a question an
-/// agent asks, a plan, a task that stopped, work ready to accept.
-function decisions(tasks) {
-  const asks = inboxItems().map(({ type, id, item }) => {
+/// agent asks, a plan, a task that stopped, work ready to accept. `where`
+/// names the project of each.
+function decisions(tasks, waiting, where) {
+  const asks = waiting.map(({ type, id, item }) => {
     const about = state.allSessions.find((entry) => entry.id === id);
     const open = `data-open="${escape(id)}"`;
     const mark = agentMark({ agent: agentAt({ session: id }), tone: "review" });
     // A task's agent asks in the words its card uses.
     const asking = tasks.map(phaseOf).find((phase) => phase.session === id && phase.phase === "needs_you");
-    if (type !== "chat") return row(mark, open, about?.title ?? t("Session"), ownerOf(about ?? {})?.title, escape(asking ? phaseLine(asking) : t("Waiting in the terminal")), acts(button({ label: t("Answer"), data: { open: id } })));
+    if (type !== "chat") return row(mark, open, about?.title ?? t("Session"), where(about), escape(asking ? phaseLine(asking) : t("Waiting in the terminal")), acts(button({ label: t("Answer"), data: { open: id } })));
     const answer = (label, decision, kind = "") => button({ label, kind, disabled: !!item.busy, data: { "inbox-answer": decision, "inbox-session": id, "inbox-request": item.request } });
-    return row(mark, open, about?.title ?? t("Session"), ownerOf(about ?? {})?.title, `${escape(t(ASKS[item.approval] ?? ASKS.tool))} <code>${escape(String(item.detail || item.title || "").split("\n")[0].slice(0, 90))}</code>`, acts(answer(t("Deny"), "deny", "quiet"), answer(t("Allow"), "allow")));
+    return row(mark, open, about?.title ?? t("Session"), where(about), `${escape(t(ASKS[item.approval] ?? ASKS.tool))} <code>${escape(String(item.detail || item.title || "").split("\n")[0].slice(0, 90))}</code>`, acts(answer(t("Deny"), "deny", "quiet"), answer(t("Allow"), "allow")));
   });
-  const listed = new Set(inboxItems().map(({ id }) => id));
+  const listed = new Set(waiting.map(({ id }) => id));
   const about = tasks
     .map((task) => [task, phaseOf(task)])
     .filter(([, phase]) => ["needs_you", "ready"].includes(phase.phase) && !(phase.session && listed.has(phase.session)))
@@ -114,7 +115,7 @@ function decisions(tasks) {
               : phase.session
                 ? acts(button({ label: t("Open session"), data: { open: phase.session } }))
                 : "";
-      return row(agentMark(phase), open, task.title, ownerOf(task)?.title, escape(phaseLine(phase)), action);
+      return row(agentMark(phase), open, task.title, where(task), escape(phaseLine(phase)), action);
     });
   return [...asks, ...about];
 }
@@ -123,9 +124,12 @@ function decisions(tasks) {
 const progress = (task) =>
   `<span class="home-steps" aria-hidden="true">${stepsOf(task).filter((step) => step.state !== "off").map((step) => `<i class="home-steps__${step.state}"></i>`).join("")}</span>`;
 
-export function homeView() {
-  const tasks = state.allTasks ?? [];
-  const waits = decisions(tasks);
+/// What waits, works and comes next: in every project, or in `projectId`.
+export function homeView(projectId = null) {
+  const here = (item) => !projectId || item?.project_id === projectId;
+  const where = (item) => (projectId ? "" : ownerOf(item ?? {})?.title);
+  const tasks = (state.allTasks ?? []).filter(here);
+  const waits = decisions(tasks, inboxItems().filter(({ id }) => here(anySession(id))), where);
   const working = tasks.map((task) => [task, phaseOf(task)]).filter(([, phase]) => phase.phase === "working");
   const mine = new Set(working.flatMap(([task, phase]) => [task.session_id, phase.session]));
   const started = startTimes(state.activity);
@@ -133,12 +137,12 @@ export function homeView() {
     const [label, vars] = since(started.get(id)) || [];
     return label ? t(label, vars) : "";
   };
-  const alone = state.allSessions.filter((item) => sessionState(item) === "working" && !mine.has(item.id));
+  const alone = state.allSessions.filter((item) => here(item) && sessionState(item) === "working" && !mine.has(item.id));
   const work = [
     ...working.map(([task, phase]) =>
-      row(agentMark(phase), `data-task="${escape(task.id)}"`, task.title, ownerOf(task)?.title, escape(phaseLine(phase)), `<span class="home-row__when">${progress(task)}${workTime(task, phase)}</span>`),
+      row(agentMark(phase), `data-task="${escape(task.id)}"`, task.title, where(task), escape(phaseLine(phase)), `<span class="home-row__when">${progress(task)}${workTime(task, phase)}</span>`),
     ),
-    ...alone.map((item) => row(agentMark({ agent: agentAt({ session: item.id }), tone: "running" }), `data-open="${escape(item.id)}"`, item.title, ownerOf(item)?.title, escape(reasonText(item)), `<span class="home-row__when"><span>${escape(passed(item.id))}</span></span>`)),
+    ...alone.map((item) => row(agentMark({ agent: agentAt({ session: item.id }), tone: "running" }), `data-open="${escape(item.id)}"`, item.title, where(item), escape(reasonText(item)), `<span class="home-row__when"><span>${escape(passed(item.id))}</span></span>`)),
   ];
   const lines = state.projects.map((item) => [item, tasks.filter((task) => task.project_id === item.id && task.status === "queued")]).filter(([, queued]) => queued.length);
   // Tools not found, and every other check that is not fine. A missing gh is
@@ -148,22 +152,24 @@ export function homeView() {
     (state.diagnostics ?? []).filter((check) => !check.found).length +
     (state.setupChecks ?? []).filter((check) => check.status !== "ok" && !(noGh && check.id === "gh")).length;
   // Until the first run is done, its checklist stands in for the problems.
-  const showChecklist = !state.checklistDismissed && !gettingStarted().complete;
-  if (missing && !showChecklist) {
+  // Neither is a project's own.
+  const showChecklist = !projectId && !state.checklistDismissed && !gettingStarted().complete;
+  if (missing && !projectId && !showChecklist) {
     waits.push(row(dot("review"), 'data-settings-open="Get started"', plural(missing, "setup problem"), "", escape(t("Something Convoy needs is missing or out of date.")), acts(button({ label: t("Look"), data: { "settings-open": "Get started" } }))));
   }
-  const events = (state.activity ?? []).slice(0, 7);
-  const planned = (state.allAutomations ?? []).filter((item) => item.enabled && item.next_run).sort((a, b) => a.next_run - b.next_run).slice(0, 5);
+  const events = (state.activity ?? []).filter(here).slice(0, 7);
+  const planned = (state.allAutomations ?? []).filter((item) => here(item) && item.enabled && item.next_run).sort((a, b) => a.next_run - b.next_run).slice(0, 5);
   const today = new Date().toDateString();
   const clock = (at) => {
     const date = new Date(at);
     return date.toDateString() === today ? date.toLocaleTimeString(language(), { hour: "2-digit", minute: "2-digit" }) : date.toLocaleDateString(language(), { day: "numeric", month: "short" });
   };
-  const agents = state.running.length;
+  const agents = state.running.filter((id) => here(anySession(id))).length;
+  const title = projectId ? "h2" : "h1";
   return `
     <div class="page home" data-scroll="home">
       <header class="home__head">
-        <h1>${escape(waits.length ? plural(waits.length, "decision waits for you", "decisions wait for you") : t("No decision waits for you"))}</h1>
+        <${title}>${escape(waits.length ? plural(waits.length, "decision waits for you", "decisions wait for you") : t("No decision waits for you"))}</${title}>
         <p>${agents ? `<button class="link-button home__running" data-action="running-menu" aria-haspopup="menu" title="${escape(t("What is running, and why"))}">${escape(plural(agents, "agent is running", "agents are running"))}</button>` : escape(t("No agent is running."))}</p>
       </header>
       ${showChecklist ? checklistCard() : ""}
@@ -178,7 +184,7 @@ export function homeView() {
                   `<ul>${lines
                     .map(([item, queued]) => {
                       const on = state.queues.has(item.id);
-                      return row(projectIcon(item), `data-queue-open="${escape(item.id)}"`, item.title, plural(queued.length, "task"), escape(on ? t("Next: {task}", { task: queued[0].title }) : t("First: {task}", { task: queued[0].title })), acts(button({ label: on ? t("Stop") : t("Start"), icon: on ? "pause" : "play", data: { "queue-toggle": item.id } })));
+                      return row(projectIcon(item), `data-queue-open="${escape(item.id)}"`, projectId ? plural(queued.length, "task") : item.title, projectId ? "" : plural(queued.length, "task"), escape(on ? t("Next: {task}", { task: queued[0].title }) : t("First: {task}", { task: queued[0].title })), acts(button({ label: on ? t("Stop") : t("Start"), icon: on ? "pause" : "play", data: { "queue-toggle": item.id } })));
                     })
                     .join("")}</ul>`,
                 )
@@ -196,7 +202,7 @@ export function homeView() {
           ${section(
             t("On schedule"),
             planned.length
-              ? `<ul class="home-events">${planned.map((item) => `<li><button data-auto="tab" data-auto-project="${escape(item.project_id)}" title="${escape(exact(item.next_run))}"><span>${escape(item.title)}<small>${escape([relative(item.next_run), ownerOf(item)?.title].filter(Boolean).join(", "))}</small></span></button></li>`).join("")}</ul>`
+              ? `<ul class="home-events">${planned.map((item) => `<li><button data-auto="tab" data-auto-project="${escape(item.project_id)}" title="${escape(exact(item.next_run))}"><span>${escape(item.title)}<small>${escape([relative(item.next_run), where(item)].filter(Boolean).join(", "))}</small></span></button></li>`).join("")}</ul>`
               : `<p>${escape(t("Nothing is planned."))}</p>`,
           )}
         </aside>

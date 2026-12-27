@@ -285,6 +285,7 @@ button.sidebar__note:hover {
 }
 
 .switcher > button {
+  position: relative;
   display: flex;
   align-items: center;
   padding: 0 var(--space-2);
@@ -5071,7 +5072,7 @@ body:has(#app .modal, #app .window) .toasts {
 }
 
 .page__head h1,
-.home__head h1 {
+.home__head :is(h1, h2) {
   margin: 0;
   font-size: var(--text-3xl);
   font-weight: var(--weight-semibold);

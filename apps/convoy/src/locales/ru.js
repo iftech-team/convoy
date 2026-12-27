@@ -730,6 +730,7 @@ export default {
     "Start the session to drop files into it.": "Запустите сессию, чтобы перетаскивать в неё файлы.",
     "Home": "Главная",
     "Every project at once": "Все проекты сразу",
+    "What waits, works and comes next in the project": "Что в проекте ждёт, работает и идёт дальше",
     "Agent Dashboard": "Панель агентов",
     "Every session by what its agent is doing": "Все сессии по тому, чем занят агент",
     "New session": "Новая сессия",

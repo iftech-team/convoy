@@ -273,7 +273,8 @@ cut short, never wrapped, and Send always stays.
    focus is visible, and lists such as tabs, the board and the heatmap move
    with the arrow keys.
 8. **Quiet notices.** What waits for a person is a dot and a word in its row,
-   and a small dot on Home when it is in another project. No coloured bars.
+   and a small dot on the projects' arrow when it is in another project, or on
+   the sidebar's button while the list is hidden. No coloured bars.
 9. **Light changes.** Restyle in small steps on these tokens. Don't reskin
    the app.
 
@@ -281,13 +282,13 @@ cut short, never wrapped, and Send always stays.
 
 | Part | Holds |
 | --- | --- |
-| Top left | Hide, Home, back, forward. One row that belongs to the window: over the sidebar, and over the page's bar while the sidebar is hidden. It is never drawn twice. |
+| Top left | Hide, back, forward, and under "All projects" Home, over every project. One row that belongs to the window: over the sidebar, and over the page's bar while the sidebar is hidden. It is never drawn twice. |
 | Sidebar, top | Search, at its end. Nowhere else: with the sidebar hidden it is ⌘K. The sidebar is always on the left. |
 | Sidebar, project | The project's name, which opens its page, the arrow to the list ("All projects", which is where a window starts, every project, project settings, Open folder) and New session. All projects have no page, so there the name opens the list too. |
 | Sidebar, list | The project's sessions by day, pinned ones first; under "All projects", by project, every one of them: its name opens its page. A task's sessions are together under its name, each by its step (Build, Review); a press on the name folds them. While its agent works or waits, the task has its line on who does what under the name. |
 | Sidebar, foot | Limits (with accounts, keep awake and usage behind it) and Settings. A server's name or a new version adds a line. |
 | A task's bar | Only the way back. Its title and actions are on the page, once. |
-| Project's row | Its name, its sections, and the open section's one action. |
+| Project's row | Its name, its sections (Home first: what waits, works and comes next in this project alone), and the open section's one action. |
 | Session's bar | The project, the session's menu, its panes, its tools. A stopped session says so, with Resume, in a line under the bar. |
 | Tool panel | On the right of a session. Every tool (changes, terminal, browser, files, helpers…) opens as a tab of its own; with no tab open it lists them. A browser page is one tab. |
 

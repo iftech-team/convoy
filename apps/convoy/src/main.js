@@ -240,6 +240,8 @@ function content() {
   }
   if (state.sessionId) return workbench(tools.view());
   switch (state.tab) {
+    case "home":
+      return homeView(state.projectId);
     case "tasks":
       if (pageTask()) return taskPage();
       leaveTaskPage();
@@ -561,7 +563,7 @@ function dropTab(id, { stopped = false } = {}) {
     const next = tabsVertical() || isProjectTab(id) ? state.tabs[Math.min(at, state.tabs.length - 1)] : null;
     if (next) return openTab(next);
     // A project page left on screen would take its tab straight back.
-    if (isProjectTab(id)) return openHome();
+    if (isProjectTab(id)) return state.allProjects ? openHome() : openStart();
     state.sessionId = null;
   }
   render();
@@ -1154,6 +1156,11 @@ async function showSaved(id) {
 
 /// Home or the Agent Dashboard, with what they show brought up to date.
 async function openHome(page = "home") {
+  // With a project chosen, Home is that project's.
+  if (page === "home" && !state.allProjects && project()) {
+    state.menu = null;
+    return showTab("home");
+  }
   if (state.page === "project") closeProjectSettings();
   state.page = page;
   state.sessionId = null;
@@ -2067,7 +2074,7 @@ const SHORTCUT_ACTIONS = {
   limitsRefresh: () => refreshLimits(true),
 };
 
-const TAB_ORDER = ["tasks", "sessions", "docs", "automations"];
+const TAB_ORDER = ["home", "tasks", "sessions", "docs", "automations"];
 
 const withSession = (run) => (session() ? run(session()) : undefined);
 const withProject = (run) => (project() ? run(project()) : undefined);
@@ -2083,9 +2090,13 @@ async function showTab(tab) {
   state.files = null;
   keepProjectTab();
   render();
-  if (["tasks", "docs"].includes(tab)) await loadPlanning();
+  if (["tasks", "docs", "fleet"].includes(tab)) await loadPlanning();
   if (tab === "docs") await loadDocs();
   if (tab === "automations") await automations.reload();
+  if (tab === "home") {
+    await Promise.all([loadWorkspace(), loadAllTasks(), automations.reload()]);
+    render();
+  }
 }
 
 function stepTab(step) {
@@ -2389,20 +2400,7 @@ app.addEventListener("click", async (event) => {
     render();
     return archive ? loadSessions() : undefined;
   }
-  if (data.tab) {
-    state.page = null;
-    state.tab = data.tab;
-    state.taskId = null;
-    state.sessionId = null;
-    state.files = null;
-    keepProjectTab();
-    render();
-    if (data.tab === "tasks") await loadPlanning();
-    if (data.tab === "docs") await Promise.all([loadDocs(), loadPlanning()]);
-    if (data.tab === "automations") await automations.reload();
-    if (data.tab === "fleet") await loadPlanning();
-    return;
-  }
+  if (data.tab) return showTab(data.tab);
   if (data.start) {
     // From Home or the Dashboard it may be another project's session.
     if (!state.sessions.some((item) => item.id === data.start)) await openAnywhere(data.start);
@@ -5519,7 +5517,7 @@ function paletteEntries() {
     await then();
   };
   const actions = [
-    ["Home", "Every project at once", "home"],
+    ["Home", state.allProjects ? "Every project at once" : "What waits, works and comes next in the project", "home"],
     ["Agent Dashboard", "Every session by what its agent is doing", "dashboard"],
     ["Usage", "Tokens and estimated cost by day, model and project", "usage"],
     ["Search conversations", "What you and the agents said, in every session", "searchAll"],

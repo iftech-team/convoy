@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 /// The window's frame with no tab column: the sidebar lists the sessions, its
 /// buttons go back and forward, and the bars give way in a narrow window.
 /// Starts in a project and ends in one, the sidebar shown.
-export async function shellFlow(page, { primary, shots, pickRow, openSwitcher }) {
+export async function shellFlow(page, { goHome, primary, shots, pickRow, openSwitcher }) {
   const shot = async (name) => shots && (await page.waitForTimeout(250), await page.screenshot({ path: `${shots}/${name}.png` }));
   await pickRow("project");
   await page.locator('.header [data-tab="tasks"]').click();
@@ -26,8 +26,7 @@ export async function shellFlow(page, { primary, shots, pickRow, openSwitcher })
   await page.locator(".workbench__bar .crumb__muted").click();
   await page.locator('.header [data-tab="docs"]').click();
   await page.locator('.header [data-tab="docs"][aria-selected="true"]').waitFor();
-  await page.locator('.nav [data-action="home"]').click();
-  await page.locator(".home h1").waitFor();
+  await goHome();
   await page.locator('.nav [data-action="go-back"]').click();
   await page.locator('.header [data-tab="docs"][aria-selected="true"]').waitFor();
   await page.keyboard.press(`${primary}+BracketLeft`);
@@ -46,18 +45,21 @@ export async function shellFlow(page, { primary, shots, pickRow, openSwitcher })
   await page.locator('.menu [data-action="integrations"]').waitFor();
   await page.keyboard.press("Escape");
 
-  // From Home the project's name opens its page, on the section last open, in
+  // From the Dashboard the project's name opens its page, on the section last open, in
   // one press and with no list; the page marks the name as where you are.
   const projectName = page.locator('.switcher [data-project="project"]');
-  await page.locator('.nav [data-action="home"]').click();
-  await page.locator(".home h1").waitFor();
+  const dashboard = async () => {
+    await page.keyboard.press(`${primary}+Alt+d`);
+    await page.locator(".home h1", { hasText: "Agent Dashboard" }).waitFor();
+  };
+  await dashboard();
   assert.equal(await projectName.getAttribute("aria-current"), "false");
   await projectName.click();
   await page.locator('.header [data-tab="tasks"][aria-selected="true"]').waitFor();
   assert.equal(await page.locator(".projects-menu").count(), 0);
   assert.equal(await projectName.getAttribute("aria-current"), "page");
   // The keyboard does the same, and reaches the list from the arrow after it.
-  await page.locator('.nav [data-action="home"]').click();
+  await dashboard();
   await projectName.focus();
   await page.keyboard.press("Enter");
   await page.locator('.header [data-tab="tasks"][aria-selected="true"]').waitFor();

@@ -39,6 +39,11 @@ try {
     await page.locator(`.projects-menu [data-project="${id}"]`).click();
     await page.locator(".projects-menu").waitFor({ state: "detached" });
   };
+  // Home, of the project or of them all: whichever the window is on.
+  const goHome = async () => {
+    await page.keyboard.press(`${process.platform === "darwin" ? "Meta" : "Control"}+Shift+h`);
+    await page.locator(".home .home__head").waitFor();
+  };
   const workspaceMenu = async () => {
     await openSwitcher();
     await page.locator('.projects-menu [data-action="workspace-menu"]').click();
@@ -786,13 +791,38 @@ try {
   // ⌘B brings it back.
   await page.locator('[data-action="toggle-sidebar"]').click();
   await page.locator(".sidebar").waitFor({ state: "detached" });
-  await page.locator('.shell--nosidebar .nav [data-action="home"]').waitFor();
+  await page.locator('.shell--nosidebar .nav [data-action="go-back"]').waitFor();
   await page.keyboard.press(`${primary}+b`);
   await page.locator(".sidebar").waitFor();
   await page.waitForFunction(() => !document.querySelector(".shell--sliding") && document.querySelector(".sidebar").getBoundingClientRect().width > 200);
-  // Home spans every project, as on macOS; the Dashboard sorts every session
-  // by what its agent is doing.
-  await page.locator('[data-action="home"]').click();
+  // A project's Home is its first section and about it alone; the button for
+  // it is there only under "All projects".
+  await pickRow("other");
+  assert.equal(await page.locator('.nav [data-action="home"]').count(), 0);
+  assert.equal(await page.locator(".header .tab").first().getAttribute("data-tab"), "home");
+  await goHome();
+  await page.locator('.header [data-tab="home"][aria-selected="true"]').waitFor();
+  await page.locator(".home h2", { hasText: "No decision waits for you" }).first().waitFor();
+  assert.equal(await page.locator('.home [data-open="builder"], .home .checklist').count(), 0, "another project's question is not here");
+  await page.locator(".switcher__list.nav__button--dot").waitFor();
+  await pickRow("project");
+  await page.locator('.header [data-tab="home"][aria-selected="true"]').waitFor();
+  await page.locator(".home h2", { hasText: "1 decision waits for you" }).waitFor();
+  await page.locator('.home-row [data-open="builder"]').first().waitFor();
+  await page.locator('.tab-item--selected[data-tab-open="project:project"]', { hasText: "Home" }).waitFor();
+  assert.equal(await page.locator(".switcher__list.nav__button--dot").count(), 0);
+  if (process.env.CONVOY_TEST_SHOTS) await page.screenshot({ path: `${process.env.CONVOY_TEST_SHOTS}/project-home.png` });
+  await page.locator('.header [data-tab="tasks"]').click();
+  // The other project's page leaves no tab for what follows.
+  await page.evaluate(async () => {
+    const { state } = await import("/src/state.js");
+    state.tabs = state.tabs.filter((id) => id !== "project:other");
+  });
+  // Home of all projects spans every one, as on macOS; the Dashboard sorts
+  // every session by what its agent is doing.
+  await openSwitcher();
+  await page.locator('.projects-menu [data-action="all-projects"]').click();
+  await page.locator('.nav [data-action="home"]').click();
   await page.locator(".home h1", { hasText: "1 decision waits for you" }).waitFor();
   await page.locator(".home-part", { hasText: "Needs you" }).locator('[data-open="builder"]').first().waitFor();
   // Until a first task exists, Home shows what is left of the first run,
@@ -1666,7 +1696,7 @@ try {
     window.mockSessions.push({ id: "qa1", project_id: "project", title: "QA: Sync me", agent: "codex", provider_id: "pq", started: true, running: false, pinned: false, review_of: null, qa_of: "synced" });
     window.pipelineExit = (id) => (id === "qa1" ? [{ kind: "notice", task: "synced", event: "fixing", detail: "QA" }] : []);
   });
-  await page.locator('[data-action="home"]').first().click();
+  await goHome();
   await page.evaluate(() => window.emitTauri("terminal:exit", { id: "qa1", cause: "exited", code: 0 }));
   await page.locator(".toast", { hasText: "QA found problems with" }).waitFor();
   await pickRow("project");
@@ -1674,7 +1704,7 @@ try {
   if (shots) await page.screenshot({ path: `${shots}/sync-chips.png` });
 
   // Home tells what happened, and opens the whole feed.
-  await page.locator('[data-action="home"]').first().click();
+  await goHome();
   await page.locator('.home [data-action="activity"]').click();
   await page.locator(".activity", { hasText: "needs you" }).waitFor();
   if (shots) await page.waitForTimeout(250), await page.screenshot({ path: `${shots}/activity.png` });
@@ -1840,7 +1870,7 @@ try {
   await page.evaluate(() => { window.autoRetry = null; });
 
   // Home's running count opens what runs and why.
-  await page.locator('.nav [data-action="home"]').click();
+  await goHome();
   await page.locator('.home [data-action="running-menu"]').click();
   const running = page.locator(".menu--running");
   await running.waitFor();
@@ -1849,7 +1879,7 @@ try {
   assert.match(await running.textContent(), /Example · Queue running/);
   await page.keyboard.press("Escape");
   // Retries from the queue start in the background: the page stays.
-  await page.locator(".home h1").waitFor();
+  await page.locator(".home__head").waitFor();
   await pickRow("project");
 
   // A card's key, project and line stay inside it, two lines of text at most.
@@ -1950,7 +1980,7 @@ try {
     await shows((id) => `.line-row[data-task="${id}"] .agent-line`);
     await viewTasks('[data-task-view="board"]');
     await shows(() => ".sidebar .agent-line", false);
-    await page.locator('.nav [data-action="home"]').click();
+    await goHome();
     await shows(() => ".home .home-row__text", false);
     await pickRow("project");
     await page.evaluate(() => {
@@ -2102,7 +2132,7 @@ try {
   await page.locator('[data-pref-set="tab_layout"][data-value="horizontal"]').click();
   await page.waitForFunction(() => window.savedSettings.tab_layout === "horizontal");
   await page.locator('[data-action="close-settings"]').click();
-  await shellFlow(page, { primary, shots, pickRow, openSwitcher });
+  await shellFlow(page, { goHome, primary, shots, pickRow, openSwitcher });
   await page.keyboard.press(`${primary}+Period`);
   await page.locator('[data-settings-section="General"]').click();
   // Tabs can be a column beside the content, on either side.
@@ -2294,7 +2324,7 @@ try {
   await page.keyboard.press(`${primary}+k`);
   await page.locator("#palette-input").fill("Home");
   await page.locator(".palette__row", { hasText: "Home" }).first().click();
-  await page.locator(".home h1").waitFor();
+  await page.locator(".home__head").waitFor();
   await pickProject("/fixture/Other");
   await page.locator(".header__name", { hasText: "Other" }).waitFor({ timeout: 5000 });
   await page.locator('.sidebar__list [data-open="notes"]').first().click();
@@ -2592,7 +2622,7 @@ try {
     window.mockSessions.push({ id: "dozy", project_id: "project", title: "Dozy", agent: "claude", provider_id: "p-dozy", started: true, running: false, pinned: false, review_of: null });
     window.emitTauri("terminal:exit", { id: "dozy", cause: "hibernated", code: 0 });
   });
-  await page.locator('[data-action="home"]').first().click();
+  await goHome();
   await pickRow("project");
   await page.locator('[data-tab="sessions"]').click();
   await page.locator('.line-item[data-menu-session="dozy"]', { hasText: "sleep" }).waitFor();
@@ -2603,11 +2633,11 @@ try {
       window.mockSessions.push({ id, project_id: "project", title, agent: "claude", provider_id: `p-${id}`, started: true, running: false, pinned: false, review_of: null });
     }
   });
-  await page.locator('[data-action="home"]').first().click();
+  await goHome();
   await page.locator('[data-open="busy"]').first().click();
   await page.waitForFunction(() => document.querySelector("#terminal-host .xterm-rows")?.textContent.includes("Pushed to main as 0fc2782"));
   assert.equal(await page.locator(".chat-slot--readonly").count(), 0);
-  await page.locator('[data-action="home"]').first().click();
+  await goHome();
   await page.locator('[data-open="quiet"]').first().click();
   await page.locator(".ask-box--paused").waitFor();
   await page.locator(".chat-slot--readonly .chat").waitFor();
@@ -2635,7 +2665,7 @@ try {
       { id: "chat-b", project_id: "other", title: "Migrate the database", agent: "codex", provider_id: "pb", started: true, running: true, pinned: false, review_of: null, view: "chat" },
     );
   });
-  await page.locator('[data-action="home"]').first().click();
+  await goHome();
   await page.locator('[data-open="chat-a"]').first().click();
   const chatA = page.locator('.chat[data-chat="chat-a"]');
   await chatA.waitFor();
@@ -2711,8 +2741,8 @@ try {
   await chatB.locator('[data-chat-answer="deny"]').click();
   await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "chat_answer" && c.args.id === "chat-b" && c.args.decision === "deny"));
   await emitTo("chat-b", [{ type: "approval_resolved", request: "r20" }]);
-  await page.locator('[data-action="home"]').first().click();
-  await page.locator(".home h1", { hasText: /^\d+ decisions? waits? for you/ }).waitFor();
+  await goHome();
+  await page.locator(".home__head :is(h1, h2)", { hasText: /decisions? waits? for you/ }).waitFor();
   assert.equal(await page.locator(".home-row", { hasText: "db/migrate.sql" }).count(), 0, "what is answered no longer waits");
 
   // Every string the inbox shows has its Russian.
@@ -3088,7 +3118,7 @@ try {
     (window.chatHistory ??= {})["pairing"] = [{ type: "user", id: "k1", text: "Pair with me on the parser." }, { type: "text_done", id: "k2", text: "Sure — where should we start?" }];
     window.mockSessions.push({ id: "pairing", project_id: "project", title: "Pair on the parser", agent: "claude", provider_id: "p7", started: true, running: false, pinned: false, review_of: null, view: "chat", skills: [] });
   });
-  await page.locator('[data-action="home"]').first().click();
+  await goHome();
   await page.locator('[data-open="pairing"]').first().click();
   await page.locator('[data-compose="attach~pairing"]').click();
   await page.locator('.menu--compose [data-action="skills-menu"]').click();
@@ -3221,7 +3251,7 @@ try {
   await page.locator('[data-usage-days="30"]').click();
   await page.waitForFunction(() => { const a = window.checkCalls.filter((c) => c.cmd === "usage_stats").at(-1).args; return a.days === 30 && !a.projectId && !a.agent; });
   // The palette has it.
-  await page.locator('[data-action="home"]').first().click();
+  await goHome();
   await page.keyboard.press(`${primary}+k`);
   await page.locator("#palette-input").fill("Usage");
   await page.locator(".palette__row", { hasText: /^\s*Usage\s/ }).first().click();

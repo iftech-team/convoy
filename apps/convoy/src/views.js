@@ -37,9 +37,11 @@ import { runReason, since, startTimes } from "./running.js";
 import { fleetEnabled } from "./views-fleet.js";
 import { binding, label } from "./shortcuts.js";
 
-// Tasks first: they are what Convoy is for. Sessions are the agents'
+// Home says what waits and works in the project. Tasks come next: they are
+// what Convoy is for. Sessions are the agents'
 // runs underneath, there to open when one needs a closer look.
 const TABS = [
+  ["home", "Home"],
   ["tasks", "Tasks"],
   ["sessions", "Sessions"],
   ["docs", "Docs"],
@@ -283,6 +285,8 @@ export const sidebarShown = () => (narrow() ? !!state.sidebarOver : !state.sideb
 /// A title with its shortcut, as the window's own buttons say it.
 const titled = (name, action) => (binding(action) ? `${name}, ${label(binding(action))}` : name);
 
+const needing = (name, count) => (count ? `${name} · ${plural(count, "needs you", "need you")}` : name);
+
 /// The window's own buttons. They keep their place at the top left whether the
 /// sidebar is there or not: the page's bar moves over for them (`shell--nosidebar`).
 export function nav() {
@@ -291,11 +295,13 @@ export function nav() {
             ${on ? 'aria-pressed="true"' : ""} ${off ? "disabled" : ""}>${icons[icon]}</button>`;
   const home = ["home", "dashboard"].includes(state.page);
   // What waits and is not in the list below, where its own row says so.
-  const away = inboxItems().filter((item) => !sidebarShown() || (!state.allProjects && anySession(item.id)?.project_id !== state.projectId)).length;
+  const hidden = sidebarShown() ? 0 : inboxItems().length;
+  // A project has its Home among its sections: only all of them need a button.
+  const all = state.allProjects || !project();
   return `
     <div class="nav">
-      ${tool("sidebar", "toggle-sidebar", titled(sidebarShown() ? t("Hide sidebar") : t("Show sidebar"), "sidebar"))}
-      ${tool("home", "home", away ? `${titled(t("Home"), "home")} · ${plural(away, "needs you", "need you")}` : titled(t("Home"), "home"), { on: home, dot: away && !home })}
+      ${tool("sidebar", "toggle-sidebar", sidebarShown() ? titled(t("Hide sidebar"), "sidebar") : needing(titled(t("Show sidebar"), "sidebar"), all ? 0 : hidden), { dot: !all && hidden })}
+      ${all ? tool("home", "home", needing(titled(t("Home"), "home"), hidden), { on: home, dot: hidden && !home }) : ""}
       ${tool("arrowLeft", "go-back", titled(t("Back"), "back"), { off: !state.trail.back.length })}
       ${tool("arrowRight", "go-forward", titled(t("Forward"), "forward"), { off: !state.trail.forward.length })}
     </div>`;
@@ -408,16 +414,22 @@ export function projectsMenu() {
 /// Whether a project's own page, with its sections, is what the window shows.
 const onProjectPage = (id) => id === state.projectId && !state.page && !state.sessionId && !state.taskId && !filesPage();
 
+/// The project whose Home is on screen, if one is.
+const homeProject = () => (state.tab === "home" && onProjectPage(state.projectId) ? state.projectId : null);
+
 /// The project's name opens its page; the arrow by it lists the others. All
 /// projects have no page of their own, so there the whole of it is the list.
 function switcher(current, name) {
   const list = `data-action="projects-menu" aria-haspopup="menu" aria-expanded="${state.menu?.kind === "projects"}"`;
   const label = `${appMark(20)}<span class="switcher__name">${escape(name)}</span>`;
   if (!current) return `<div class="switcher"><button class="switcher__open" ${list} title="${escape(name)}">${label}${icons.chevronDown}</button></div>`;
+  // What waits in another project, which the list below does not show.
+  const away = inboxItems().filter((item) => anySession(item.id)?.project_id !== current.id).length;
+  const others = escape(needing(t("Projects"), away));
   return `
     <div class="switcher" data-menu-project="${escape(current.id)}">
       <button class="switcher__open" data-project="${escape(current.id)}" aria-current="${onProjectPage(current.id) ? "page" : "false"}" title="${escape(current.path)}">${label}</button>
-      <button class="switcher__list" ${list} title="${escape(t("Projects"))}" aria-label="${escape(t("Projects"))}">${icons.chevronDown}</button>
+      <button class="switcher__list${away ? " nav__button--dot" : ""}" ${list} title="${others}" aria-label="${others}">${icons.chevronDown}</button>
     </div>`;
 }
 
@@ -618,6 +630,8 @@ function headerAction() {
         </span>`;
     case "docs":
       return act(t("New document"), "plus", 'data-action="doc-new-spec"');
+    case "home":
+      return "";
     case "automations":
       return act(t("New automation"), "plus", 'data-auto="new"');
     case "fleet":
@@ -1089,9 +1103,11 @@ export const eventText = (event) => `${event.title}: ${t(eventKind(event)[0])}`;
 
 function activityPanel() {
   const needle = (state.activityFilter ?? "").trim().toLowerCase();
+  const only = homeProject();
   const events = (state.activity ?? []).filter(
     (event) =>
-      !needle || `${event.title} ${event.project ?? ""} ${event.detail}`.toLowerCase().includes(needle),
+      (!only || event.project_id === only) &&
+      (!needle || `${event.title} ${event.project ?? ""} ${event.detail}`.toLowerCase().includes(needle)),
   );
   const days = new Map();
   const today = new Date().toDateString();
@@ -1160,6 +1176,7 @@ function tabGlyph(id, running, info) {
 }
 
 const PROJECT_VIEWS = {
+  home: "Home",
   sessions: "Sessions",
   reviews: "Reviews",
   specs: "Specs",
@@ -1217,6 +1234,7 @@ const numberHint = (number) =>
 /// Each part of a project's page, as its tab shows it under the project's
 /// header, where the project's own name and icon would only repeat it.
 const PROJECT_VIEW_ICONS = {
+  home: "home",
   sessions: "terminal",
   reviews: "review",
   specs: "doc",
@@ -1529,9 +1547,11 @@ export function reasonText(item) {
 /// stops it and keeps the conversation.
 function runningMenu() {
   const started = startTimes(state.activity);
+  // Opened from a project's Home, it is about that project.
+  const only = homeProject();
   const rows = state.running
     .map((id) => anySession(id))
-    .filter(Boolean)
+    .filter((item) => item && (!only || item.project_id === only))
     .map((item) => {
       const now = sessionState(item, true);
       const owner = state.projects.find((entry) => entry.id === item.project_id);
@@ -1552,6 +1572,7 @@ function runningMenu() {
     })
     .join("");
   const queues = [...new Set([...state.queues, ...(state.queuePaused?.keys() ?? [])])]
+    .filter((id) => !only || id === only)
     .map((id) => {
       const owner = state.projects.find((entry) => entry.id === id);
       const paused = !state.queues.has(id) && state.queuePaused?.get(id);
