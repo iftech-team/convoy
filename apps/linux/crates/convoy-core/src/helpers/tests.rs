@@ -1040,3 +1040,62 @@ fn a_supervisor_marks_a_finished_task_done() {
     finish_task(&mut workspace, &caller, &task).unwrap();
     assert_eq!(workspace.state().tasks[0].status, TaskStatus::Done);
 }
+
+/// A terminal helper has only its hooks to say where it stands, so it is a
+/// Claude one with the hooks on, and nothing else is accepted.
+#[test]
+fn a_terminal_helper_needs_an_agent_that_reports() {
+    let (_dir, mut workspace, id) = workspace();
+    let caller = workspace.session(&id).unwrap().clone();
+    let wanted = Spawn {
+        terminal: true,
+        ..spawn("claude", "Publish it")
+    };
+    let plan = plan_spawn(&workspace, &caller, &wanted, 0).unwrap();
+    let child = create_helper(&mut workspace, &plan).unwrap();
+    let view = |workspace: &Workspace, id: &str| workspace.session(id).unwrap().view.clone();
+    assert_eq!(view(&workspace, &child).as_deref(), Some("terminal"));
+    let plan = plan_spawn(&workspace, &caller, &spawn("claude", "Chat"), 0).unwrap();
+    let child = create_helper(&mut workspace, &plan).unwrap();
+    assert_eq!(view(&workspace, &child).as_deref(), Some("chat"));
+
+    let codex = Spawn {
+        terminal: true,
+        ..spawn("codex", "Publish it")
+    };
+    let refused = plan_spawn(&workspace, &caller, &codex, 0).unwrap_err();
+    assert!(refused.to_string().contains("Only a claude helper"));
+    workspace
+        .save_settings(crate::workspace::SettingsPatch {
+            status_hooks: Some(false),
+            ..Default::default()
+        })
+        .unwrap();
+    let refused = plan_spawn(&workspace, &caller, &wanted, 0).unwrap_err();
+    assert!(refused.to_string().contains("status hooks"));
+}
+
+#[test]
+fn a_terminal_helper_is_followed_by_its_reports() {
+    let mut tracker = Tracker::default();
+    tracker.track("c", "p");
+    assert!(tracker.reported("c", AgentState::Idle).is_none());
+    assert_eq!(tracker.status("c", true), HelperStatus::Running);
+    assert!(tracker.reported("c", AgentState::Waiting).is_none());
+    let waiting = tracker.status("c", true);
+    assert_eq!(waiting, HelperStatus::Waiting);
+    // Whoever waits is told, and it still takes up one of the places.
+    assert!(waiting.settled() && waiting.busy());
+    assert_eq!(cli::wait_code(&[waiting]), 1);
+    tracker.reported("c", AgentState::Working);
+    assert_eq!(tracker.status("c", true), HelperStatus::Running);
+    let settled = tracker.reported("c", AgentState::Done).unwrap();
+    assert_eq!(settled.status, HelperStatus::Done);
+    // Claude's reminder that it is idle says the same again: no news.
+    assert!(tracker.reported("c", AgentState::Done).is_none());
+    assert!(!tracker.status("c", true).busy());
+    // Stopped while it asked: not waiting any more.
+    tracker.reported("c", AgentState::Waiting);
+    tracker.ended("c", Exit::Stopped);
+    assert_eq!(tracker.status("c", false), HelperStatus::Stopped);
+}

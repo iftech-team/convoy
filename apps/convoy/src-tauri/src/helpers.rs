@@ -4,7 +4,8 @@
 //! the request files a manager's `convoy --session …` writes, every half
 //! second whether or not the window is open, and answers each with a result
 //! file. Helpers start as chats, so their events — and their approvals —
-//! reach the window like any other chat's.
+//! reach the window like any other chat's. One asked for in a terminal is
+//! followed by what its agent's hooks report instead.
 //!
 //! Any other session asks the same way for its place in Convoy and its
 //! project's other sessions (`convoy_core::peers`), and what it writes to one
@@ -16,6 +17,7 @@ use convoy_core::helpers::{
     Tokens, Tracker,
 };
 use convoy_core::model::{ActivityKind, PublishMode, Session};
+use convoy_core::monitor::{read_status, AgentState};
 use convoy_core::peers::{self, Live, Mail, Mailbox};
 use convoy_core::planning::TaskInput;
 use serde_json::json;
@@ -35,12 +37,18 @@ const POLL: Duration = Duration::from_millis(500);
 const ECHO: Duration = Duration::from_secs(3);
 /// When a message that could not be handed over is tried again.
 const RETRY_MS: u64 = 20_000;
+/// The size of a terminal started with no window showing it.
+const COLUMNS: u16 = 160;
+const ROWS: u16 = 48;
 
 /// The secrets of running managers and what is known of their helpers.
 pub struct Helpers {
     tokens: Mutex<Tokens>,
     tracker: Mutex<Tracker>,
     mailbox: Mutex<Mailbox>,
+    /// Helpers started in a terminal, with the time of the last hook report
+    /// read of each, in milliseconds.
+    terminal: Mutex<HashMap<String, f64>>,
     /// The binary a manager runs: this one, re-entered in `--session` mode.
     bin: PathBuf,
 }
@@ -57,6 +65,7 @@ impl Helpers {
             tokens: Mutex::new(Tokens::default()),
             tracker: Mutex::new(Tracker::default()),
             mailbox: Mutex::new(Mailbox::default()),
+            terminal: Mutex::default(),
             bin,
         }
     }
@@ -95,6 +104,17 @@ impl Helpers {
             .lock()
             .map(|tracker| tracker.status(id, running))
             .unwrap_or(helpers::HelperStatus::Running)
+    }
+
+    /// A message is on its way to a terminal helper that had finished: it is
+    /// in a turn from now, so that waiting for it does not find the last one.
+    fn written_to(&self, id: &str) {
+        let terminal = self.terminal.lock().is_ok_and(|all| all.contains_key(id));
+        if let Ok(mut tracker) = self.tracker.lock() {
+            if terminal && !tracker.status(id, true).busy() {
+                tracker.reported(id, AgentState::Working);
+            }
+        }
     }
 
     fn last_text(&self, id: &str) -> Option<String> {
@@ -184,8 +204,45 @@ pub fn poll_once<R: Runtime>(app: &AppHandle<R>, tidy: bool) {
     if tidy {
         helpers::cleanup(&dir, std::time::SystemTime::now());
     }
+    poll_terminals(app, &workspace.storage.telemetry());
     for path in helpers::pending(&dir) {
         answer_file(app, &dir, &path);
+    }
+}
+
+/// A terminal helper sends no chat events: its agent's hooks say when it
+/// works, asks something or has finished.
+fn poll_terminals<R: Runtime>(app: &AppHandle<R>, root: &Path) {
+    let (Some(helpers), Some(terminals)) = (
+        app.try_state::<Helpers>(),
+        app.try_state::<Arc<Terminals>>(),
+    ) else {
+        return;
+    };
+    let followed: Vec<(String, f64)> = helpers
+        .terminal
+        .lock()
+        .map(|all| all.iter().map(|(id, at)| (id.clone(), *at)).collect())
+        .unwrap_or_default();
+    for (id, since) in followed {
+        // Shown as a chat since, its events say all this.
+        if !terminals.running(&id) {
+            continue;
+        }
+        let Some(status) = read_status(root, &id, since, helpers::now_ms() as f64) else {
+            continue;
+        };
+        if let Ok(mut all) = helpers.terminal.lock() {
+            all.insert(id.clone(), status.at);
+        }
+        let settled = helpers
+            .tracker
+            .lock()
+            .ok()
+            .and_then(|mut tracker| tracker.reported(&id, status.state));
+        if let Some(settled) = settled {
+            record_settled(app, &settled);
+        }
     }
 }
 
@@ -425,6 +482,7 @@ fn message<R: Runtime>(
         .map_err(|error| error.to_string())?;
     let said = if is_running(terminals, chats, id) {
         mailbox.put(mail).map_err(|error| error.to_string())?;
+        helpers.written_to(id);
         "Sent. A running agent gets it now, or once it can take a message."
     } else {
         workspace.act(|core| peers::leave(core, &mail))?;
@@ -444,6 +502,7 @@ fn message<R: Runtime>(
     if wake && !is_running(terminals, chats, id) {
         reopen(app, workspace, helpers, terminals, chats, &caller.id, id)
             .map_err(|error| format!("The message waits for it, but it did not open: {error}"))?;
+        helpers.written_to(id);
         return Ok("Opened, with your message.".into());
     }
     Ok(said.into())
@@ -646,10 +705,7 @@ fn resume<R: Runtime>(
         if session.parent_id.as_deref() == Some(caller.id.as_str()) {
             let running = children(core, &caller.id)
                 .iter()
-                .filter(|child| {
-                    alive.contains(&child.id)
-                        && helpers.status(&child.id, true) == helpers::HelperStatus::Running
-                })
+                .filter(|child| alive.contains(&child.id) && helpers.status(&child.id, true).busy())
                 .count();
             if running >= helpers::MAX_RUNNING {
                 return Err(convoy_core::ConvoyError::message(format!(
@@ -686,8 +742,8 @@ fn reopen<R: Runtime>(
         crate::commands::session::start_terminal(
             app,
             id,
-            160,
-            48,
+            COLUMNS,
+            ROWS,
             workspace,
             terminals,
             chats,
@@ -742,14 +798,14 @@ fn output_of(workspace: &Workspace, helpers: &Helpers, id: &str) -> Result<Strin
     text.ok_or_else(|| "This session has not answered yet.".to_string())
 }
 
-/// Creates the helper, gives it its worktree when asked, and starts it as a
-/// chat with the prompt as its first message.
+/// Creates the helper, gives it its worktree when asked, and starts it, as a
+/// chat or in a terminal, with the prompt as its first message.
 #[allow(clippy::too_many_arguments)]
 fn spawn_helper<R: Runtime>(
     app: &AppHandle<R>,
     workspace: &Workspace,
     helpers: &Helpers,
-    terminals: &Terminals,
+    terminals: &Arc<Terminals>,
     chats: &Arc<Chats>,
     caller: &convoy_core::model::Session,
     spawn: &helpers::Spawn,
@@ -761,8 +817,7 @@ fn spawn_helper<R: Runtime>(
         let running = children(core, &caller.id)
             .iter()
             .filter(|session| {
-                alive.contains(&session.id)
-                    && helpers.status(&session.id, true) == helpers::HelperStatus::Running
+                alive.contains(&session.id) && helpers.status(&session.id, true).busy()
             })
             .count();
         plan_spawn(core, caller, spawn, running)
@@ -792,7 +847,24 @@ fn spawn_helper<R: Runtime>(
     if let Ok(mut tracker) = helpers.tracker.lock() {
         tracker.track(&id, &caller.id);
     }
-    if let Err(error) = crate::chat::start_chat(app, &id, workspace, terminals, chats) {
+    let started = if plan.terminal {
+        if let Ok(mut all) = helpers.terminal.lock() {
+            all.insert(id.clone(), 0.0);
+        }
+        crate::commands::session::start_terminal(
+            app,
+            &id,
+            COLUMNS,
+            ROWS,
+            workspace,
+            terminals,
+            chats,
+            Some(helpers),
+        )
+    } else {
+        crate::chat::start_chat(app, &id, workspace, terminals, chats)
+    };
+    if let Err(error) = started {
         if let Ok(mut tracker) = helpers.tracker.lock() {
             tracker.ended(&id, Exit::Code(1));
         }
@@ -1061,6 +1133,80 @@ mod tests {
                 .any(|detail| detail == "Helper finished: Write the file"),
             "{details:?}"
         );
+    }
+
+    /// A helper in a terminal sends no chat events: what its hooks write says
+    /// that it asks something, goes on and has finished, and a message to it
+    /// starts the next turn.
+    #[test]
+    fn a_terminal_helper_is_followed_through_its_hooks() {
+        let world = world();
+        let workspace = world.app.state::<Workspace>();
+        workspace
+            .act(|core| {
+                core.save_settings(SettingsPatch {
+                    status_hooks: Some(true),
+                    ..Default::default()
+                })
+                .map(|_| ())
+            })
+            .unwrap();
+        *world.app.state::<FakeAgent>().0.lock().unwrap() =
+            ("/bin/sh".into(), vec!["-c".into(), "exec cat".into()]);
+        let spawned = ask(
+            &world,
+            &world.token,
+            Command::Spawn(Spawn {
+                agent: "claude".into(),
+                prompt: "Publish page.html".into(),
+                terminal: true,
+                ..Default::default()
+            }),
+        );
+        assert!(spawned.ok, "{:?}", spawned.error);
+        let child = spawned.value["id"].as_str().unwrap().to_string();
+        let terminals = world.app.state::<Arc<Terminals>>();
+        assert!(terminals.running(&child));
+        assert!(!world.app.state::<Arc<Chats>>().running(&child));
+
+        let status = || {
+            let command = Command::Status {
+                ids: vec![child.clone()],
+            };
+            ask(&world, &world.token, command).value[0]["status"].clone()
+        };
+        let output = convoy_core::telemetry::output_path(&world.storage.telemetry(), &child);
+        let report = |event: &str| {
+            // Reports are told apart by their time.
+            std::thread::sleep(Duration::from_millis(5));
+            let payload = json!({ "hook_event_name": event }).to_string();
+            convoy_core::telemetry::hook::run(&output, &mut payload.as_bytes());
+        };
+        assert_eq!(status(), "running");
+        report("PermissionRequest");
+        assert_eq!(status(), "waiting");
+        report("UserPromptSubmit");
+        assert_eq!(status(), "running");
+        report("Stop");
+        assert_eq!(status(), "done");
+
+        let sent = ask(
+            &world,
+            &world.token,
+            Command::Message {
+                id: child.clone(),
+                text: "Change the title".into(),
+                wake: true,
+            },
+        );
+        assert!(sent.ok, "{:?}", sent.error);
+        assert_eq!(status(), "running", "not the last turn's end");
+        report("Stop");
+        assert_eq!(status(), "done");
+
+        terminals.stop(&child);
+        until("the stop", || !terminals.running(&child));
+        assert_eq!(status(), "done");
     }
 
     /// Four helpers may run at once; a fifth waits its turn. A stopped one
@@ -1569,6 +1715,100 @@ mod tests {
 
     fn poll(app: &AppHandle<tauri::test::MockRuntime>) {
         poll_once(app, false);
+    }
+
+    /// A real Claude Code helper in a terminal has the artifact tools a chat
+    /// lacks, its hooks say when it is done, and its answer is read from its
+    /// transcript. Publishes nothing. In a folder Claude already trusts, with
+    /// a clean environment:
+    ///
+    ///     cargo build && CONVOY_REAL_FOLDER=… cargo test real_terminal_helper -- --ignored --nocapture
+    #[test]
+    #[ignore = "talks to the real Claude Code"]
+    fn real_terminal_helper_has_the_artifact_tools() {
+        use tauri::Listener;
+
+        let bin = std::env::current_exe()
+            .unwrap()
+            .ancestors()
+            .nth(2)
+            .unwrap()
+            .join("convoy-tauri");
+        assert!(bin.exists(), "run `cargo build` first: {}", bin.display());
+        let folder = std::env::var("CONVOY_REAL_FOLDER").expect("CONVOY_REAL_FOLDER");
+        let root = tempfile::tempdir().unwrap();
+        let storage = Storage::new(root.path().join("state"));
+        let manager = {
+            let mut core = CoreWorkspace::load(storage.workspace_file()).unwrap();
+            core.save_settings(SettingsPatch {
+                auto_trust: Some(false),
+                chat_view: Some(true),
+                claude_usage: Some(false),
+                ..Default::default()
+            })
+            .unwrap();
+            core.add_project(Path::new(&folder)).unwrap();
+            let project = core.state().projects[0].id.clone();
+            core.add_session(NewSession::new(project, Agent::Claude, "Lead"))
+                .unwrap();
+            core.state().sessions[0].id.clone()
+        };
+        let app = tauri::test::mock_app();
+        app.manage(Workspace::at(storage.clone()));
+        app.manage(Arc::new(Terminals::new()));
+        app.manage(Arc::new(Chats::new()));
+        app.manage(Helpers::with_bin(bin));
+        let screen = Arc::new(Mutex::new(String::new()));
+        {
+            let screen = screen.clone();
+            app.handle().listen("terminal:data", move |event| {
+                let payload: serde_json::Value = serde_json::from_str(event.payload()).unwrap();
+                let data = payload["data"].as_str().unwrap_or_default();
+                screen.lock().unwrap().push_str(data);
+            });
+        }
+        let token = app
+            .state::<Helpers>()
+            .launch_for(&app.state::<Workspace>(), &manager)
+            .unwrap()
+            .token;
+        let world = World {
+            _root: root,
+            app,
+            storage,
+            manager,
+            token,
+        };
+        let spawned = ask(
+            &world,
+            &world.token,
+            Command::Spawn(Spawn {
+                agent: "claude".into(),
+                model: Some("sonnet".into()),
+                terminal: true,
+                prompt: "Do not call any tool and publish nothing. Look at the names of your tools, those not loaded yet included. If one of them publishes a claude.ai artifact, reply with exactly: ARTIFACTS YES <its name>. Otherwise reply with exactly: ARTIFACTS NO.".into(),
+                ..Default::default()
+            }),
+        );
+        assert!(spawned.ok, "{:?}", spawned.error);
+        let child = spawned.value["id"].as_str().unwrap().to_string();
+        let deadline = Instant::now() + Duration::from_secs(150);
+        let status = loop {
+            let ids = vec![child.clone()];
+            let answer = ask(&world, &world.token, Command::Status { ids });
+            let status = answer.value[0]["status"].as_str().unwrap().to_string();
+            if status != "running" || Instant::now() > deadline {
+                break status;
+            }
+            std::thread::sleep(Duration::from_millis(300));
+        };
+        let output = ask(&world, &world.token, Command::Output { id: child.clone() });
+        world.app.state::<Arc<Terminals>>().stop(&child);
+        let shown = convoy_core::history::plain(&screen.lock().unwrap());
+        println!("{status}: {:?}", output.value["text"]);
+        assert_eq!(status, "done", "{shown}");
+        let text = output.value["text"].as_str().unwrap_or_default();
+        assert!(text.contains("ARTIFACTS YES"), "{text}\n{shown}");
     }
 
     /// The real thing, once: a Claude manager in a chat starts a Codex helper

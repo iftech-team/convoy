@@ -139,6 +139,12 @@ off. There is nothing to choose per session (`convoy-core::peers`).
   `start_helper`, `wait_for_helpers`, `create_task`. The server speaks for one
   session, with a secret made at each launch; it reaches that session's project
   only.
+- **Artifacts from a chat**: Claude Code offers its artifact tools in a terminal
+  only, never in the headless mode a chat runs in. `start_helper` with
+  `terminal` starts a Claude helper in its own terminal, followed through its
+  status hooks, and a Claude chat is told to publish through one. It needs a
+  claude.ai login. A helper that asks for a permission is reported as
+  `waiting`.
 - **In a terminal** an ACP agent is given servers only where Convoy knows how
   (`acp_agents::hand_over`). opencode takes them in `OPENCODE_CONFIG_CONTENT`, run
   with `--standalone` because its shared background server would not see that,

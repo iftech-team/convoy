@@ -7,7 +7,7 @@
 //! allows by hand and which reaches every project.
 
 use crate::helpers::cli::{ask, final_statuses, Context, Failure, Timing};
-use crate::helpers::{Command, HelperView, Spawn};
+use crate::helpers::{Command, HelperStatus, HelperView, Spawn};
 use crate::mcp::Forward;
 use crate::provider::mcp::SessionServer;
 use serde_json::{json, Value};
@@ -81,12 +81,13 @@ pub fn tools() -> Value {
                 "title": text("A short title."),
                 "model": text("A model of that agent; its default when left out."),
                 "own_worktree": {"type": "boolean", "description": "Give it its own git worktree and branch. Set it when it edits files."},
+                "terminal": {"type": "boolean", "description": "Run it in its own terminal instead of as a chat. Claude only. Set it for what Claude Code does only there, such as publishing an artifact."},
             }), &["prompt", "agent"]),
             "annotations": act,
         },
         {
             "name": "wait_for_helpers",
-            "description": "Waits until these helpers finish their turn, and gives each one's status and answer. Call it again for one still running.",
+            "description": "Waits until these helpers finish their turn, and gives each one's status and answer. Call it again for one still running. One that is waiting asks the person something in its own session: tell them.",
             "inputSchema": object(json!({
                 "ids": {"type": "array", "items": {"type": "string"}, "minItems": 1},
                 "seconds": {"type": "integer", "minimum": 1, "maximum": MAX_WAIT},
@@ -175,7 +176,8 @@ impl Session {
                     .map(|view| {
                         let mut item =
                             json!({"id": view.id, "title": view.title, "status": view.status});
-                        if view.status != crate::helpers::HelperStatus::Timeout {
+                        // What it said before is no answer while it works.
+                        if !matches!(view.status, HelperStatus::Timeout | HelperStatus::Waiting) {
                             if let Ok(answer) = self.answer_of(&view.id) {
                                 item["answer"] = answer;
                             }
@@ -223,6 +225,7 @@ impl Forward for Session {
                     title: string(&args, "title"),
                     model: string(&args, "model"),
                     worktree_auto: yes(&args, "own_worktree"),
+                    terminal: yes(&args, "terminal"),
                     ..Default::default()
                 }),
                 self.timing.spawn,

@@ -18,6 +18,7 @@ pub mod cli;
 
 use crate::chat::ChatEvent;
 use crate::json::utf16_len;
+use crate::monitor::AgentState;
 use crate::patterns::MODEL;
 use crate::workspace::model::{Agent, Session, TaskStatus};
 use crate::workspace::{NewSession, Workspace};
@@ -152,6 +153,10 @@ pub struct Spawn {
     /// A worktree on a branch named after the title.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub worktree_auto: bool,
+    /// Runs in the agent's own terminal instead of as a chat: some of what
+    /// Claude Code can do, such as publishing artifacts, it does only there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub terminal: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub prompt: String,
@@ -226,8 +231,10 @@ impl Response {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum HelperStatus {
-    /// Working on its turn, or waiting for an approval.
+    /// Working on its turn, or, in a chat, waiting for an approval.
     Running,
+    /// Asks the person something in its terminal, and goes on once answered.
+    Waiting,
     /// Its turn ended without an error.
     Done,
     /// Its turn ended with an error, or its process failed.
@@ -242,6 +249,7 @@ impl HelperStatus {
     pub fn as_str(self) -> &'static str {
         match self {
             HelperStatus::Running => "running",
+            HelperStatus::Waiting => "waiting",
             HelperStatus::Done => "done",
             HelperStatus::Failed => "failed",
             HelperStatus::Stopped => "stopped",
@@ -252,6 +260,11 @@ impl HelperStatus {
     /// Whether `wait` stops waiting for it.
     pub fn settled(self) -> bool {
         self != HelperStatus::Running
+    }
+
+    /// Whether it is in the middle of a turn, and counts against the limit.
+    pub fn busy(self) -> bool {
+        matches!(self, HelperStatus::Running | HelperStatus::Waiting)
     }
 }
 
@@ -574,6 +587,8 @@ pub struct HelperPlan {
     pub session: NewSession,
     /// A branch for its own worktree, when asked for one.
     pub branch: Option<String>,
+    /// Whether it runs in a terminal rather than as a chat.
+    pub terminal: bool,
 }
 
 /// A manager's helpers, in the order they were started.
@@ -666,6 +681,18 @@ pub fn plan_spawn(
     let (agent, acp_agent, provider_profile) =
         crate::provider::api::resolve_key(&workspace.state().profiles, spawn.agent.trim())
             .map_err(|_| ConvoyError::message("Unknown agent. Use claude, codex or acp:<id>."))?;
+    if spawn.terminal {
+        // Without its hooks nothing says when a terminal's turn is over, and
+        // whoever waits for the helper would wait for ever.
+        ensure!(
+            agent == Agent::Claude,
+            "Only a claude helper can run in a terminal."
+        );
+        ensure!(
+            workspace.settings().status_hooks,
+            "A terminal helper needs Claude Code's status hooks. They are turned off in Convoy's settings."
+        );
+    }
     let prompt = spawn.prompt.trim();
     ensure!(!prompt.is_empty(), "Give the helper a prompt.");
     ensure!(
@@ -720,10 +747,11 @@ pub fn plan_spawn(
         parent: caller.id.clone(),
         session,
         branch,
+        terminal: spawn.terminal,
     })
 }
 
-/// Creates the helper's session: shown as a chat, under its manager. Returns
+/// Creates the helper's session: under its manager, shown as it runs. Returns
 /// its id. The worktree and the start are the caller's.
 pub fn create_helper(workspace: &mut Workspace, plan: &HelperPlan) -> Result<String> {
     let before: Vec<String> = workspace
@@ -743,6 +771,7 @@ pub fn create_helper(workspace: &mut Workspace, plan: &HelperPlan) -> Result<Str
         .ok_or_else(|| ConvoyError::message("Session not found."))?;
     let parent = plan.parent.clone();
     let child = id.clone();
+    let view = if plan.terminal { "terminal" } else { "chat" };
     workspace.update(move |state| {
         let session = state
             .sessions
@@ -750,7 +779,7 @@ pub fn create_helper(workspace: &mut Workspace, plan: &HelperPlan) -> Result<Str
             .find(|session| session.id == child)
             .ok_or_else(|| ConvoyError::message("Session not found."))?;
         session.parent_id = Some(parent);
-        session.view = Some("chat".into());
+        session.view = Some(view.into());
         Ok(())
     })?;
     Ok(id)
@@ -951,6 +980,8 @@ pub enum Exit {
 pub struct Tracked {
     pub parent: String,
     pub in_turn: bool,
+    /// Asks the person something in its terminal.
+    pub waiting: bool,
     pub turns: u32,
     pub error: Option<String>,
     pub exit: Option<Exit>,
@@ -997,6 +1028,7 @@ impl Tracker {
         match event {
             ChatEvent::TurnStarted => {
                 tracked.in_turn = true;
+                tracked.waiting = false;
                 tracked.error = None;
                 None
             }
@@ -1007,6 +1039,7 @@ impl Tracker {
             ChatEvent::TurnEnded { error, .. } => {
                 let was = tracked.in_turn;
                 tracked.in_turn = false;
+                tracked.waiting = false;
                 tracked.turns += 1;
                 tracked.error = error.clone();
                 was.then(|| Settled {
@@ -1023,6 +1056,29 @@ impl Tracker {
         }
     }
 
+    /// What a terminal helper's own hooks say of it: no chat events come from
+    /// a terminal. Returns what [`Tracker::observe`] would.
+    pub fn reported(&mut self, child: &str, state: AgentState) -> Option<Settled> {
+        match state {
+            AgentState::Working => self.observe(child, &ChatEvent::TurnStarted),
+            AgentState::Done => self.observe(
+                child,
+                &ChatEvent::TurnEnded {
+                    usage: Default::default(),
+                    error: None,
+                },
+            ),
+            AgentState::Waiting => {
+                let tracked = self.children.get_mut(child)?;
+                tracked.in_turn = true;
+                tracked.waiting = true;
+                None
+            }
+            // Before its first turn, and as it closes: neither ends a turn.
+            AgentState::Idle | AgentState::Ended => None,
+        }
+    }
+
     /// The helper's process ended. Returns its standing when that is news:
     /// a process that ends mid-turn ends the turn with it.
     pub fn ended(&mut self, child: &str, exit: Exit) -> Option<Settled> {
@@ -1030,6 +1086,7 @@ impl Tracker {
         let was = tracked.in_turn;
         tracked.exit = Some(exit);
         tracked.in_turn = false;
+        tracked.waiting = false;
         // Ended mid-turn: the turn ends with the process, as the exit says.
         if was {
             match exit {
@@ -1068,7 +1125,11 @@ impl Tracker {
 /// process afterwards; otherwise the exit decides.
 pub fn status_of(tracked: &Tracked) -> HelperStatus {
     if tracked.in_turn {
-        return HelperStatus::Running;
+        return if tracked.waiting {
+            HelperStatus::Waiting
+        } else {
+            HelperStatus::Running
+        };
     }
     if tracked.turns > 0 {
         return if tracked.error.is_some() {
@@ -1124,8 +1185,8 @@ pub fn instructions(platform: crate::Platform) -> String {
     };
     format!(
         "You are a manager session in Convoy. You can hand work to helper sessions: other coding agents working in this same project, each with its own conversation. Run these from your shell:\n\
-         - {bin} --session spawn --agent codex|claude --prompt \"<task>\" [--title <t>] [--model <m>] [--effort <e>] [--worktree-auto | --worktree <branch>] [--skill <name>]  → prints the helper's id. --prompt @file reads the prompt from a file. --worktree-auto gives the helper its own git worktree and branch, so parallel helpers never edit the same files. --skill attaches a skill from Convoy's library by name.\n\
-         - {bin} --session wait <id> [<id>…] [--timeout 90]  → blocks until each helper finishes its turn; prints one JSON line per helper with status done, failed, stopped or timeout. On timeout, run it again.\n\
+         - {bin} --session spawn --agent codex|claude --prompt \"<task>\" [--title <t>] [--model <m>] [--effort <e>] [--worktree-auto | --worktree <branch>] [--skill <name>] [--terminal]  → prints the helper's id. --prompt @file reads the prompt from a file. --worktree-auto gives the helper its own git worktree and branch, so parallel helpers never edit the same files. --skill attaches a skill from Convoy's library by name. --terminal runs a claude helper in its own terminal.\n\
+         - {bin} --session wait <id> [<id>…] [--timeout 90]  → blocks until each helper finishes its turn; prints one JSON line per helper with status done, failed, stopped, waiting or timeout. On timeout, run it again. waiting: it asks the person something in its terminal; tell them.\n\
          - {bin} --session output <id>  → prints the helper's final answer.\n\
          - {bin} --session list  → your helpers and their status.\n\
          At most {MAX_RUNNING} helpers run at once. Give each one a complete, self-contained task: it sees nothing of this conversation. Spawn, then wait, then read the output, then check the work yourself. Example:\n\

@@ -307,3 +307,45 @@ fn helpers_and_disconnected_sessions_start_nothing() {
     assert!(!connected(&world.workspace, &me));
     assert!(!may_delegate(&world.workspace, &me));
 }
+
+/// Only a Claude chat that can start a terminal helper is told to publish
+/// through one: a terminal has the tools itself, and nobody else could.
+#[test]
+fn a_claude_chat_publishes_artifacts_through_a_terminal_helper() {
+    let mut world = world();
+    let id = world.started("Builder").id;
+    let told = |world: &World, id: &str| {
+        let session = world.workspace.session(id).unwrap().clone();
+        instructions(&world.workspace, &session)
+            .unwrap()
+            .contains("artifact")
+    };
+    let patch = |world: &mut World, hooks: bool| {
+        world
+            .workspace
+            .save_settings(SettingsPatch {
+                chat_view: Some(true),
+                status_hooks: Some(hooks),
+                ..Default::default()
+            })
+            .unwrap();
+    };
+    patch(&mut world, true);
+    world.edit(&id, |session| session.view = Some("terminal".into()));
+    assert!(!told(&world, &id), "a terminal has them");
+    world.edit(&id, |session| session.view = Some("chat".into()));
+    assert!(told(&world, &id));
+    patch(&mut world, false);
+    assert!(
+        !told(&world, &id),
+        "a terminal helper could not be followed"
+    );
+    patch(&mut world, true);
+    world.edit(&id, |session| session.agent = Agent::Codex);
+    assert!(!told(&world, &id));
+    world.edit(&id, |session| {
+        session.agent = Agent::Claude;
+        session.parent_id = Some("lead".into());
+    });
+    assert!(!told(&world, &id), "a helper starts none");
+}

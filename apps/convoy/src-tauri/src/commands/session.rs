@@ -411,21 +411,33 @@ pub fn start_terminal<R: tauri::Runtime>(
             helpers.revoke(id);
         }
     };
-    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
     let storage = workspace.storage.clone();
     let manager = helpers.and_then(|helpers| helpers.launch_for(workspace, id));
+    // The same binary either way, but for a test, which is not Convoy itself.
+    let executable = match &manager {
+        Some(launch) => launch.bin.clone(),
+        None => std::env::current_exe().map_err(|error| error.to_string())?,
+    };
     let plan = workspace
         .act(|workspace| plan_launch_with(workspace, &storage, id, &executable, manager.as_ref()))
         .inspect_err(|_| revoke())?;
 
     let env: Vec<(String, String)> = plan.env.clone().into_iter().collect();
+    #[allow(unused_mut)]
+    let (mut program, mut args) = (plan.spec.file.clone(), plan.spec.args.clone());
+    #[cfg(test)]
+    if let Some(fake) = tauri::Manager::try_state::<crate::chat::FakeAgent>(app) {
+        if let Ok(fake) = fake.0.lock() {
+            (program, args) = fake.clone();
+        }
+    }
     crate::pty::start(
         terminals,
         app,
         Launch {
             id,
-            program: &plan.spec.file,
-            args: &plan.spec.args,
+            program: &program,
+            args: &args,
             cwd: &plan.directory,
             env: &env,
             cols,
