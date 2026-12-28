@@ -12,6 +12,7 @@ import { agentIcon, icons } from "./icons.js";
 import { acpAgent } from "./agents.js";
 import { button, escape, plural } from "./ui.js";
 import { state } from "./state.js";
+import { limitsBlock } from "./views.js";
 import { language, t } from "./i18n.js";
 
 export const RANGES = [7, 30, 90];
@@ -303,15 +304,14 @@ export function usageView() {
   const view = state.usageView;
   const data = view.data;
   const head = `
-    <div class="home__head">
-      <h1 class="home__greeting">${escape(t("Usage"))}</h1>
-      <span class="home__summary">${escape(t("From Claude Code, Codex and Antigravity on this computer"))}</span>
+    <div class="page__head">
+      <h1>${escape(t("Usage"))}</h1>
       <span class="section__spacer"></span>
-      ${button({ label: t("Usage prices…"), icon: "gear", data: { "settings-open": "Usage prices" } })}
-      ${button({ label: t("Home"), icon: "home", action: "home" })}
-    </div>`;
+      ${button({ label: t("Prices…"), icon: "gear", kind: "quiet", data: { "settings-open": "Usage prices" } })}
+    </div>
+    <div class="usage-limits">${limitsBlock("Claude", "claude", state.limits?.claude, state.limits?.loading)}${limitsBlock("Codex", "codex", state.limits?.codex, state.limits?.loading)}</div>`;
   if (!data) {
-    return `<div class="home usage" data-scroll="usage">${head}${filters(view)}
+    return `<div class="page usage" data-scroll="usage">${head}${filters(view)}
       <div class="usage-empty">${view.error ? escape(view.error) : `<span class="usage-spinner"></span>${escape(t("Reading transcripts… The first time can take a moment."))}`}</div></div>`;
   }
   // ACP agents share the third series; it shows when one has usage.
@@ -334,7 +334,7 @@ export function usageView() {
     : `
       <div class="usage-tiles">
         ${tile(t("Total tokens"), compact(data.total), t("{input} in · {output} out · {cache} cache", { input: compact(data.tokens.input), output: compact(data.tokens.output), cache: compact(data.tokens.cache_read + data.tokens.cache_write) }))}
-        ${tile(t("Estimated cost"), money(data.cost), priceNote, `<span class="usage-badge">${escape(t("estimate"))}</span>`)}
+        ${tile(t("Estimated cost"), money(data.cost), priceNote, ``)}
         ${tile(t("Active days"), t("{count} of {days}", { count: data.active_days, days: data.days.length }), plural(data.tokens.requests, "request"))}
         ${tile(t("Top model"), top?.model ?? "—", top ? t("{share}% of tokens", { share: Math.round((top.total / data.total) * 100) }) : "")}
       </div>
@@ -350,7 +350,7 @@ export function usageView() {
       </div>
       ${card(t("By model"), modelTable(data.models), "", t("Costs are estimates from the price table in Settings. Input is what was neither read from nor written to the cache; reasoning is part of output."))}`;
   return `
-    <div class="home usage${view.loading ? " usage--refreshing" : ""}" data-scroll="usage">
+    <div class="page usage${view.loading ? " usage--refreshing" : ""}" data-scroll="usage">
       ${head}
       ${filters(view)}
       ${data.prices_error ? `<div class="usage-notice">${icons.warn}<span>${escape(data.prices_error)} ${escape(t("Using the default prices."))}</span></div>` : ""}

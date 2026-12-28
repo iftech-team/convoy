@@ -89,38 +89,24 @@ export function helperOf(id) {
     </div>`;
 }
 
-/// The header's helpers button, for a manager shown as a terminal.
-export function helpersButton(id) {
+/// The panel's list of them: each helper, where it stands, and a way in.
+export function helpersList(id) {
   const list = helpersOf(id);
-  if (!list.length) return "";
-  const busy = busyCount(list);
-  return `
-    <button class="bar-helpers" data-action="helpers-menu" title="${escape(helpersSummary(id))}" aria-haspopup="menu">
-      ${icons.helpers}<span>${escape(plural(list.length, "helper"))}</span>${busy ? '<span class="dot dot--running"></span>' : ""}
-    </button>`;
-}
-
-/// The menu that button opens: each helper, where it stands, and a way in.
-export function helpersMenu(id, anchor) {
-  const list = helpersOf(id);
-  return `
-    <div class="scrim scrim--clear" data-dismiss="1">
-      <div class="menu menu--anchored helpers-menu" role="menu" style="${anchor}">
-        <div class="helpers-menu__label">${escape(t("Helpers"))}</div>
-        ${list
-          .map((item) => {
-            const tone = helperState(item);
-            return `
-              <button class="menu__item helpers-menu__item" role="menuitem" data-open="${escape(item.id)}">
-                <span class="dot dot--${dot(tone)}"></span>
-                ${agentIcon(item.agent, 12)}
-                <span class="helpers-menu__title">${escape(item.title)}</span>
-                <span class="menu__hint">${escape(t(label(tone)))}</span>
+  return `<h3>${escape(t("Helpers"))}</h3>
+    ${
+      list.length
+        ? `<div class="tools__box">${list
+            .map((item) => {
+              const tone = helperState(item);
+              return `<button class="line-row" data-open="${escape(item.id)}">
+                <span class="dot dot--${dot(tone)}"></span>${agentIcon(item.agent, 12)}
+                <span class="line-row__title">${escape(item.title)}</span>
+                <span class="tools__says">${escape(t(label(tone)))}</span>
               </button>`;
-          })
-          .join("")}
-      </div>
-    </div>`;
+            })
+            .join("")}</div>`
+        : `<p class="tools__note">${escape(t("None right now. The agent calls helpers itself when a task is large."))}</p>`
+    }`;
 }
 
 /// An activity row about a helper, as its manager records it.

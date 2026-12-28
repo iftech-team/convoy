@@ -50,6 +50,7 @@ pub mod session;
 pub mod shortcuts;
 pub mod skills;
 pub mod stage;
+pub mod stage_agent;
 pub mod stage_time;
 pub mod storage;
 pub mod task_docs;

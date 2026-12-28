@@ -1177,3 +1177,94 @@ fn a_pull_request_that_needs_work_goes_back_to_the_builder_within_the_rounds() {
     };
     assert!(reason.starts_with("The pull request still fails"));
 }
+
+fn stage(agent: Agent, model: &str, effort: &str) -> Option<convoy_core::stage_agent::StageAgent> {
+    Some(convoy_core::stage_agent::StageAgent {
+        agent,
+        acp_agent: None,
+        profile_id: None,
+        model: Some(model.into()),
+        effort: Some(effort.into()),
+    })
+}
+
+#[test]
+fn each_stage_runs_on_the_agent_and_model_named_for_it() {
+    let (_fixture, mut workspace, project, id) = setup(ProjectPatch::default());
+    // Nothing named: the builder plans, and the other agent reviews.
+    let of = |workspace: &Workspace, role| {
+        let who = convoy_core::stage_agent::of_task(workspace, &task(workspace), role);
+        (who.agent, who.model)
+    };
+    assert_eq!(of(&workspace, Role::Plan), (Agent::Claude, None));
+    assert_eq!(of(&workspace, Role::Review), (Agent::Codex, None));
+
+    workspace
+        .set_project_stage(&project, Role::Plan, stage(Agent::Codex, "gpt-5", "high"))
+        .unwrap();
+    workspace
+        .set_project_stage(&project, Role::Review, stage(Agent::Claude, "opus", "high"))
+        .unwrap();
+    let planner = plan::begin(&mut workspace, &context(), &id).unwrap();
+    let planner = workspace.session(&planner).unwrap();
+    assert_eq!(planner.agent, Agent::Codex);
+    assert_eq!(planner.model.as_deref(), Some("gpt-5"));
+    assert_eq!(planner.effort.as_deref(), Some("high"));
+    assert_eq!(planner.permission_mode, None, "plan mode is Claude's");
+    assert_eq!(
+        workspace.project(&project).unwrap().review_agent,
+        Some(Agent::Claude)
+    );
+
+    // The task says otherwise, then follows its project again.
+    workspace
+        .set_task_stage(&id, Role::Review, stage(Agent::Codex, "gpt-5-mini", ""))
+        .unwrap();
+    assert_eq!(
+        of(&workspace, Role::Review),
+        (Agent::Codex, Some("gpt-5-mini".into()))
+    );
+    workspace.set_task_stage(&id, Role::Review, None).unwrap();
+    assert_eq!(
+        of(&workspace, Role::Review),
+        (Agent::Claude, Some("opus".into()))
+    );
+
+    // Another reviewer named the old way does not inherit the model.
+    workspace
+        .edit_project(
+            &project,
+            ProjectPatch {
+                review_agent: Some("codex".into()),
+                ..ProjectPatch::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(of(&workspace, Role::Review), (Agent::Codex, None));
+}
+
+#[test]
+fn a_new_task_builds_as_its_project_does() {
+    let (_fixture, mut workspace, project, _) = setup(ProjectPatch::default());
+    workspace
+        .set_project_stage(&project, Role::Build, stage(Agent::Claude, "sonnet", "low"))
+        .unwrap();
+    let state = workspace
+        .save_task(TaskInput {
+            id: None,
+            project_id: project,
+            spec_id: None,
+            title: "Another".into(),
+            details: String::new(),
+            findings: String::new(),
+            agent: Agent::Claude,
+            acp_agent: None,
+            mode: PublishMode::None,
+            auto_review: false,
+            skills: None,
+        })
+        .unwrap();
+    let made = state.tasks.last().unwrap();
+    assert_eq!(made.model.as_deref(), Some("sonnet"));
+    assert_eq!(made.effort.as_deref(), Some("low"));
+}

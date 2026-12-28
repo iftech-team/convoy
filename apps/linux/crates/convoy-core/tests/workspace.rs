@@ -107,3 +107,31 @@ fn a_recovery_session_is_fresh_but_keeps_its_folder() {
     assert_eq!(fresh.prompt, "");
     assert_eq!(fresh.owns_worktree, Some(false));
 }
+
+#[test]
+fn a_note_reaches_the_agent_with_its_first_message_or_when_it_is_resumed() {
+    let fixture = fixture();
+    let (mut workspace, project) = fixture.with_project();
+    let mut session = new_session(&project, Agent::Claude, "Build it");
+    session.prompt = "Do the task".into();
+    workspace.add_session(session).unwrap();
+    let id = workspace.state().sessions[0].id.clone();
+
+    workspace.add_note(&id, " Mind the tests ").unwrap();
+    let session = &workspace.state().sessions[0];
+    assert!(session.prompt.starts_with("Do the task"));
+    assert!(session.prompt.ends_with("Mind the tests"));
+
+    workspace
+        .update(|state| {
+            state.sessions[0].started = true;
+            Ok(())
+        })
+        .unwrap();
+    workspace.add_note(&id, "One").unwrap();
+    workspace.add_note(&id, "Two").unwrap();
+    assert_eq!(
+        workspace.state().sessions[0].resume_prompt.as_deref(),
+        Some("One\n\nTwo")
+    );
+}

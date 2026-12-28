@@ -29,10 +29,10 @@ function fileList(files) {
     .join("")}</ul>`;
 }
 
-export function turnsDialog(dialog) {
+export function turnsBody(dialog) {
   const rows = dialog.turns ?? [];
   const opened = dialog.opened;
-  const body = dialog.loading
+  return dialog.loading
     ? `<p class="modal__hint">${escape(t("Reading checkpoints…"))}</p>`
     : !dialog.available
       ? `<p class="modal__hint">${escape(t("This session's folder is not in a Git repository, so it keeps no checkpoints."))}</p>`
@@ -55,16 +55,9 @@ export function turnsDialog(dialog) {
               </div>`;
             })
             .join("")}</div>`;
-  return modal({
-    title: t("Checkpoints"),
-    hint: t("{title} · the folder between the agent's turns. Going back rewrites files only: the index, commits and ignored files such as .env stay as they are.", { title: dialog.title }),
-    wide: true,
-    body,
-    foot: `
-      ${dialog.available ? button({ label: t("Take a checkpoint now"), action: "turn-record" }) : ""}
-      ${button({ label: t("Close"), data: { dismiss: "1" } })}`,
-  });
 }
+
+export const turnsFoot = (dialog) => (dialog.available ? button({ label: t("Take a checkpoint now"), action: "turn-record" }) : "");
 
 export function turnBackDialog(dialog) {
   return modal({
@@ -73,7 +66,7 @@ export function turnBackDialog(dialog) {
     wide: true,
     body: dialog.changes ? fileList(dialog.changes.files) : `<p class="modal__hint">${escape(t("Reading…"))}</p>`,
     foot: `
-      ${button({ label: t("Cancel"), action: "turns-reopen" })}
+      ${button({ label: t("Cancel"), kind: "quiet", action: "turns-reopen" })}
       ${button({ label: t("Go back"), action: "turn-back-confirm", kind: "danger-solid", disabled: !dialog.changes?.files?.length })}`,
   });
 }
@@ -81,7 +74,7 @@ export function turnBackDialog(dialog) {
 export function installTurns({ render, openModal }) {
   async function load(dialog) {
     const result = await attempt("turns_list", { id: dialog.id });
-    if (state.dialog !== dialog) return;
+    if (state.beside?.turns !== dialog) return;
     dialog.loading = false;
     if (!result.ok) {
       toast(result.error, "error");
@@ -100,16 +93,18 @@ export function installTurns({ render, openModal }) {
     render();
   }
 
+  /// What the panel's tab shows, being read.
   function open(session) {
-    const dialog = { kind: "turns", id: session.id, title: session.title, loading: true, turns: [] };
-    openModal(dialog);
-    load(dialog);
+    const shown = { id: session.id, title: session.title, loading: true, turns: [] };
+    // Once the panel holds it.
+    queueMicrotask(() => load(shown));
+    return shown;
   }
 
   async function onClick(target) {
     const data = target.dataset ?? {};
-    const dialog = state.dialog;
-    if (!dialog || (dialog.kind !== "turns" && dialog.kind !== "turn-back")) return false;
+    const dialog = state.dialog?.kind === "turn-back" ? state.dialog : state.beside?.turns;
+    if (!dialog || !/^turns?-/.test(data.action ?? "")) return false;
     switch (data.action) {
       case "turn-open": {
         const number = Number(data.turn);
@@ -121,7 +116,7 @@ export function installTurns({ render, openModal }) {
         dialog.changes = null;
         render();
         const changes = await call("turn_diff", { id: dialog.id, from: Number(data.from), to: number });
-        if (state.dialog === dialog && dialog.opened === number) {
+        if (state.beside?.turns === dialog && dialog.opened === number) {
           dialog.changes = changes ?? { files: [], patch: "" };
           render();
         }
@@ -138,7 +133,7 @@ export function installTurns({ render, openModal }) {
       }
       case "turn-back": {
         const number = Number(data.turn);
-        const back = { kind: "turn-back", id: dialog.id, title: dialog.title, number, changes: null, from: dialog };
+        const back = { kind: "turn-back", id: dialog.id, title: dialog.title, number, changes: null };
         openModal(back);
         // What going back changes: the checkpoint against the folder now.
         const changes = await call("turn_diff", { id: dialog.id, from: number, to: null });
@@ -149,8 +144,8 @@ export function installTurns({ render, openModal }) {
         return true;
       }
       case "turns-reopen": {
-        open({ id: dialog.id, title: dialog.title });
-        return true;
+        state.dialog = null;
+        return render(), true;
       }
       case "turn-back-confirm": {
         const result = await attempt("turn_restore", { id: dialog.id, number: dialog.number });
@@ -159,7 +154,9 @@ export function installTurns({ render, openModal }) {
           return true;
         }
         toast(t("The folder is back at checkpoint {number}.", { number: dialog.number }));
-        open({ id: dialog.id, title: dialog.title });
+        state.dialog = null;
+        if (state.beside?.turns) load(state.beside.turns);
+        render();
         return true;
       }
       default:

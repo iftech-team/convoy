@@ -159,21 +159,19 @@ pub fn begin(
     }
     std::fs::create_dir_all(stage::dir(workspace))?;
     let file = stage::file(workspace, Stage::Pr, &run);
+    let who = crate::stage_agent::of_task(workspace, &task, Role::Pr);
     let mut input = NewSession::new(
         task.project_id.clone(),
-        task.agent,
+        who.agent,
         head(&format!("PR: {}", task.title), 200).to_string(),
     );
-    input.acp_agent = task.acp_agent.clone();
     input.prompt = brief(workspace, &task, &file)?;
-    input.model = task.model.clone().unwrap_or_default();
-    input.effort = task.effort.clone().unwrap_or_default();
-    input.profile_id = task.profile_id.clone();
+    who.give(&mut input);
     input.directory_of = task
         .session_id
         .clone()
         .filter(|id| workspace.session(id).is_ok());
-    input.skills = context.skills(&task.project_id, task.agent, Role::Pr);
+    input.skills = context.skills(&task.project_id, input.agent, Role::Pr);
     let session = workspace
         .add_session(input)?
         .sessions

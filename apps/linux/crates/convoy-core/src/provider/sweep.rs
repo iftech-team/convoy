@@ -1123,6 +1123,7 @@ mod tests {
             convoy_publishes: None,
             pr_cli: None,
             qa_environment: None,
+            stages: Default::default(),
             unknown: Default::default(),
         });
         let import = |id: &str, at: f64| Import {

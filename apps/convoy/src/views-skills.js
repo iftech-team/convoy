@@ -271,7 +271,7 @@ export function skillImport(dialog) {
       )}`,
     note: escape(t("Each becomes a Convoy skill, given to Claude Code and Codex alike. A skill imported before is refreshed with the new text and these choices.")),
     foot: `
-      ${button({ label: t("Cancel"), data: { dismiss: "1" } })}
+      ${button({ label: t("Cancel"), kind: "quiet", data: { dismiss: "1" } })}
       ${button({
         label: dialog.busy ? t("Importing…") : dialog.picked.length ? t("Import {count}", { count: dialog.picked.length }) : t("Import"),
         data: { skill: "import-run" },
@@ -339,7 +339,7 @@ export function skillEditor(dialog) {
       </div>`,
     note: escape(t("A change applies to each session the next time it starts.")),
     foot: `
-      ${button({ label: t("Cancel"), data: { dismiss: "1" } })}
+      ${button({ label: t("Cancel"), kind: "quiet", data: { dismiss: "1" } })}
       ${button({ label: dialog.busy ? t("Saving…") : dialog.id ? t("Save") : t("Create skill"), data: { skill: "save" }, kind: "primary", disabled: !!dialog.busy })}`,
   });
 }
@@ -371,45 +371,20 @@ export function skillPicker(picked, agent, projectId) {
     </div>`;
 }
 
-// -------------------------------------------------------- session chip --
-
-/// "2 skills", for a session's composer or terminal header.
-export function skillsChip(id, where = "bar") {
-  const item = state.sessions.find((entry) => entry.id === id) ?? state.allSessions.find((entry) => entry.id === id);
-  if (!item) return "";
-  const count = (item.skills ?? []).filter((skill) => findSkill(skill)).length;
-  const label = plural(count, "skill");
-  return `<button class="skills-chip skills-chip--${where}${count ? "" : " skills-chip--none"}" data-action="skills-menu" data-skills-session="${escape(id)}"
-                  aria-haspopup="menu" title="${escape(t("Skills for this session"))}">${icons.book}<span>${escape(label)}</span></button>`;
-}
-
-/// The menu it opens: each skill that suits the session, ticked when on.
-export function skillsMenu(id, anchor) {
-  const item = state.sessions.find((entry) => entry.id === id) ?? state.allSessions.find((entry) => entry.id === id);
-  if (!item) return "";
+/// The panel's list: each skill that suits the session, with its switch.
+export function skillsList(item) {
   const on = new Set(item.skills ?? []);
   const offered = skillsFor(item.agent, item.project_id);
-  const rows = offered.length
-    ? offered
-        .map(
-          (skill) => `
-        <button class="menu__item skills-menu__item" role="menuitemcheckbox" aria-checked="${on.has(skill.id)}"
-                data-skill-toggle="${escape(skill.id)}" data-skill-session="${escape(id)}">
-          <span class="skills-menu__check">${on.has(skill.id) ? icons.check : ""}</span>
-          <span class="skills-menu__title">${escape(skill.name)}</span>
-          ${skill.auto ? `<span class="menu__hint">${escape(t("automatic"))}</span>` : ""}
-        </button>`,
-        )
-        .join("")
-    : `<div class="skills-menu__none">${escape(t("No skills for this agent yet."))}</div>`;
-  return `
-    <div class="scrim scrim--clear" data-dismiss="1">
-      <div class="menu menu--anchored skills-menu" role="menu" style="${anchor}">
-        <div class="helpers-menu__label">${escape(t("Skills"))}</div>
-        ${rows}
-        <div class="skills-menu__note">${escape(item.running ? t("Changes apply when the session next starts.") : t("Applies when the session next starts."))}</div>
-        <div class="menu__divider"></div>
-        <button class="menu__item" data-skill="manage">${escape(t("Manage skills…"))}</button>
-      </div>
-    </div>`;
+  return `<h3>${escape(t("Skills"))}</h3>
+    ${
+      offered.length
+        ? `<div>${offered
+            .map(
+              (skill) => setting(skill.name, skill.description || (skill.auto ? t("automatic") : ""), `<button class="switch" aria-pressed="${on.has(skill.id)}" aria-label="${escape(skill.name)}" data-skill-toggle="${escape(skill.id)}" data-skill-session="${escape(item.id)}"></button>`),
+            )
+            .join("")}</div>
+           <p class="tools__note">${escape(item.running ? t("Changes apply when the session next starts.") : t("Applies when the session next starts."))}</p>`
+        : `<p class="tools__note">${escape(t("No skills for this agent yet."))}</p>`
+    }
+    <div class="tools__acts"><button class="button button--quiet" data-skill="manage">${escape(t("Manage skills…"))}</button></div>`;
 }

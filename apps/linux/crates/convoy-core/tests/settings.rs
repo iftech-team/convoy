@@ -106,6 +106,21 @@ fn yolo_flags_are_opt_in_per_agent_and_precede_the_prompt() {
 }
 
 #[test]
+fn auto_mode_uses_each_agents_own_flag_even_when_settings_skip_every_question() {
+    let settings = Settings {
+        yolo_claude: true,
+        yolo_codex: true,
+        ..Settings::default()
+    };
+    let mut session = Session::new("project", Agent::Claude, "Session");
+    session.permission_mode = Some("auto".into());
+    let flags = |session: &Session| convoy_core::provider::access_flags(session, &settings);
+    assert_eq!(flags(&session), ["--permission-mode", "auto"]);
+    session.agent = Agent::Codex;
+    assert_eq!(flags(&session), ["--approve-for-me"]);
+}
+
+#[test]
 fn new_preferences_are_validated_and_saved() {
     let fixture = fixture();
     let (mut workspace, _) = fixture.with_project();

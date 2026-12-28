@@ -25,11 +25,43 @@ pub fn start(app: AppHandle) {
             // The window and its agents come first.
             std::thread::sleep(Duration::from_secs(30));
             loop {
+                archive(&app);
                 sweep(&app);
                 std::thread::sleep(EVERY);
             }
         })
         .ok();
+}
+
+/// Moves the sessions nobody uses to the archive and tells the window.
+fn archive<R: Runtime>(app: &AppHandle<R>) {
+    let workspace = app.state::<Workspace>();
+    let terminals = app.state::<Arc<Terminals>>();
+    let chats = app.state::<Arc<Chats>>();
+    let archived = workspace.act(|core| {
+        let busy = |id: &str| crate::chat::is_running(&terminals, &chats, id);
+        let old = cleanup::set_aside(core.state(), &workspace.storage, &busy, now());
+        if !old.is_empty() {
+            core.update(|state| {
+                for session in &mut state.sessions {
+                    if old.contains(&session.id) {
+                        session.archived = Some(true);
+                    }
+                }
+                Ok(())
+            })?;
+        }
+        Ok(old.len())
+    });
+    if let Ok(count @ 1..) = archived {
+        let _ = app.emit("sessions:archived", count);
+    }
+}
+
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs() as i64)
 }
 
 /// Removes what is due and tells the window. A worktree that could not be
@@ -64,9 +96,6 @@ fn scan<R: Runtime>(app: &AppHandle<R>, only: Option<&[PathBuf]>, measure: bool)
                 .iter()
                 .any(|id| crate::chat::is_running(&terminals, &chats, id))
     };
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs() as i64);
     cleanup::scan(
         &state,
         &workspace.storage,
@@ -74,7 +103,7 @@ fn scan<R: Runtime>(app: &AppHandle<R>, only: Option<&[PathBuf]>, measure: bool)
         only,
         measure,
         &busy,
-        now,
+        now(),
     )
 }
 
@@ -280,6 +309,14 @@ mod tests {
         let starting = terminals.reserve(&id).unwrap();
         let report = clean(app.handle(), &folders, |_| Some(false));
         assert_eq!((report.removed, report.failed.len()), (0, 1));
+        let removed = crate::commands::session::worktree_remove(
+            id.clone(),
+            app.state(),
+            app.state(),
+            app.state(),
+            app.state(),
+        );
+        assert_eq!(removed, Err("This session is already starting.".into()));
         assert!(directory.exists());
         drop(starting);
 

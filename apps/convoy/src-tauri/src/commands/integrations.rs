@@ -136,6 +136,7 @@ pub fn api_provider_remove(
                         project.review_agent = None;
                         project.review_profile = None;
                     }
+                    project.stages.retain(|_, who| !gone(&who.profile_id));
                 }
                 if gone(&state.settings.default_profile) {
                     state.settings.default_profile = None;
@@ -144,6 +145,7 @@ pub fn api_provider_remove(
                     if gone(&task.profile_id) {
                         task.profile_id = None;
                     }
+                    task.stages.retain(|_, who| !gone(&who.profile_id));
                 }
                 Ok(())
             })?;
@@ -186,7 +188,7 @@ pub struct TranscriptView {
 /// The conversations the provider already has for a folder. Nothing is copied
 /// out of the provider's own storage; importing records the identity so the
 /// conversation can be resumed exactly.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn transcripts_scan(
     project_id: String,
     agent: String,
@@ -358,7 +360,7 @@ pub struct UsageWindow {
 /// Quota windows. Claude reports them through its hooks; Codex is asked
 /// directly, with no model request involved. A missing quota is reported as
 /// unavailable and never guessed as zero.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn usage_read(id: String, workspace: State<'_, Workspace>) -> Result<UsageView, String> {
     let telemetry = workspace.storage.telemetry();
     let storage = workspace.storage.clone();
@@ -440,7 +442,8 @@ pub struct HistoryEntry {
 /// Every conversation the agents saved for a project: in its folder and in its
 /// sessions' worktrees, for both agents, under the system login and every
 /// account. Newest first, each once.
-#[tauri::command]
+// Off the window's thread: it reads every transcript, and keys and drawing would wait for it.
+#[tauri::command(async)]
 pub fn history_scan(
     project_id: String,
     workspace: State<'_, Workspace>,

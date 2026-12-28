@@ -32,4 +32,7 @@ test("a task's sessions, from its runs, links and titles", () => {
   // A session of no task, and a review of one, stay their own.
   assert.equal(of("lone"), undefined);
   assert.equal(of("manual"), undefined);
+  // A review of a builder the task has since replaced.
+  const redone = stageIndex(tasks, [session("rev0", { review_of: "b0" }), session("b0", { task_id: "t1" })]);
+  assert.deepEqual(redone.get("rev0"), { taskId: "t1", stage: "review" });
 });

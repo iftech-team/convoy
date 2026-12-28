@@ -174,7 +174,7 @@ fn word(value: &impl Serialize) -> String {
 pub fn stages(workspace: &Workspace, task: &Task) -> Vec<Stage> {
     let Ok(project) = workspace
         .project(&task.project_id)
-        .map(crate::project_file::effective)
+        .map(|project| crate::stage_agent::project_for(project, task))
     else {
         return Vec::new();
     };

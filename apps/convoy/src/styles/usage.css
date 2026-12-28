@@ -1,54 +1,54 @@
 /* The Usage page and the price editor.
  *
- * Series colours are the data-viz reference palette's first two slots,
- * validated against this window's surfaces (#ffffff light, #131316 dark):
- * Claude is slot 1 (blue), Codex slot 2 (orange), ACP agents such as
- * Antigravity slot 3 (green), in every chart, whatever
+ * Series colours start from Linear's indigo and orange, validated against
+ * this window's surfaces (#ffffff light, #0f1011 dark) and for colour
+ * blindness: Claude is slot 1 (indigo), Codex slot 2 (orange), ACP agents
+ * such as Antigravity slot 3 (green), in every chart, whatever
  * the filters. The heatmap is one hue, light to dark. Text never wears a
  * series colour; a swatch beside it carries the identity. */
 
 :root {
-  --series-claude: #2a78d6;
+  --series-claude: #5e6ad2;
   --series-codex: #eb6834;
   --series-acp: #1f9d6e;
-  --heat-0: #f1f1f3;
-  --heat-1: #cde2fb;
-  --heat-2: #86b6ef;
-  --heat-3: #3987e5;
-  --heat-4: #1c5cab;
-  --viz-grid: #ececee;
-  --viz-baseline: #d0d0d6;
-  --viz-axis: #85858f;
+  --heat-0: #f0f0f0;
+  --heat-1: #c9cef5;
+  --heat-2: #9aa3ea;
+  --heat-3: #5e6ad2;
+  --heat-4: #3a4499;
+  --viz-grid: #eaeaeb;
+  --viz-baseline: #d4d4d6;
+  --viz-axis: #696871;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --series-claude: #3987e5;
-    --series-codex: #d95926;
+    --series-claude: #6c78e6;
+    --series-codex: #e0662f;
     --series-acp: #2fb47f;
-    --heat-0: #1f1f24;
-    --heat-1: #104281;
-    --heat-2: #1c5cab;
-    --heat-3: #3987e5;
-    --heat-4: #86b6ef;
-    --viz-grid: #232328;
-    --viz-baseline: #3a3a42;
-    --viz-axis: #85858f;
+    --heat-0: #1c1c1f;
+    --heat-1: #333a78;
+    --heat-2: #4a55b0;
+    --heat-3: #6c78e6;
+    --heat-4: #a9b1ff;
+    --viz-grid: #202122;
+    --viz-baseline: #37393a;
+    --viz-axis: #8a8f98;
   }
 }
 
 :root[data-theme="dark"] {
-  --series-claude: #3987e5;
-  --series-codex: #d95926;
+  --series-claude: #6c78e6;
+  --series-codex: #e0662f;
   --series-acp: #2fb47f;
-  --heat-0: #1f1f24;
-  --heat-1: #104281;
-  --heat-2: #1c5cab;
-  --heat-3: #3987e5;
-  --heat-4: #86b6ef;
-  --viz-grid: #232328;
-  --viz-baseline: #3a3a42;
-  --viz-axis: #85858f;
+  --heat-0: #1c1c1f;
+  --heat-1: #333a78;
+  --heat-2: #4a55b0;
+  --heat-3: #6c78e6;
+  --heat-4: #a9b1ff;
+  --viz-grid: #202122;
+  --viz-baseline: #37393a;
+  --viz-axis: #8a8f98;
 }
 
 .usage {
@@ -109,19 +109,28 @@
   }
 }
 
+.usage-limits {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 360px));
+  gap: var(--space-12);
+  margin-bottom: var(--space-7);
+}
+
 .usage-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: var(--space-3);
-  margin-bottom: var(--space-3-5);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-5);
+  margin: var(--space-2) 0 var(--space-7);
+}
+
+@container main (max-width: 960px) {
+  .usage-tiles {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 .usage-tile {
   min-width: 0;
-  padding: var(--space-3-5) var(--space-4) var(--space-3-5);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg);
 }
 
 .usage-tile__label {
@@ -150,15 +159,6 @@
   color: var(--text-muted);
 }
 
-.usage-badge {
-  padding: 0 var(--space-1-5);
-  border-radius: var(--radius-pill);
-  background: var(--bg-hover);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-  color: var(--text-muted);
-}
-
 .usage-notice {
   display: flex;
   align-items: center;
@@ -184,11 +184,7 @@
 
 .usage-card {
   min-width: 0;
-  margin-bottom: var(--space-3-5);
-  padding: var(--space-3-5) var(--space-4) var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg);
+  margin-bottom: var(--space-7);
 }
 
 .usage-card__head {
@@ -201,7 +197,7 @@
 .usage-card__title {
   flex: 1;
   margin: 0;
-  font-size: var(--text-base);
+  font-size: var(--text-lg);
   font-weight: var(--weight-semibold);
 }
 
@@ -213,11 +209,11 @@
 
 .usage-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-  gap: var(--space-3-5);
+  grid-template-columns: minmax(0, 1fr) 270px;
+  gap: var(--space-12);
 }
 
-@media (max-width: 1100px) {
+@container main (max-width: 960px) {
   .usage-columns {
     grid-template-columns: minmax(0, 1fr);
   }

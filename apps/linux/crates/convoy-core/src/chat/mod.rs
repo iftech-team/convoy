@@ -126,6 +126,15 @@ impl Driver {
         }
     }
 
+    /// What may be done without asking, for a chat that is open. Only Claude
+    /// takes it then; the others read it when they next start.
+    pub fn set_permission_mode(&mut self, mode: &str) -> Vec<String> {
+        match self {
+            Driver::Claude(claude) => vec![claude.set_permission_mode(mode)],
+            Driver::Codex(_) | Driver::Acp(_) => Vec::new(),
+        }
+    }
+
     /// Whether the agent finished its handshake. A process that dies before
     /// this never got going, and what it printed on stderr is the reason.
     pub fn ready(&self) -> bool {

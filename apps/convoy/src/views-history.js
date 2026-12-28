@@ -7,7 +7,7 @@ import { byNewest } from "./session-state.js";
 import { agentIcon, icons } from "./icons.js";
 import { button, escape } from "./ui.js";
 import { project, state } from "./state.js";
-import { language, t } from "./i18n.js";
+import { formatDate, t } from "./i18n.js";
 
 const COLLAPSED = "convoy.notInConvoyCollapsed";
 
@@ -30,9 +30,7 @@ export function toggleHistoryCollapsed() {
 export const when = (ms) => {
   const date = new Date(ms);
   const today = new Date().toDateString() === date.toDateString();
-  return today
-    ? date.toLocaleTimeString(language(), { hour: "numeric", minute: "2-digit" })
-    : date.toLocaleDateString(language(), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return formatDate(date, { ...(today ? {} : { month: "short", day: "numeric" }), hour: "numeric", minute: "2-digit" });
 };
 
 /// When a session's conversation was last written to, from the same scan;
@@ -81,52 +79,38 @@ export function historySection() {
   const collapsed = historyCollapsed();
   const picking = !!state.picked;
   const rows = shown
-    .map(
-      (entry) => `
-        <div class="row row--saved${picking ? " row--picking" : ""}"${picking ? ` data-pick-row="${escape(conversationKey(entry))}"` : ""}>
-          ${picking ? pickBox(conversationKey(entry), entry.title || t("Untitled conversation")) : ""}
-          <span class="row__mark">${agentIcon(entry.agent, 16)}</span>
-          <div class="row__body">
-            <div class="row__title">${escape(entry.title || t("Untitled conversation"))}</div>
-            <div class="row__meta">
-              ${escape(
-                [
-                  when(entry.at),
-                  entry.profile ? t("account {name}", { name: entry.profile }) : "",
-                  entry.directory !== root ? t("worktree {name}", { name: entry.directory.split(/[\\/]/).pop() }) : "",
-                ]
-                  .filter(Boolean)
-                  .join(" · "),
-              )}
-            </div>
-          </div>
-          ${
-            picking
-              ? ""
-              : `<div class="row__actions">
+    .map((entry) => {
+      const key = conversationKey(entry);
+      const title = entry.title || t("Untitled conversation");
+      const cells = `
+        ${picking ? pickBox(key, title) : agentIcon(entry.agent, 14)}
+        <span class="line-row__title">${escape(title)}</span>
+        <span class="line-row__cell line-row__cell--extra">${escape(entry.profile ? t("account {name}", { name: entry.profile }) : "")}</span>
+        <span class="line-row__cell line-row__cell--extra line-row__cell--code">${escape(entry.directory !== root ? entry.directory.split(/[\\/]/).pop() : "")}</span>
+        <span class="line-row__cell">${escape(when(entry.at))}</span>`;
+      return picking
+        ? `<div class="line-row" data-pick-row="${escape(key)}">${cells}</div>`
+        : `<div class="line-item">
+            <div class="line-row">${cells}</div>
             ${button({ icon: "copy", kind: "quiet", title: t("Copy ID"), data: { "history-copy": entry.provider_id } })}
-            ${button({ icon: "trash", kind: "quiet", title: t("Delete…"), data: { "history-delete": conversationKey(entry) } })}
+            ${button({ icon: "trash", kind: "quiet", title: t("Delete…"), data: { "history-delete": key } })}
             ${button({ label: t("Resume"), icon: "play", kind: "quiet", data: { "history-resume": entry.provider_id } })}
-          </div>`
-          }
-        </div>`,
-    )
+          </div>`;
+    })
     .join("");
   return `
-    <div class="section section--sub">
-      <h2 class="section__title">
-        <button class="section__fold" data-action="history-fold" aria-expanded="${!collapsed}">
-          ${collapsed ? icons.chevronRight : icons.chevronDown}${escape(t("Not in Convoy yet"))}
+    <section class="saved">
+      <div class="toolbar">
+        <button class="saved__fold" data-action="history-fold" aria-expanded="${!collapsed}" title="${escape(t("Saved by the agents for this folder. Resume one to add it to your sessions."))}">
+          ${collapsed ? icons.chevronRight : icons.chevronDown}<h2>${escape(t("Not in Convoy yet"))}</h2><span>${entries.length}</span>
         </button>
-        <span class="section__count">${entries.length}</span>
-      </h2>
-    </div>
-    ${
-      collapsed
-        ? ""
-        : `<p class="section__hint">${escape(t("Saved by the agents for this folder. Resume one to add it to your sessions."))}</p>
-           <div class="list">
-             ${rows || `<div class="list__none">${escape(t("Nothing matches “{filter}”.", { filter: state.filter }))}</div>`}
-           </div>`
-    }`;
+        <span class="section__spacer"></span>
+        ${
+          !collapsed && (entries.length > 10 || state.filter)
+            ? `<input id="session-filter" class="input saved__filter" type="search" placeholder="${escape(t("Filter by name or ID"))}" aria-label="${escape(t("Filter by name or ID"))}" value="${escape(state.filter)}" spellcheck="false" />`
+            : ""
+        }
+      </div>
+      ${collapsed ? "" : rows || `<div class="none">${escape(t("Nothing matches “{filter}”.", { filter: state.filter }))}</div>`}
+    </section>`;
 }

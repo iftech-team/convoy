@@ -11,18 +11,18 @@
 
 import { attempt, call, changed, chatOffered, done, ensureModels, ensureWorktree, isRunning, loadWorkspace, anySession, rememberChoice, state, toast } from "./state.js";
 import { EFFORT_NAMES } from "./dialogs.js";
-import { escape } from "./ui.js";
-import { t } from "./i18n.js";
+import { button, escape } from "./ui.js";
+import { language, t } from "./i18n.js";
 import { isRemote } from "./transport.js";
-import { icon, icons } from "./icons.js";
+import { agentIcon, icons } from "./icons.js";
+import { composeButton, permissionButton } from "./composer.js";
 import { highlight } from "./views-files.js";
 import { markdown } from "./markdown.js";
 import { helperCards, helperOf } from "./views-helpers.js";
-import { skillsChip } from "./views-skills.js";
 import { findKeys } from "./secrets.js";
 import { listening } from "./voice.js";
 import { agentName } from "./task-defaults.js";
-import { missingConversation, onOtherTab, thinOutput } from "./terminal.js";
+import { missingConversation, takeKeyboard, thinOutput } from "./terminal.js";
 
 // ------------------------------------------------------------------ views --
 
@@ -118,7 +118,10 @@ export function reduce(chat, event, replay = false) {
       adoptEcho(chat, event);
       break;
     case "turn_started":
-      if (!replay) chat.turn = true;
+      if (!replay) {
+        chat.turn = true;
+        chat.failed = false;
+      }
       break;
     case "text": {
       const key = `a:${event.id}`;
@@ -288,6 +291,7 @@ export function chatExited(id, exit) {
   const chat = state.chats.get(id);
   if (!chat) return;
   chat.turn = false;
+  chat.failed = !["hibernated", "stopped"].includes(exit.cause) && !!exit.code;
   settle(chat, "expired");
   const how =
     exit.cause === "hibernated"
@@ -372,29 +376,26 @@ function effortsFor(id, model) {
   return anySession(id)?.agent === "claude" ? CLAUDE_EFFORTS : [];
 }
 
-function chips(id, blocked) {
+/// What a chat's model menu has to say.
+export function modelChoice(id) {
   const item = anySession(id);
-  if (!item) return "";
-  const models = modelsFor(id);
-  const model = item.model ?? "";
+  const models = [...modelsFor(id)];
+  const model = item?.model ?? "";
   const fallback = models.find((entry) => entry.is_default);
-  const modelOptions = [["", fallback ? `${t("Default")} · ${fallback.name}` : t("Default")], ...models.map((entry) => [entry.id, entry.name])];
-  if (model && !modelOptions.some(([value]) => value === model)) modelOptions.push([model, model]);
+  if (model && !models.some((entry) => entry.id === model)) models.push({ id: model, name: model });
+  const effort = item?.effort ?? "";
   const efforts = effortsFor(id, model);
-  const effort = item.effort ?? "";
-  const chosen = model ? models.find((entry) => entry.id === model) : fallback;
-  const level = chosen?.default_effort;
-  const effortOptions = [["", level ? `${t("Default")} · ${effortName(level)}` : t("Default")], ...efforts.map((value) => [value, effortName(value)])];
-  if (effort && !efforts.includes(effort)) effortOptions.push([effort, effortName(effort)]);
-  const options = (list, selected) =>
-    list.map(([value, label]) => `<option value="${escape(value)}"${value === selected ? " selected" : ""}>${escape(label)}</option>`).join("");
-  const disabled = blocked ? "disabled" : "";
-  const modelChip = `<select class="composer__chip" data-chat-model aria-label="${escape(t("Model"))}" title="${escape(t("Model"))}" ${disabled}>${options(modelOptions, model)}</select>`;
-  // A model that takes no effort level has nothing to choose.
-  const effortChip = efforts.length
-    ? `<select class="composer__chip" data-chat-effort aria-label="${escape(t("Reasoning effort"))}" title="${escape(t("Reasoning effort"))}" ${disabled}>${options(effortOptions, effort)}</select>`
-    : "";
-  return `<span class="composer__chips">${modelChip}${effortChip}</span>`;
+  return { models, fallback, model, effort, efforts: effort && !efforts.includes(effort) ? [...efforts, effort] : efforts };
+}
+
+function modelButton(id, item) {
+  const { models, fallback, model, effort } = modelChoice(id);
+  const name = models.find((entry) => entry.id === model)?.name ?? fallback?.name ?? agentName(item.agent);
+  return composeButton(`chat~${id}`, effort && state.layout === 1 ? `${name}, ${effortName(effort).toLowerCase()}` : name, {
+    icon: agentIcon(item.agent, 16),
+    chevron: true,
+    title: t("Model and effort"),
+  });
 }
 
 /// Updates the session as shown at once, and puts it back if refused.
@@ -409,7 +410,7 @@ function setChoice(id, field, value) {
   };
 }
 
-async function chooseModel(id, model) {
+export async function chooseModel(id, model) {
   const item = anySession(id);
   if (!item || (item.model ?? "") === model) return;
   const undo = setChoice(id, "model", model);
@@ -421,12 +422,19 @@ async function chooseModel(id, model) {
   if (effort && !effortsFor(id, model).includes(effort)) await chooseEffort(id, "");
 }
 
-async function chooseEffort(id, effort) {
+export async function chooseEffort(id, effort) {
   const item = anySession(id);
   if (!item || (item.effort ?? "") === effort) return;
   const undo = setChoice(id, "effort", effort);
   if (!(await done("chat_set_effort", { id, effort: effort || null }))) return undo();
   rememberChoice(item.agent, item.model ?? "", effort);
+}
+
+export async function choosePermission(id, mode) {
+  const undo = setChoice(id, "permission_mode", mode);
+  if (await done("session_set_permission_mode", { id, mode })) return true;
+  undo();
+  return false;
 }
 
 /// The conversation as text, for the saved output and for reviews.
@@ -459,14 +467,14 @@ export async function chatSnapshot(id) {
 // --------------------------------------------------------------- markup ---
 
 const glyphs = {
-  mic: icon('<rect x="6" y="2" width="4" height="8" rx="2"/><path d="M3.8 7.6a4.2 4.2 0 0 0 8.4 0M8 11.8V14"/>', 15),
-  send: icon('<path d="M8 13V3.5M3.8 7.5 8 3.3l4.2 4.2"/>', 15),
-  image: icon('<rect x="2" y="3" width="12" height="10" rx="1.6"/><circle cx="6" cy="6.6" r="1.2"/><path d="m2.5 12 3.8-3.6 2.6 2.4 1.9-1.6 2.7 2.6"/>', 15),
-  globe: icon('<circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12"/>', 13),
-  thinking: icon('<path d="M8 2.5a4 4 0 0 0-2.3 7.3V11.5h4.6V9.8A4 4 0 0 0 8 2.5zM6.2 13.5h3.6"/>', 13),
-  fail: icon('<circle cx="8" cy="8" r="5.5"/><path d="M6 6l4 4M10 6l-4 4"/>', 13),
-  ok: icon('<path d="m3.5 8.5 3 3 6-7"/>', 13),
-  chevron: icon('<path d="m6 4 4 4-4 4"/>', 12),
+  mic: icons.mic,
+  send: icons.arrowUp,
+  image: icons.image,
+  globe: icons.preview,
+  thinking: icons.thinking,
+  fail: icons.fail,
+  ok: icons.check,
+  chevron: icons.chevronRight,
 };
 
 const TOOL_ICONS = {
@@ -492,15 +500,20 @@ const diffCount = (diff) => {
   return { added, removed };
 };
 
+/// A step of the agent's as a quiet line; what it ran and got is behind it.
+const stepLine = (item, { open, mark, title, kind = "", body = "" }) => {
+  const line = `<span class="step-line__mark">${mark}</span><span class="tool__title">${title}</span>`;
+  return body
+    ? `<details class="tool step-line${kind}" data-chat-key="${escape(item.key)}" ${open ? "open" : ""}>
+        <summary class="tool__head">${line}<span class="tool__chevron">${glyphs.chevron}</span></summary>
+        <div class="tool__body">${body}</div>
+      </details>`
+    : `<div class="tool step-line${kind}"><div class="tool__head">${line}</div></div>`;
+};
+
 function toolCard(item, open, running) {
-  const status =
-    item.ok === null || item.ok === undefined
-      ? running
-        ? `<span class="chat-spinner" aria-label="${escape(t("Running"))}"></span>`
-        : ""
-      : item.ok
-        ? `<span class="tool__status tool__status--ok" title="${escape(t("Done"))}">${glyphs.ok}</span>`
-        : `<span class="tool__status tool__status--fail">${glyphs.fail} ${escape(t("Failed"))}</span>`;
+  const waiting = item.ok === null || item.ok === undefined;
+  const mark = waiting ? (running ? `<span class="chat-spinner" aria-label="${escape(t("Running"))}"></span>` : TOOL_ICONS[item.tool] ?? TOOL_ICONS.other) : item.ok ? glyphs.ok : glyphs.fail;
   const command = item.tool === "command";
   const body = [
     item.detail
@@ -512,16 +525,8 @@ function toolCard(item, open, running) {
         : `<div class="tool__empty">${escape(t("No output"))}</div>`
       : "",
   ].join("");
-  return `
-    <details class="tool tool--${escape(item.tool)}${item.ok === false ? " tool--failed" : ""}" data-chat-key="${escape(item.key)}" ${open ? "open" : ""}>
-      <summary class="tool__head">
-        <span class="tool__chevron">${glyphs.chevron}</span>
-        <span class="tool__icon">${TOOL_ICONS[item.tool] ?? TOOL_ICONS.other}</span>
-        <span class="tool__title">${inline(item.title || item.name)}</span>
-        ${status}
-      </summary>
-      ${body ? `<div class="tool__body">${body}</div>` : ""}
-    </details>`;
+  const failed = !waiting && !item.ok;
+  return stepLine(item, { open, mark, body, kind: `${command ? " tool--command" : ""}${failed ? " tool--failed" : ""}`, title: `${inline(item.title || item.name)}${failed ? ` <span class="tool__status">${escape(t("Failed"))}</span>` : ""}` });
 }
 
 /// The card names the file, so the diff's own header lines are left out.
@@ -534,17 +539,13 @@ function hunks(diff) {
 
 function fileCard(item, open) {
   const { added, removed } = diffCount(item.diff);
-  const slash = item.path.lastIndexOf("/");
-  return `
-    <details class="tool tool--file" data-chat-key="${escape(item.key)}" ${open ? "open" : ""}>
-      <summary class="tool__head">
-        <span class="tool__chevron">${glyphs.chevron}</span>
-        <span class="tool__icon">${icons.edit}</span>
-        <span class="tool__title tool__path" title="${escape(item.path)}"><span class="tool__dir">${escape(item.path.slice(0, slash + 1))}</span>${escape(item.path.slice(slash + 1))}</span>
-        <span class="tool__counts"><span class="tool__added">+${added}</span> <span class="tool__removed">−${removed}</span></span>
-      </summary>
-      <div class="tool__body"><pre class="tool__diff">${highlight(hunks(item.diff), "diff").replaceAll("</span>\n<span", "</span><span")}</pre></div>
-    </details>`;
+  return stepLine(item, {
+    open,
+    mark: glyphs.ok,
+    kind: " tool--file",
+    title: `<span title="${escape(item.path)}">${escape(t("Edited {path}", { path: item.path.split("/").pop() }))}</span> <span class="tool__counts"><span class="tool__added">+${added}</span> <span class="tool__removed">−${removed}</span></span>`,
+    body: `<pre class="tool__diff">${highlight(hunks(item.diff), "diff")}</pre>`,
+  });
 }
 
 const APPROVAL_ASKS = {
@@ -553,28 +554,53 @@ const APPROVAL_ASKS = {
   tool: "Use this tool?",
 };
 
-function approvalCard(item) {
-  const answered = {
-    allow: "Allowed",
-    always: "Allowed for this session",
-    deny: "Denied",
-    answered: "Answered",
-    expired: "No longer waiting",
-  }[item.resolved];
-  const actions = item.resolved
-    ? `<div class="approval__answer approval__answer--${escape(item.resolved)}">${escape(t(answered ?? "Answered"))}</div>`
-    : `<div class="approval__actions">
-        <button class="button button--primary" data-chat-answer="allow" data-chat-request="${escape(item.request)}" ${item.busy ? "disabled" : ""}>${escape(t("Allow"))}</button>
-        ${item.always ? `<button class="button" data-chat-answer="always" data-chat-request="${escape(item.request)}" ${item.busy ? "disabled" : ""}>${escape(t("Allow for session"))}</button>` : ""}
-        <button class="button button--quiet approval__deny" data-chat-answer="deny" data-chat-request="${escape(item.request)}" ${item.busy ? "disabled" : ""}>${escape(t("Deny"))}</button>
-      </div>`;
+/// A question of the agent's, over the composer until it is answered.
+function approvalAsk(item) {
+  const answer = (decision, label, kind) =>
+    `<button class="button${kind}" data-chat-answer="${decision}" data-chat-request="${escape(item.request)}" ${item.busy ? "disabled" : ""}>${escape(label)}</button>`;
+  const detail = item.detail && !String(item.title).includes(item.detail.trim()) ? item.detail : "";
   return `
-    <div class="approval${item.resolved ? " approval--resolved" : ""}" data-chat-key="${escape(item.key)}">
-      <div class="approval__ask">${icons.warn}<span>${escape(t(APPROVAL_ASKS[item.approval] ?? APPROVAL_ASKS.tool))}</span></div>
-      ${item.title ? `<div class="approval__title">${inline(item.title)}</div>` : ""}
-      ${item.detail && !String(item.title).includes(item.detail.trim()) ? `<pre class="approval__detail">${escape(item.detail)}</pre>` : ""}
-      ${actions}
+    <div class="ask-box approval" role="group" data-chat-key="${escape(item.key)}">
+      <div class="ask-box__text">
+        <strong>${escape(t(APPROVAL_ASKS[item.approval] ?? APPROVAL_ASKS.tool))}</strong>
+        ${item.title ? `<span class="approval__title">${inline(item.title)}</span>` : ""}
+        ${detail ? `<pre class="approval__detail">${escape(detail)}</pre>` : ""}
+      </div>
+      <div class="ask-box__actions">
+        ${answer("deny", t("Deny"), " button--quiet")}
+        ${item.always ? answer("always", t("Allow for session"), "") : ""}
+        ${answer("allow", t("Allow"), " button--primary")}
+      </div>
     </div>`;
+}
+
+/// How it was answered, in its place in the conversation.
+function approvalLine(item) {
+  const [mark, how] = {
+    allow: [glyphs.ok, "Allowed"],
+    always: [glyphs.ok, "Allowed for this session"],
+    deny: [glyphs.fail, "Denied"],
+    expired: [glyphs.fail, "No longer waiting"],
+  }[item.resolved] ?? [glyphs.ok, "Answered"];
+  return stepLine(item, { mark, kind: " approval--resolved", title: `${escape(t(how))}${item.title ? `: ${inline(item.title)}` : ""}` });
+}
+
+/// A session whose agent is not running, and the way to go on. It stands
+/// where the answer would be written: over a chat's composer, under a
+/// terminal.
+export function pausedBox(item) {
+  if (!item || isRunning(item.id)) return "";
+  const box = (text, action) => `<div class="ask-box ask-box--paused"><span class="ask-box__text">${escape(text)}</span><div class="ask-box__actions">${action}</div></div>`;
+  if (missingConversation(item.id)) {
+    return box(
+      t("{agent} couldn't find this conversation. It may have closed before the first message.", { agent: agentName(item.agent) }),
+      button({ label: t("Start fresh"), action: "start-fresh", data: { fresh: item.id } }),
+    );
+  }
+  const go = (label, icon) => button({ label, icon, data: { start: item.id }, disabled: item.archived });
+  if (!item.started) return box(t("The agent has not started yet."), go(t("Start"), "play"));
+  if (state.chats.get(item.id)?.failed) return box(t("The agent stopped with an error. The conversation is kept."), go(t("Retry"), "restart"));
+  return box(t("The session is paused. The conversation is kept."), go(t("Resume"), "play"));
 }
 
 function itemMarkup(item, { open, last, turn }) {
@@ -589,8 +615,8 @@ function itemMarkup(item, { open, last, turn }) {
       return `<div class="msg msg--assistant${last && turn ? " msg--streaming" : ""}"><div class="md">${markdown(item.text)}</div></div>`;
     case "thinking":
       return `
-        <details class="thinking" data-chat-key="${escape(item.key)}" ${open ? "open" : ""}>
-          <summary>${glyphs.chevron}${glyphs.thinking}<span>${escape(t(last && turn ? "Thinking…" : "Thought"))}</span></summary>
+        <details class="thinking step-line" data-chat-key="${escape(item.key)}" ${open ? "open" : ""}>
+          <summary class="tool__head"><span class="step-line__mark">${glyphs.thinking}</span><span>${escape(t(last && turn ? "Thinking…" : "Thought"))}</span><span class="tool__chevron">${glyphs.chevron}</span></summary>
           <div class="thinking__text">${escape(item.text)}</div>
         </details>`;
     case "tool":
@@ -598,7 +624,7 @@ function itemMarkup(item, { open, last, turn }) {
     case "file":
       return fileCard(item, open);
     case "approval":
-      return approvalCard(item);
+      return approvalLine(item);
     case "error":
       return `<div class="chat-error" role="alert">${icons.warn}<span>${escape(item.message)}</span></div>`;
     case "note":
@@ -608,8 +634,18 @@ function itemMarkup(item, { open, last, turn }) {
   }
 }
 
-/// Folded by default: tools and thinking. Open by default: file changes.
-const OPEN_BY_DEFAULT = new Set(["file"]);
+const drawn = new WeakMap();
+/// `itemMarkup`, kept until something it is drawn from changes: an answer
+/// that streams in redraws on every frame, with the whole conversation above
+/// it as it was.
+function markupOf(item, how) {
+  const from = [language(), ...Object.values(how), ...Object.values(item)];
+  const kept = drawn.get(item);
+  if (kept?.from.length === from.length && from.every((value, at) => value === kept.from[at])) return kept.html;
+  const html = itemMarkup(item, how);
+  drawn.set(item, { from, html });
+  return html;
+}
 
 function entries(id, host) {
   const chat = chatOf(id);
@@ -627,18 +663,15 @@ function entries(id, host) {
     });
   }
   chat.items.forEach((item, at) => {
-    const toggled = host.toggled.get(item.key);
-    const open = toggled ?? OPEN_BY_DEFAULT.has(item.kind);
-    out.push({ key: item.key, html: itemMarkup(item, { open, last: at === chat.items.length - 1, turn: chat.turn }) });
+    // What still waits for an answer is asked over the composer.
+    if (item.kind === "approval" && !item.resolved) return;
+    const open = !!host.toggled.get(item.key);
+    out.push({ key: item.key, html: markupOf(item, { open, last: at === chat.items.length - 1, turn: chat.turn }) });
   });
-  if (chat.turn) {
-    const waiting = chat.approvals.size > 0;
+  if (chat.turn && !chat.approvals.size) {
     out.push({
       key: "__working",
-      html: `<div class="chat-working${waiting ? " chat-working--waiting" : ""}" role="status">
-               ${waiting ? icons.warn : '<span class="chat-dots"><i></i><i></i><i></i></span>'}
-               <span>${escape(t(waiting ? "Waiting for your answer" : "Working…"))}</span>
-             </div>`,
+      html: `<div class="chat-working" role="status"><span class="dot dot--running"></span><span>${escape(t("{agent} is working", { agent: agentName(anySession(id)?.agent) }))}</span></div>`,
     });
   }
   return out;
@@ -651,25 +684,22 @@ const hosts = new Map();
 function composerBar(id) {
   const chat = chatOf(id);
   const item = anySession(id);
-  const blocked = !!item?.archived;
+  if (!item || item.archived) return "";
+  const icon = (attributes, glyph, title) => `<button class="compose-button compose-button--icon" ${attributes} title="${escape(title)}" aria-label="${escape(title)}">${glyph}</button>`;
+  const field = `chat-input-${escape(id)}`;
   return `
-    <button class="composer__tool" data-chat-attach title="${escape(t("Attach images"))}" ${blocked ? "disabled" : ""}>${glyphs.image}</button>
-    <button class="composer__tool" data-action="quick-menu" title="${escape(t("Quick commands"))}">${icons.bolt}</button>
-    <button class="composer__tool" data-action="dictate" data-field="chat-input-${escape(id)}" aria-pressed="${listening(document.getElementById(`chat-input-${id}`))}" title="${escape(t("Dictate"))}" ${blocked ? "disabled" : ""}>${glyphs.mic}</button>
-    ${chips(id, blocked)}
-    ${skillsChip(id, "composer")}
-    <span class="composer__hint">${escape(t("Enter to send · Shift+Enter for a new line"))}</span>
+    ${composeButton(`attach~${id}`, "", { icon: "plus", title: t("Attach") })}
+    ${modelButton(id, item)}
+    ${state.layout > 1 ? "" : permissionButton(id, item)}
     <span class="composer__spacer"></span>
-    ${
-      chat.turn
-        ? `<button class="button composer__stop" data-chat-stop title="${escape(t("Stop the current turn"))}">${icons.stop}${escape(t("Stop"))}</button>`
-        : `<button class="button button--primary composer__send" data-chat-send ${blocked ? "disabled" : ""} title="${escape(t("Send"))}">${glyphs.send}${escape(t("Send"))}</button>`
-    }`;
+    ${chat.turn ? icon("data-chat-stop", icons.stop, t("Stop the current turn")) : ""}
+    ${icon(`data-action="dictate" data-field="${field}" aria-pressed="${listening(document.getElementById(field))}"`, glyphs.mic, t("Dictate"))}
+    <button class="composer__send" data-chat-send ${chat.turn ? "disabled" : ""} title="${escape(t("Send, Enter"))}" aria-label="${escape(t("Send, Enter"))}">${glyphs.send}</button>`;
 }
 
-function tray(id) {
-  const chat = chatOf(id);
-  return chat.images
+/// Pictures that go with the message being written.
+export const imageTray = (images) =>
+  images
     .map(
       (image, at) => `
       <span class="composer__image">
@@ -678,6 +708,13 @@ function tray(id) {
       </span>`,
     )
     .join("");
+
+/// What stands over the composer: the agent's questions, or the way back to
+/// an agent that is not running.
+function asks(id) {
+  const chat = chatOf(id);
+  const waiting = [...chat.approvals].map((request) => chat.index.get(`p:${request}`)).filter((item) => item && !item.resolved);
+  return waiting.map(approvalAsk).join("") + pausedBox(anySession(id));
 }
 
 function hostFor(id) {
@@ -689,6 +726,7 @@ function hostFor(id) {
     <div class="chat__log"><div class="chat__inner" role="log" aria-live="polite"></div></div>
     <div class="chat__helpers" hidden></div>
     <div class="chat__composer">
+      <div class="chat__asks"></div>
       <div class="composer">
         <div class="composer__tray"></div>
         <textarea class="composer__input" id="chat-input-${escape(id).replace(/[^\w-]/g, "_")}" rows="1" spellcheck="true"></textarea>
@@ -706,6 +744,8 @@ function hostFor(id) {
     bar: root.querySelector(".composer__bar"),
     helpers: root.querySelector(".chat__helpers"),
     helpersHtml: "",
+    asks: root.querySelector(".chat__asks"),
+    asksHtml: "",
     file: root.querySelector(".composer__file"),
     rendered: new Map(),
     toggled: new Map(),
@@ -752,17 +792,12 @@ function wireHost(host) {
     attach(id, [...host.file.files]);
     host.file.value = "";
   });
-  root.addEventListener("change", (event) => {
-    if (event.target.matches("[data-chat-model]")) chooseModel(id, event.target.value);
-    else if (event.target.matches("[data-chat-effort]")) chooseEffort(id, event.target.value);
-  });
   root.addEventListener("click", (event) => {
-    const target = event.target.closest("[data-chat-send],[data-chat-stop],[data-chat-answer],[data-chat-attach],[data-chat-unattach]");
+    const target = event.target.closest("[data-chat-send],[data-chat-stop],[data-chat-answer],[data-chat-unattach]");
     if (!target) return;
     const data = target.dataset;
     if (data.chatSend !== undefined) return send(id);
     if (data.chatStop !== undefined) return done("chat_interrupt", { id });
-    if (data.chatAttach !== undefined) return host.file.click();
     if (data.chatUnattach !== undefined) {
       chatOf(id).images.splice(Number(data.chatUnattach), 1);
       return sync(host);
@@ -774,7 +809,7 @@ function wireHost(host) {
 function grow(host) {
   const { input } = host;
   input.style.height = "auto";
-  input.style.height = `${Math.min(input.scrollHeight, 220)}px`;
+  input.style.height = `${Math.min(input.scrollHeight, 200)}px`;
 }
 
 const MAX_IMAGE = 5 * 1024 * 1024;
@@ -811,6 +846,9 @@ export async function dropFiles(id, paths, typed) {
   const { root, input } = hostFor(id);
   if (root.isConnected) input.focus();
 }
+
+/// The window's own picker of pictures, for a chat on another computer.
+export const pickImages = (id) => hostFor(id).file.click();
 
 async function send(id) {
   const host = hostFor(id);
@@ -944,21 +982,25 @@ function sync(host) {
     host.barHtml = bar;
     host.bar.innerHTML = bar;
   }
-  const images = tray(id);
+  const asking = asks(id);
+  if (asking !== host.asksHtml) {
+    host.asksHtml = asking;
+    host.asks.innerHTML = asking;
+  }
+  const images = imageTray(chat.images);
   if (images !== host.trayHtml) {
     host.trayHtml = images;
     host.tray.innerHTML = images;
     host.tray.hidden = !images;
   }
   const item = anySession(id);
-  const name = agentName(item?.agent);
   host.input.placeholder = item?.archived
     ? t("This session is archived. Restore it to continue.")
     : item?.worktree_removed
-      ? t("Message {agent}… Its worktree comes back first", { agent: name })
+      ? t("Reply to the agent. Its worktree comes back first")
       : chat.turn
         ? t("The agent is working. Stop it to change course.")
-        : t("Message {agent}…", { agent: name });
+        : t("Reply to the agent");
   host.input.disabled = !!item?.archived;
   if (host.stick) host.log.scrollTop = host.log.scrollHeight;
 }
@@ -1001,8 +1043,6 @@ export function mountChat(id, slotSelector = "#chat-host") {
   host.log.scrollTop = host.stick ? host.log.scrollHeight : host.top;
   grow(host);
   requestAnimationFrame(() => {
-    const active = document.activeElement;
-    const typing = active && active !== document.body && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
-    if (!state.dialog && !state.menu && state.sessionId === id && !typing && !onOtherTab() && !host.input.disabled) host.input.focus();
+    if (!host.input.disabled) takeKeyboard(id, host.input);
   });
 }

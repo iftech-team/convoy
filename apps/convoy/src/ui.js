@@ -123,15 +123,43 @@ export const group = (label, rows) => `
     ${rows}
   </div>`;
 
+/// One row of a menu: its icon, its name with an optional second line, then
+/// what stands at the far edge: a shortcut or a count, and a tick when chosen.
+export const menuItem = (icon, label, attributes, { end = "", on = null, note = "", danger = false } = {}) => `
+  <button class="menu__item${danger ? " menu__item--danger" : ""}" ${on === null ? 'role="menuitem"' : `role="menuitemradio" aria-checked="${on}"`} ${attributes}>
+    ${icon ? `<span class="menu__icon">${icons[icon] ?? icon}</span>` : ""}
+    <span class="menu__label">${escape(label)}${note ? `<small>${escape(note)}</small>` : ""}</span>
+    ${end !== "" ? `<span class="menu__hint">${escape(end)}</span>` : ""}
+    ${on ? `<span class="menu__tick">${icons.check}</span>` : ""}
+  </button>`;
+
+/// A window's title, its hint and the button that closes it.
+export const modalHead = (title, hint = "", action = "") => `
+      <div class="modal__head">
+        <h2 class="modal__title">${escape(title)}</h2>
+        <button class="button button--icon" ${action ? `data-action="${action}"` : 'data-dismiss="1"'} aria-label="${escape(t("Close"))}">${icons.close}</button>
+        ${hint ? `<div class="modal__hint">${hint}</div>` : ""}
+      </div>`;
+
+/// A large window over the app, with its own list of sections: Settings and
+/// a project's settings.
+export const bigWindow = ({ title, action, nav, body, scroll }) => `
+  <div class="scrim scrim--window" data-dismiss="1">
+    <div class="window" role="dialog" aria-modal="true" aria-label="${escape(title)}">
+      ${modalHead(title, "", action)}
+      <div class="window__body">
+        <nav class="window__nav" data-scroll="${scroll}-nav" aria-label="${escape(t("Sections"))}">${nav}</nav>
+        <div class="window__page" data-scroll="${scroll}">${body}</div>
+      </div>
+    </div>
+  </div>`;
+
 /// A modal. `foot` holds its actions; the scrim behind it dismisses.
 export const modal = ({ title, hint = "", body, foot, note = "", wide = false }) => `
   <div class="scrim" data-dismiss="1">
     <div class="modal${wide ? " modal--wide" : ""}" role="dialog" aria-modal="true"
          aria-label="${escape(title)}">
-      <div class="modal__head">
-        <div class="modal__title">${escape(title)}</div>
-        ${hint ? `<div class="modal__hint">${escape(hint)}</div>` : ""}
-      </div>
+      ${modalHead(title, escape(hint))}
       <div class="modal__body" data-scroll="modal">${body}</div>
       ${note ? `<p class="modal__note">${note}</p>` : ""}
       <div class="modal__foot">${foot}</div>
@@ -143,7 +171,7 @@ export const confirm = ({ title, body, confirmLabel, action, danger = true }) =>
     title,
     body: `<p class="modal__hint">${escape(body)}</p>`,
     foot: `
-      ${button({ label: t("Cancel"), data: { dismiss: "1" } })}
+      ${button({ label: t("Cancel"), kind: "quiet", data: { dismiss: "1" } })}
       ${button({ label: confirmLabel, action, kind: danger ? "danger-solid" : "primary" })}`,
   });
 

@@ -10,13 +10,17 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { SearchAddon } from "@xterm/addon-search";
-import { anySession, call, done, ensureWorktree, state, changed, loadWorkspace, setAgentState, toast } from "./state.js";
+import { anySession, call, done, ensureWorktree, isRunning, state, changed, loadWorkspace, setAgentState, toast } from "./state.js";
 import { viewOf } from "./views-chat.js";
 import { t } from "./i18n.js";
 import { applyThemeColors } from "./themes.js";
 import { clipboardText } from "./osc52.js";
+import { isMac } from "./shortcuts.js";
 
 const terminals = new Map();
+
+/// The terminal the keyboard was in last.
+let lastUsed = null;
 
 /// A link clicked in a terminal or in Markdown opens in the default browser. xterm's own
 /// handlers would ask with window.confirm, which the dialog plugin turns into
@@ -79,6 +83,8 @@ export function zoom(id, step) {
   return entry.terminal.options.fontSize;
 }
 
+const MAC_KEYS = { ArrowLeft: "\x01", ArrowRight: "\x05", Backspace: "\x15" };
+
 /// How often typing says the terminal's size again, at most.
 const CLAIM_EVERY = 5000;
 
@@ -135,10 +141,26 @@ export function terminalFor(id) {
   };
   terminal.onData((data) => {
     if (Date.now() - claimed > CLAIM_EVERY) claim();
-    call("terminal_write", { id, data });
+    // An agent that is not running has nobody to type to, which its bar says.
+    if (anySession(id) && !isRunning(id)) invoke("terminal_write", { id, data }).catch(() => {});
+    else call("terminal_write", { id, data });
   });
+  // The Mac's own editing keys, as its terminals send them: to the line's
+  // start and end, and delete back to its start.
+  if (isMac()) {
+    terminal.attachCustomKeyEventHandler((event) => {
+      const data = event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey && MAC_KEYS[event.key];
+      if (!data) return true;
+      event.preventDefault();
+      if (event.type === "keydown") terminal.input(data);
+      return false;
+    });
+  }
   terminal.onResize(({ cols, rows }) => call("terminal_resize", { id, cols, rows }));
-  host.addEventListener("focusin", claim);
+  host.addEventListener("focusin", () => {
+    lastUsed = id;
+    claim();
+  });
 
   // `restored`: saved output is already shown. `saved`: the text last kept.
   // `missing`: the agent said the conversation it was asked to resume is gone.
@@ -147,11 +169,12 @@ export function terminalFor(id) {
   // The space a terminal has changes without the window changing: the tab
   // column opening, being resized or narrowed, panes splitting. It fits
   // again then, rather than drawing at its old width over what is beside it.
+  // Once it settles: a shell writes its prompt anew at every size it is told.
   let fitting = 0;
   new ResizeObserver(() => {
     if (!entry.opened || !host.isConnected || !host.clientWidth) return;
-    cancelAnimationFrame(fitting);
-    fitting = requestAnimationFrame(() => host.isConnected && fit.fit());
+    clearTimeout(fitting);
+    fitting = setTimeout(() => host.isConnected && fit.fit(), 60);
   }).observe(host);
   return entry;
 }
@@ -171,12 +194,25 @@ export function mount(id, slotSelector = "#terminal-host") {
   }
   requestAnimationFrame(() => {
     entry.fit.fit();
-    // A field outside the terminal keeps its caret — the find bar above all.
-    const active = document.activeElement;
-    const typing = active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) && !active.closest(".xterm");
-    if (!state.dialog && !state.menu && state.sessionId === id && !typing && !onOtherTab()) entry.terminal.focus();
+    if (!entry.host.contains(document.activeElement)) takeKeyboard(id, entry.terminal);
   });
 }
+
+/// After a render, gives the keyboard to the session on screen, unless a
+/// field, a dialog or the settings window has it. The shell in the tools
+/// panel gets it back if it had it: a button or the palette used meanwhile
+/// must not leave the user typing to the agent.
+export function takeKeyboard(id, field) {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
+  if (state.dialog || state.menu || state.page || state.sessionId !== id || typing || onOtherTab()) return;
+  const shell = lastUsed?.startsWith("shell:") && terminals.get(lastUsed);
+  (shell && shell.host.isConnected ? shell.terminal : field).focus();
+}
+
+/// The terminal a node of the page is in.
+export const at = (node) => [...terminals].find(([, entry]) => entry.host.contains(node))?.[0];
+
+export const focus = (id) => terminals.get(id)?.terminal.focus();
 
 // ------------------------------------------------------------------- find --
 

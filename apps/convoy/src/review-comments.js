@@ -28,7 +28,7 @@ export function commentableLines(lines, pick, comments = []) {
         ? `<span class="${classes.join(" ")}" data-action="line-pick" data-line-index="${index}">${escape(line.text)}</span>`
         : `<span class="${classes.join(" ")}">${escape(line.text)}</span>`;
     })
-    .join("\n");
+    .join("");
 }
 
 /// The box under a pick: which lines, and the comment being written.

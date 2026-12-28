@@ -470,7 +470,6 @@ fn last_used(
     sessions: &[&Session],
     now: i64,
 ) -> i64 {
-    let history = crate::history::History::new(storage.history());
     let mut latest = newest_change(directory, 4);
     if let Some(commit) = git
         .run(directory, &["log", "-1", "--format=%ct"])
@@ -480,22 +479,93 @@ fn last_used(
         latest = latest.max(commit);
     }
     for session in sessions {
-        let said = state
-            .activity
-            .iter()
-            .filter(|event| event.session_id == session.id)
-            .map(|event| event.at.as_str())
-            .chain(session.created_at.as_deref())
-            .filter_map(crate::time::parse_iso8601)
-            .max()
-            .unwrap_or(0);
-        let shown = fs::metadata(history.file(&session.id))
-            .and_then(|meta| meta.modified())
-            .map_or(0, seconds);
-        latest = latest.max(said).max(shown);
+        latest = latest.max(session_used(state, storage, session));
     }
     // A clock that was once ahead must not keep it for ever.
     latest.min(now)
+}
+
+/// When a session last did anything, or came back from the archive.
+fn session_used(state: &State, storage: &Storage, session: &Session) -> i64 {
+    let said = state
+        .activity
+        .iter()
+        .filter(|event| event.session_id == session.id)
+        .map(|event| event.at.as_str())
+        .chain(session.created_at.as_deref())
+        .chain(session.unarchived_at.as_deref())
+        .filter_map(crate::time::parse_iso8601)
+        .max()
+        .unwrap_or(0);
+    let history = crate::history::History::new(storage.history());
+    let shown = fs::metadata(history.file(&session.id))
+        .and_then(|meta| meta.modified())
+        .map_or(0, seconds);
+    said.max(shown)
+}
+
+/// The sessions nobody has used for the days set in Settings, which may move
+/// to the archive by themselves. Never one that is pinned, runs (`busy`), has
+/// something to say when it is resumed, or works for a task that is not done.
+/// Nor one whose worktree is still there: archiving would call that work over
+/// and take the worktree too, while on its own it goes for idleness only when
+/// everything in it is committed. The session follows it later.
+pub fn set_aside(
+    state: &State,
+    storage: &Storage,
+    busy: &dyn Fn(&str) -> bool,
+    now: i64,
+) -> Vec<String> {
+    let days = state.settings.archive_idle_days;
+    if days <= 0 {
+        return Vec::new();
+    }
+    let open: Vec<&Task> = state
+        .tasks
+        .iter()
+        .filter(|task| task.status != TaskStatus::Done)
+        .collect();
+    let works = |session: &Session| {
+        open.iter().any(|task| {
+            session.task_id.as_deref() == Some(&task.id)
+                || session.qa_of.as_deref() == Some(&task.id)
+                || [
+                    task.session_id.as_deref(),
+                    task.review
+                        .as_ref()
+                        .and_then(|run| run.session_id.as_deref()),
+                    task.plan.as_ref().and_then(|run| run.session_id.as_deref()),
+                ]
+                .contains(&Some(session.id.as_str()))
+        })
+    };
+    state
+        .sessions
+        .iter()
+        .filter(|session| {
+            let builder = session
+                .review_of
+                .as_deref()
+                .and_then(|id| state.sessions.iter().find(|other| other.id == id));
+            !session.is_archived()
+                && !session.is_pinned()
+                && session.resume_prompt.is_none()
+                && !works(session)
+                && !builder.is_some_and(works)
+                && (session.worktree_removed()
+                    || !session
+                        .working_directory
+                        .as_deref()
+                        .is_some_and(|folder| folder.starts_with(storage.worktrees())))
+                && !busy(&session.id)
+        })
+        .filter(|session| {
+            // Never dated and never seen: there is no telling how old it is.
+            let used = session_used(state, storage, session);
+            used > 0 && now - used >= days * DAY
+        })
+        .map(|session| session.id.clone())
+        .collect()
 }
 
 /// Installed packages say nothing of when the worktree was used, and they are

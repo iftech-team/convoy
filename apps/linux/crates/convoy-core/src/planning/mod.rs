@@ -326,14 +326,20 @@ impl Workspace {
         if input.agent == Agent::Acp {
             crate::provider::acp_agents::find(&self.state().settings, input.acp_agent.as_deref())?;
         }
-        let plan_first = self
+        let project = self
             .state()
             .projects
             .iter()
             .find(|project| project.id == input.project_id)
-            .map(crate::project_file::effective)
+            .map(crate::project_file::effective);
+        let plan_first = project
+            .as_ref()
             .and_then(|project| project.plan_first_default)
             .unwrap_or(false);
+        // How the project builds, for a new task of the same agent.
+        let build = project
+            .and_then(|project| crate::stage_agent::of_project(&project, crate::model::Role::Build))
+            .filter(|who| who.agent == input.agent && who.acp_agent == input.acp_agent);
         self.update(move |state| {
             let existing = input.id.as_ref().map(|id| find_task_index(state, id));
             match existing {
@@ -405,13 +411,13 @@ impl Workspace {
                     session_id: None,
                     spec_revision: None,
                     last_error: None,
-                    model: None,
-                    effort: None,
+                    model: build.as_ref().and_then(|who| who.model.clone()),
+                    effort: build.as_ref().and_then(|who| who.effort.clone()),
                     source: None,
                     pr_url: None,
                     depends_on: Vec::new(),
                     related: Vec::new(),
-                    profile_id: None,
+                    profile_id: build.as_ref().and_then(|who| who.profile_id.clone()),
                     skills: attached(input.skills.clone().unwrap_or_default()),
                     sync: None,
                     qa: None,
@@ -434,6 +440,7 @@ impl Workspace {
                     extra_projects: Vec::new(),
                     extra_checkouts: Vec::new(),
                     extra_pr_urls: Vec::new(),
+                    stages: Default::default(),
                     unknown: Default::default(),
                 }),
             }
@@ -852,6 +859,7 @@ impl Workspace {
                 notes: None,
                 branch: None,
                 archived: None,
+                unarchived_at: None,
                 pinned: None,
                 working_directory: None,
                 agent_home: None,
@@ -1012,6 +1020,7 @@ impl Workspace {
                     extra_projects: Vec::new(),
                     extra_checkouts: Vec::new(),
                     extra_pr_urls: Vec::new(),
+                    stages: Default::default(),
                     unknown: Default::default(),
                 });
             }

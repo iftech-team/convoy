@@ -7,19 +7,18 @@
 // task's runs too — its plan, review, QA, publication and document — and
 // whether their sessions still run.
 //
-// Pure: no imports. Labels are English keys with values; views call t().
+// Pure: no imports. Labels are English keys with values; views call t(). One
+// that begins with {agent} says who is at work or asks: state.js adds who.
 
 /// The board's columns, left to right: [key, label, tone].
 export const PHASES = [
   ["todo", "To do", "idle"],
-  ["working", "Working", "running"],
+  ["working", "In progress", "running"],
   ["needs_you", "Needs you", "review"],
   ["ready", "Ready", "testing"],
   ["done", "Done", "done"],
 ];
 
-/// The list's groups, what needs a person first.
-export const LIST_ORDER = ["needs_you", "working", "ready", "todo", "done"];
 
 /// The steps a task can go through, in order: [key, label].
 export const STEPS = [
@@ -33,12 +32,12 @@ export const STEPS = [
 
 /// What each step's session is called when it stalls or asks something.
 const STALLED = {
-  plan: ["Planner stopped · resume it", "Planner is asking you"],
-  build: ["Builder stopped · run it again", "Builder is asking you"],
-  review: ["Reviewer stopped · resume it", "Reviewer is asking you"],
-  test: ["QA agent stopped · resume it", "QA agent is asking you"],
-  publish: ["PR author stopped · resume it", "PR author is asking you"],
-  document: ["Doc writer stopped · resume it", "Doc writer is asking you"],
+  plan: ["Planner stopped · resume it", "{agent} is asking you about the plan"],
+  build: ["Builder stopped · run it again", "{agent} is asking you about the code"],
+  review: ["Reviewer stopped · resume it", "{agent} is asking you about the review"],
+  test: ["QA agent stopped · resume it", "{agent} is asking you about the tests"],
+  publish: ["PR author stopped · resume it", "{agent} is asking you about the pull request"],
+  document: ["Doc writer stopped · resume it", "{agent} is asking you about the document"],
 };
 
 /// Every label a phase can carry, for the translation check.
@@ -62,30 +61,30 @@ export const PHASE_LABELS = [
   "Review failed",
   "Needs a look",
   "Approve the plan",
-  "Planning",
+  "{agent} is planning",
   "Waits for {tasks}",
   "Plan approved · waiting to build",
   "Task changed · will plan again",
   "Waiting to start",
-  "Building",
-  "Retrying by itself · {attempt} of {max}",
-  "Retrying · attempt {attempt}",
+  "{agent} is writing code",
+  "{agent} is trying again by itself · {attempt} of {max}",
+  "{agent} is trying again · attempt {attempt}",
   "Agent exited with code {code} · retry it",
   "You stopped it · retry it",
   "Failed: {reason}",
   "Builder stopped · retry it",
-  "Fixing",
-  "Fixing · round {round}/{max}",
+  "{agent} is fixing the code",
+  "{agent} is fixing the code · round {round}/{max}",
   "Fixes waiting · run to apply",
   "Sent back · run it again",
-  "Writing the pull request",
+  "{agent} is writing the pull request",
   "Opening the pull request",
-  "Writing the document",
+  "{agent} is writing the document",
   "Running checks",
   "Waiting for the test environment",
-  "QA agent testing",
-  "Reviewing",
-  "Reviewing · fix {round}/{max}",
+  "{agent} is testing",
+  "{agent} is reviewing",
+  "{agent} is reviewing · fix {round}/{max}",
   "Tests after the review",
   "PR #{number} open",
   "PR open",
@@ -170,6 +169,9 @@ function ready(task) {
   return result("ready", step, parts[0][0], parts[0][1], null, { action: "mark-done", parts });
 }
 
+/// The step a task that has not begun, or was stopped, goes to next.
+export const nextStep = (task) => (task.plan_first && task.plan?.status !== "approved" ? "plan" : "build");
+
 /// Where a task stands. `live.session(id)` answers, for a session the window
 /// knows, `{ running, started, agent }`; without it nothing is called stalled.
 export function taskPhase(task, live = null) {
@@ -185,24 +187,24 @@ export function taskPhase(task, live = null) {
     case "plan_review":
       return result("needs_you", "plan", "Approve the plan", {}, "review", { action: "approve-plan", session: task.plan?.session_id ?? null });
     case "planning":
-      return working("plan", "Planning", task.plan?.session_id, live);
+      return working("plan", "{agent} is planning", task.plan?.session_id, live);
     case "queued": {
-      const step = task.plan_first && task.plan?.status !== "approved" ? "plan" : "build";
+      const step = nextStep(task);
       if (task.blocked_by?.length) return result("todo", step, "Waits for {tasks}", { tasks: task.blocked_by.join(", ") }, null, { action: "run" });
       if (task.plan?.status === "approved") return result("todo", "build", "Plan approved · waiting to build", {}, null, { action: "run" });
       if (task.plan?.status === "changes_requested") return result("todo", "plan", "Task changed · will plan again", {}, null, { action: "run" });
       return result("todo", step, "Waiting to start", {}, null, { action: "run" });
     }
     case "building":
-      if (task.round > 0) return working("build", "Fixing · round {round}/{max}", task.session_id, live, rounds(task));
+      if (task.round > 0) return working("build", "{agent} is fixing the code · round {round}/{max}", task.session_id, live, rounds(task));
       if (task.attempts > 0 && task.started_by === "auto-retry") {
-        return working("build", "Retrying by itself · {attempt} of {max}", task.session_id, live, { attempt: task.attempts, max: task.retries || task.attempts });
+        return working("build", "{agent} is trying again by itself · {attempt} of {max}", task.session_id, live, { attempt: task.attempts, max: task.retries || task.attempts });
       }
-      if (task.attempts > 0) return working("build", "Retrying · attempt {attempt}", task.session_id, live, { attempt: task.attempts + 1 });
-      return working("build", "Building", task.session_id, live);
+      if (task.attempts > 0) return working("build", "{agent} is trying again · attempt {attempt}", task.session_id, live, { attempt: task.attempts + 1 });
+      return working("build", "{agent} is writing code", task.session_id, live);
     case "changes": {
       if (live?.session?.(task.session_id)?.running) {
-        return task.round > 0 ? working("build", "Fixing · round {round}/{max}", task.session_id, live, rounds(task)) : working("build", "Fixing", task.session_id, live);
+        return task.round > 0 ? working("build", "{agent} is fixing the code · round {round}/{max}", task.session_id, live, rounds(task)) : working("build", "{agent} is fixing the code", task.session_id, live);
       }
       const label = task.findings ? "Fixes waiting · run to apply" : "Sent back · run it again";
       return result("needs_you", "build", label, {}, "open", { action: "run", session: task.session_id ?? null });
@@ -211,15 +213,15 @@ export function taskPhase(task, live = null) {
     case "pr":
     case "testing": {
       const publish = task.publish_run?.status;
-      if (publish === "writing") return working("publish", "Writing the pull request", task.publish_run.session_id, live);
+      if (publish === "writing") return working("publish", "{agent} is writing the pull request", task.publish_run.session_id, live);
       if (publish === "publishing") return result("working", "publish", "Opening the pull request");
-      if (task.docs_run?.status === "writing") return working("document", "Writing the document", task.docs_run.session_id, live);
+      if (task.docs_run?.status === "writing") return working("document", "{agent} is writing the document", task.docs_run.session_id, live);
       const qa = task.qa?.status;
       if (qa === "checking") return result("working", "test", "Running checks");
       if (qa === "queued") return result("working", "test", "Waiting for the test environment");
-      if (qa === "testing") return working("test", "QA agent testing", task.qa.session_id, live);
+      if (qa === "testing") return working("test", "{agent} is testing", task.qa.session_id, live);
       if (task.review?.status === "reviewing") {
-        const label = task.round > 0 ? "Reviewing · fix {round}/{max}" : "Reviewing";
+        const label = task.round > 0 ? "{agent} is reviewing · fix {round}/{max}" : "{agent} is reviewing";
         return working("review", label, task.review.session_id, live, rounds(task));
       }
       if (qa === "waiting") return result("working", "test", "Tests after the review");
@@ -281,6 +283,17 @@ export const STEP_STATES = {
 /// only run commands, a plain push.
 function stepAgents(task, project) {
   const own = task.agent ?? null;
+  const by = task.stages;
+  if (by) {
+    return {
+      plan: by.plan?.agent,
+      build: by.build?.agent,
+      review: by.review?.agent,
+      test: project?.qa_agent || task.own_stages?.includes("qa") ? by.qa?.agent : null,
+      publish: task.mode === "push" ? null : by.pr?.agent,
+      document: by.docs?.agent,
+    };
+  }
   return {
     plan: own,
     build: own,

@@ -1,158 +1,30 @@
 /* The Automations tab, its editor, and Home's "next automation". Colours come
  * from tokens.css only, so light and dark follow the rest of the window. */
 
-.auto-row .row__mark,
-.auto-row .row__body {
-  transition: opacity var(--duration-base) ease;
+.auto-row .setting__title {
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
 }
 
-.auto-row--off .row__mark,
-.auto-row--off .row__body {
-  opacity: 0.55;
+.auto-row .setting__hint {
+  font-size: var(--text-base);
 }
 
-.auto-row__tag {
-  gap: var(--space-1);
-  height: 18px;
-  margin-left: var(--space-1-5);
-  padding: 0 var(--space-1-5);
-  font-size: var(--text-xs);
-  vertical-align: 1px;
-}
-
-.auto-row__tag svg {
-  width: 11px;
-  height: 11px;
-}
-
-.auto-row__schedule {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  margin-top: var(--space-1);
-  color: var(--text);
-}
-
-.auto-row__schedule svg {
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--text-faint);
-}
-
-.auto-row__schedule span[title] {
+.auto-row--off .setting__title {
   color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.auto-row__schedule [aria-hidden] {
-  color: var(--text-faint);
-}
-
-.auto-row__prompt {
-  max-width: 62ch;
-  color: var(--text-muted);
-}
-
-.auto-row__last {
-  flex: none;
-  width: 190px;
-  display: flex;
-  justify-content: flex-end;
 }
 
 .auto-last {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
+  color: inherit;
 }
 
-.auto-last--none {
-  color: var(--text-muted);
-}
-
-.auto-last__chip {
-  padding: var(--space-0-5) var(--space-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: var(--bg);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
+.auto-last:hover {
   color: var(--text);
+  text-decoration: underline;
 }
 
-.auto-last__open {
-  padding: var(--space-0-5) var(--space-1);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--accent-text);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
-}
-
-.auto-last__open:hover {
-  background: var(--accent-soft);
-}
-
-.auto-last__when {
-  font-variant-numeric: tabular-nums;
-}
-
-.auto-row .row__actions .switch {
-  margin-right: var(--space-1);
-}
-
-.auto-empty {
-  flex: 1;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: var(--space-1-5);
-  padding: var(--space-12) var(--space-8);
-  text-align: center;
-}
-
-.auto-empty__mark {
-  display: grid;
-  place-items: center;
-  width: 72px;
-  height: 72px;
-  margin-bottom: var(--space-3-5);
-  border-radius: var(--radius-2xl);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.auto-empty__mark svg {
-  width: 30px;
-  height: 30px;
-}
-
-.auto-empty__title {
-  font-size: var(--text-2xl);
-  font-weight: var(--weight-semibold);
-  letter-spacing: -0.015em;
-}
-
-.auto-empty__text {
-  max-width: 46ch;
-  color: var(--text-muted);
-  text-wrap: pretty;
-}
-
-.auto-empty__text--faint {
-  max-width: 50ch;
-  font-size: var(--text-base);
-  color: var(--text-muted);
-}
-
-.auto-empty .centre-action {
-  margin-top: var(--space-3-5);
+.auto-last--failed {
+  color: var(--danger);
 }
 
 /* ---------------------------------------------------------------- editor -- */
@@ -269,10 +141,8 @@
 
 .auto-preview__label {
   margin-bottom: var(--space-1-5);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-semibold);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-normal);
   color: var(--text-muted);
 }
 
@@ -307,41 +177,8 @@
 
 /* ------------------------------------------------------------------ home -- */
 
-.home__next {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  padding: var(--space-1) var(--space-2);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: var(--bg-subtle);
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  cursor: pointer;
-  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
-}
-
-.home__next:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.home__next svg {
-  width: 13px;
-  height: 13px;
-  color: var(--accent);
-}
-
 /* Why the last run failed, under its chip. */
 .auto-last {
   flex-wrap: wrap;
   justify-content: flex-end;
-}
-
-.auto-last__why {
-  flex-basis: 100%;
-  max-width: 280px;
-  font-size: var(--text-xs);
-  color: var(--state-failed-text);
-  text-align: right;
 }

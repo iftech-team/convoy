@@ -81,7 +81,7 @@ export function cleanupDialog(dialog) {
     wide: true,
     body,
     foot: `
-      ${button({ label: t("Cancel"), data: { dismiss: "1" } })}
+      ${button({ label: t("Cancel"), kind: "quiet", data: { dismiss: "1" } })}
       ${button({
         label: dialog.busy ? t("Removing…") : chosen.length ? t("Free {size}", { size: sizeLabel(bytes) }) : t("Clean up"),
         action: "cleanup-run",

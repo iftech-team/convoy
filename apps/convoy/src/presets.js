@@ -7,12 +7,11 @@
 
 /// key → [name, what it does].
 export const PRESETS = {
-  simple: ["Simple", "An agent builds each task; you check it and mark it done."],
+  simple: ["Only the build", "An agent builds each task; you check it and mark it done."],
   reviewed: ["With review", "Another agent reviews each task, and the builder fixes what it finds before you look."],
-  autopilot: ["Autopilot", "Planned, built, reviewed and tested by themselves, several at once, then published as a pull request."],
+  autopilot: ["All the stages", "Planned, built, reviewed and tested by themselves, several at once, then published as a pull request."],
 };
 export const PRESET_ORDER = ["simple", "reviewed", "autopilot"];
-export const CUSTOM = ["Custom", "Your own mix of the steps below."];
 
 /// Whether the project can test tasks: checks to run or a QA agent, as the
 /// core's `qa::configured` says.

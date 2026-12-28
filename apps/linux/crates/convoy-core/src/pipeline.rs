@@ -158,7 +158,7 @@ fn review_due(task: &Task) -> bool {
 
 /// The rule: what follows `event` for this task in this project.
 pub fn advance(task: &Task, project: &Project, event: &Event) -> Step {
-    let project = &crate::project_file::effective(project);
+    let project = &crate::stage_agent::project_for(project, task);
     let fix = |from: &'static str, findings: &str| {
         if task.round >= max_rounds(project) {
             Step::Attention(format!(
@@ -725,7 +725,8 @@ fn release_environments(workspace: &mut Workspace, context: &Context<'_>) -> Res
             continue;
         }
         let run = task.qa.clone().expect("filtered above");
-        let agent = workspace.project(&task.project_id)?.qa_agent;
+        let agent =
+            crate::stage_agent::project_for(workspace.project(&task.project_id)?, &task).qa_agent;
         match agent {
             Some(agent) if qa::checks_passed(&run) => {
                 change(workspace, &task.id, |task| {

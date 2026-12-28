@@ -97,6 +97,12 @@ pub struct Options {
     /// The user chose to skip approvals and the sandbox for Codex, as
     /// `--dangerously-bypass-approvals-and-sandbox` does in a terminal.
     pub yolo: bool,
+    /// How much of the disk Codex may write to, when the session says; none
+    /// keeps Codex's own setting.
+    pub sandbox: Option<&'static str>,
+    /// Codex's own reviewer answers what would be asked, as
+    /// `--approve-for-me` does in a terminal.
+    pub auto_review: bool,
     /// Instructions on top of Codex's own, sent as `developerInstructions`
     /// when the thread opens: a manager session's, for one.
     pub developer_instructions: Option<String>,
@@ -219,9 +225,15 @@ impl CodexClient {
         }
         if self.options.yolo {
             params["approvalPolicy"] = json!("never");
-            params["sandbox"] = json!("danger-full-access");
+            params["sandbox"] = json!(self.options.sandbox.unwrap_or("danger-full-access"));
         } else {
             params["approvalPolicy"] = json!("on-request");
+            if let Some(sandbox) = self.options.sandbox {
+                params["sandbox"] = json!(sandbox);
+            }
+            if self.options.auto_review {
+                params["approvalsReviewer"] = json!("auto_review");
+            }
         }
         if let Some(text) = self
             .options
@@ -1153,6 +1165,21 @@ mod tests {
     }
 
     #[test]
+    fn in_auto_mode_codex_reviews_its_own_requests() {
+        let mut codex = CodexClient::new(Options {
+            sandbox: Some("workspace-write"),
+            auto_review: true,
+            ..Options::default()
+        });
+        codex.start();
+        codex.feed(r#"{"id":1,"result":{}}"#);
+        let thread: Value = serde_json::from_str(&codex.take_outgoing()[1]).unwrap();
+        assert_eq!(thread["params"]["approvalPolicy"], "on-request");
+        assert_eq!(thread["params"]["sandbox"], "workspace-write");
+        assert_eq!(thread["params"]["approvalsReviewer"], "auto_review");
+    }
+
+    #[test]
     fn resume_interrupt_and_unsupported_requests() {
         let mut codex = CodexClient::new(Options {
             cwd: "/work".into(),
@@ -1160,6 +1187,8 @@ mod tests {
             model: Some("gpt-5".into()),
             effort: Some("high".into()),
             yolo: true,
+            sandbox: None,
+            auto_review: false,
             developer_instructions: None,
         });
         codex.start();

@@ -4,10 +4,10 @@
 // them.
 
 import { button, choice, escape, field, modal, plural, setting, textArea, textInput, toggle } from "./ui.js";
-import { agentIcon, icons } from "./icons.js";
+import { icons } from "./icons.js";
 import { language, t } from "./i18n.js";
 import { chatOffered, state } from "./state.js";
-import { agentKey, agentOptions, isAcp, isProviderAccount, pickedAgent } from "./agents.js";
+import { agentOptions, isAcp, isProviderAccount, pickedAgent } from "./agents.js";
 import { accountOptions, effortSelect, modelSelect } from "./dialogs.js";
 import { skillPicker } from "./views-skills.js";
 
@@ -75,7 +75,7 @@ export const exact = (seconds) =>
 
 function lastResult(item) {
   const run = item.last_run;
-  if (!run) return `<span class="auto-last auto-last--none">${escape(t("Never run"))}</span>`;
+  if (!run) return escape(t("Never run"));
   let [label, tone] = STATUS[run.status] ?? [run.status, "idle"];
   // A retry says which one it is; a failure waiting for one says when.
   let vars = {};
@@ -85,72 +85,34 @@ function lastResult(item) {
     vars = { when: relative(item.retry_at) };
   }
   const when = new Date(run.at * 1000).toLocaleString(language(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  const tip = [when, run.note ? t(run.note) : "", run.manual ? t("Run now") : ""].filter(Boolean).join(" · ");
-  const chip = `<span class="state state--${tone} auto-last__chip" title="${escape(tip)}"><span class="state__dot"></span>${escape(t(label, vars))}</span>`;
-  const known = run.session_id && state.allSessions.some((session) => session.id === run.session_id);
-  const link = known
-    ? `<button class="auto-last__open" data-open="${escape(run.session_id)}" title="${escape(t("Open its session"))}">${escape(when)}</button>`
-    : `<span class="auto-last__when">${escape(when)}</span>`;
-  // Why the last run failed is said, not only hovered.
-  const why = run.status === "failed" && run.note ? `<span class="auto-last__why">${escape(t(run.note))}</span>` : "";
-  return `<span class="auto-last">${chip}${link}${why}</span>`;
+  const text = `<span class="${tone === "failed" ? "auto-last--failed" : ""}">${escape(t(label, vars))}</span>, ${escape(when)}`;
+  const tip = [run.note ? t(run.note) : "", run.manual ? t("Run now") : ""].filter(Boolean).join(" · ");
+  return run.session_id && state.allSessions.some((session) => session.id === run.session_id)
+    ? `<button class="auto-last" data-open="${escape(run.session_id)}" title="${escape([t("Open its session"), tip].filter(Boolean).join(" · "))}">${text}</button>`
+    : `<span title="${escape(tip)}">${text}</span>`;
 }
 
+/// One automation: its name, when it runs and what its last run did.
 function automationRow(item) {
-  const next = item.enabled && item.next_run
-    ? `<span title="${escape(exact(item.next_run))}">${escape(t("next {when}", { when: relative(item.next_run) }))}</span>`
-    : `<span>${escape(item.enabled ? t("not scheduled") : t("paused"))}</span>`;
-  const firstLine = String(item.prompt ?? "").split("\n").find((line) => line.trim()) ?? "";
+  const next = !item.enabled ? t("paused") : item.next_run ? t("next {when}", { when: relative(item.next_run) }) : t("not scheduled");
+  const retry = item.last_run?.status === "failed" && !item.running;
   return `
-    <div class="row auto-row${item.enabled ? "" : " auto-row--off"}" data-automation="${escape(item.id)}">
-      <span class="row__mark">${agentIcon(agentKey(item), 16)}</span>
-      <div class="row__body">
-        <div class="row__title">${escape(item.title)}
-          ${item.worktree ? `<span class="badge badge--muted auto-row__tag">${icons.branch}${escape(t("worktree"))}</span>` : ""}
-          ${item.view === "chat" ? `<span class="badge badge--muted auto-row__tag">${escape(t("Chat"))}</span>` : ""}
-        </div>
-        <div class="row__meta auto-row__schedule">${icons.clock}<span>${escape(scheduleText(item.schedule))}</span><span aria-hidden="true">·</span>${next}</div>
-        <div class="row__meta auto-row__prompt" title="${escape(item.prompt)}">${escape(firstLine)}</div>
+    <div class="setting auto-row${item.enabled ? "" : " auto-row--off"}" data-automation="${escape(item.id)}">
+      <div class="setting__text" title="${escape(item.prompt)}">
+        <div class="setting__title">${escape(item.title)}</div>
+        <div class="setting__hint">${escape(scheduleText(item.schedule))}, <span${item.next_run ? ` title="${escape(exact(item.next_run))}"` : ""}>${escape(next)}</span>. ${lastResult(item)}</div>
       </div>
-      <div class="auto-row__last">${lastResult(item)}</div>
-      <div class="row__actions">
-        ${toggle(`auto-enabled:${item.id}`, item.enabled, item.enabled ? t("Pause automation") : t("Turn automation on"))}
-        ${button({
-          label: item.running ? t("Running…") : item.last_run?.status === "failed" ? t("Retry") : t("Run now"),
-          icon: item.last_run?.status === "failed" && !item.running ? "refresh" : "play",
-          data: { auto: "run", "auto-id": item.id },
-          disabled: item.running,
-        })}
-        ${button({ icon: "edit", kind: "quiet", title: t("Edit"), data: { auto: "edit", "auto-id": item.id } })}
-        ${button({ icon: "trash", kind: "quiet", title: t("Delete"), data: { auto: "delete", "auto-id": item.id } })}
-      </div>
+      ${button({ label: item.running ? t("Running…") : retry ? t("Retry") : t("Run now"), kind: "quiet", data: { auto: "run", "auto-id": item.id }, disabled: item.running })}
+      ${button({ icon: "edit", kind: "quiet", title: t("Edit"), data: { auto: "edit", "auto-id": item.id } })}
+      ${button({ icon: "trash", kind: "quiet", title: t("Delete"), data: { auto: "delete", "auto-id": item.id } })}
+      ${toggle(`auto-enabled:${item.id}`, item.enabled, item.enabled ? t("Pause automation") : t("Turn automation on"))}
     </div>`;
 }
 
 export function automationsView() {
-  if (!state.automationsLoaded) return `<div class="list__none">${escape(t("Reading…"))}</div>`;
   const list = (state.allAutomations ?? []).filter((item) => item.project_id === state.projectId);
-  const create = button({ label: t("New automation"), icon: "plus", data: { auto: "new" }, kind: "primary" });
-  if (!list.length) {
-    return `
-      <div class="auto-empty">
-        <span class="auto-empty__mark">${icons.clock}</span>
-        <h2 class="auto-empty__title">${escape(t("No automations yet"))}</h2>
-        <p class="auto-empty__text">${escape(t("An automation runs a prompt on a schedule — a morning triage, a nightly dependency check — each run in a new session you can open later."))}</p>
-        <p class="auto-empty__text auto-empty__text--faint">${escape(t("They run while Convoy is open, even with its window closed. A time missed while it was quit can run once when it opens."))}</p>
-        <div class="centre-action">${create}</div>
-      </div>`;
-  }
-  return `
-    <div class="section">
-      <h2 class="section__title">${escape(t("Automations"))}
-        <span class="section__count">${list.length}</span>
-      </h2>
-      <span class="section__spacer"></span>
-      ${create}
-    </div>
-    <p class="section__hint">${escape(t("Each run starts a new session in this project. They run while Convoy is open, even with its window closed."))}</p>
-    <div class="list" data-scroll="automations">${list.map(automationRow).join("")}</div>`;
+  const none = state.automationsLoaded ? t("No automations yet. They run an agent on a schedule while Convoy is open, each run in a new session.") : t("Reading…");
+  return `<div class="page" data-scroll="automations">${list.map(automationRow).join("") || `<div class="none">${escape(none)}</div>`}</div>`;
 }
 
 // ---------------------------------------------------------------- editor --
@@ -244,7 +206,7 @@ export function automationEditor(dialog) {
       </div>`,
     note: escape(t("Runs use the agent's approval settings: without Yolo in Settings → Agents, a run waits for you when it asks.")),
     foot: `
-      ${button({ label: t("Cancel"), data: { dismiss: "1" } })}
+      ${button({ label: t("Cancel"), kind: "quiet", data: { dismiss: "1" } })}
       ${button({ label: dialog.busy ? t("Saving…") : dialog.id ? t("Save") : t("Create automation"), action: "automation-save", kind: "primary", disabled: !!dialog.busy })}`,
   });
 }
@@ -264,11 +226,4 @@ export function automationActivity(detail) {
     if (found) return [label, found[1]];
   }
   return null;
-}
-
-/// The soonest scheduled run of any project, for Home.
-export function nextAutomation() {
-  const upcoming = (state.allAutomations ?? []).filter((item) => item.enabled && item.next_run);
-  upcoming.sort((a, b) => a.next_run - b.next_run);
-  return upcoming[0] ?? null;
 }

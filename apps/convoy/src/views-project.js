@@ -5,13 +5,14 @@
 
 import { SYMBOLS, agentIcon, icon, projectIcon } from "./icons.js";
 import { icons } from "./icons.js";
-import { button, escape, plural, shorten } from "./ui.js";
+import { bigWindow, button, escape, plural, shorten } from "./ui.js";
 import { state } from "./state.js";
 import { agentOptions } from "./agents.js";
 import { t } from "./i18n.js";
 import { TASK_MODES, agentName, taskModeOf } from "./task-defaults.js";
-import { CUSTOM, PRESETS, PRESET_ORDER, canTest, isRepository, presetOf } from "./presets.js";
+import { PRESETS, PRESET_ORDER, isRepository, presetOf } from "./presets.js";
 import { ROLES, projectSkills } from "./views-skills.js";
+import { projectStage, stageButtons } from "./stage-picker.js";
 
 /// The macOS app's palette and emoji choices, in its order.
 export const COLORS = ["#5E6AD2", "#4CAF83", "#E5A54B", "#D65C5C", "#3FA7D6", "#B067C9", "#8A8F98", "#E07C4C"];
@@ -74,185 +75,133 @@ function roles(project) {
 const toggle = (key, on, label) =>
   `<button class="switch" data-proj-toggle="${key}" aria-pressed="${!!on}" aria-label="${escape(label)}"></button>`;
 
-/// One step of the road a task takes: its switch, what it does, and its
-/// options while it is on. `forNew` says the switch sets new tasks only.
-function stepCard({ key, title, about, control, on, options = "", forNew = false, open = false }) {
-  return `
-    <section class="step-card step-card--${on ? "on" : "off"}" data-step-card="${key}">
-      <div class="step-card__head">
-        <div class="pref-row__text">
-          <div class="step-card__title">${escape(title)}</div>
-          <div class="pref-row__detail">${escape(about)}${forNew ? ` <em>${escape(t("Applies to new tasks."))}</em>` : ""}</div>
-        </div>
-        <div class="pref-row__control">${control}</div>
-      </div>
-      ${(on || open) && options ? `<div class="step-card__options">${options}</div>` : ""}
-    </section>`;
-}
+/// The stages a task goes through: [step, the core's role, name, what it does].
+const STAGES = [
+  ["plan", "plan", "Plan", "Shows a plan before the work starts"],
+  ["build", "build", "Build", "Writes the code, always on"],
+  ["review", "review", "Review", "Reads the changes and sends its findings back"],
+  ["test", "qa", "Test", "Runs the test commands and checks the task end to end"],
+  ["publish", "pr", "Publish", "Opens a pull request"],
+  ["document", "docs", "Document", "Writes a document about what was done"],
+];
 
-/// Presets, then the steps: how this project's tasks run, in the order they
-/// run.
+/// How this project's tasks run: a preset, each stage with who does it, and
+/// under Details what else there is to say about them.
 function pipeline(project) {
   const repository = isRepository(project);
   const chosen = presetOf(project);
-  const presets = `
-    <div class="presets" role="radiogroup" aria-label="${escape(t("How tasks run"))}">
-      ${PRESET_ORDER.map((name) => {
-        const [label, about] = PRESETS[name];
-        return `<button class="preset" role="radio" data-preset="${name}" aria-checked="${chosen === name}">
-            <span class="preset__name">${escape(t(label))}</span>
-            <span class="preset__about">${escape(t(about))}</span>
-          </button>`;
-      }).join("")}
-      ${chosen === "custom" ? `<div class="preset preset--custom" aria-checked="true"><span class="preset__name">${escape(t(CUSTOM[0]))}</span><span class="preset__about">${escape(t(CUSTOM[1]))}</span></div>` : ""}
-    </div>`;
-
+  const mode = taskModeOf(project);
+  const on = {
+    plan: !!project.plan_first_default,
+    build: true,
+    review: !!project.review_auto,
+    test: !!project.qa_auto,
+    publish: mode !== "none",
+    document: !!project.docs_auto,
+  };
+  const who = (role) => projectStage(project, role);
+  const by = (step, role, name) => {
+    if (!on[step]) return `<span class="stage-row__off">${escape(t("This stage is skipped"))}</span>`;
+    // Builders open the request themselves unless Convoy does.
+    if (step === "publish" && (mode === "push" || !project.convoy_publishes)) {
+      return `<span class="stage-row__off">${escape(mode === "push" && project.convoy_publishes ? t("Convoy pushes the branch") : t("The build agent does it"))}</span>`;
+    }
+    return stageButtons("project", project.id, role, who(role), t(name));
+  };
+  const [build, review] = [who("build"), who("review")];
+  const same = on.review && build.agent === review.agent && (build.model ?? "") === (review.model ?? "");
   const timeouts = [5, 10, 15, 30, 60, 120];
   if (project.qa_timeout && !timeouts.includes(project.qa_timeout)) timeouts.push(project.qa_timeout);
-  const testOptions = `
-     <div class="pref-block pref-stack">
-       <div class="pref-row__title">${escape(t("Test commands (one per line)"))}</div>
-       <textarea class="pref-area pref-area--mono" data-proj-text="test_commands" rows="3" spellcheck="false"
-                 placeholder="npm test&#10;npm run lint">${escape(project.test_commands ?? "")}</textarea>
-       <div class="pref-inline pref-inline--flush">
-         ${button({ label: t("Detect from the project"), icon: "sparkles", action: "qa-detect", kind: "quiet" })}
-         <span class="pref-row__detail">${escape(t("Run in the task's own checkout, in order; the first failure ends the run."))}</span>
-       </div>
-     </div>
-     ${row(
-       t("Then test with an agent"),
-       t("Tests the change end to end against the task and reports a verdict. It does not edit code."),
-       select("qa_agent", [["", t("No agent")], ...agentOptions({ chosen: project.qa_agent ?? "", providers: true }).map(([value, name]) => [value, name])], project.qa_agent ?? ""),
-     )}
-     <div class="pref-block pref-stack">
-       <div class="pref-row__title">${escape(t("Shared QA environment"))}</div>
-       <input class="pref-text pref-text--wide" data-proj-text="qa_environment" spellcheck="false"
-              value="${escape(project.qa_environment ?? "")}" placeholder="${escape(t("e.g. local-db"))}" />
-       <div class="pref-row__detail">${escape(t("Projects with the same name here test one task at a time: the others wait their turn. Leave empty when QA runs can overlap."))}</div>
-     </div>
-     ${row(
-       t("Time limit per check"),
-       "",
-       select("qa_timeout", timeouts.sort((a, b) => a - b).map((minutes) => [String(minutes), t("{minutes} min", { minutes })]), String(project.qa_timeout ?? 15)),
-     )}`;
-
-  const mode = taskModeOf(project);
   return `
-    ${presets}
-    <div class="step-cards">
-      ${stepCard({
-        key: "plan",
-        title: t("Plan"),
-        about: t("A planner writes the plan before anything is built; you approve it or ask for changes."),
-        control: toggle("plan_first_default", project.plan_first_default, t("Plan new tasks first")),
-        on: !!project.plan_first_default,
-        forNew: true,
-        options: row(
-          t("Approve plans automatically"),
-          t("The builder starts as soon as the plan is written. A task can say otherwise."),
-          toggle("plan_auto_approve", project.plan_auto_approve, t("Approve plans automatically")),
-        ),
-      })}
-      ${stepCard({
-        key: "build",
-        title: t("Build"),
-        about: t("The task's agent writes the change. Always on."),
-        control: "",
-        on: true,
-        options: `${row(
-          t("A worktree for each task"),
-          repository
-            ? t("Each task builds on a branch of its own, set up with the shared paths and setup commands in Advanced. Turning this on lets those commands run without asking.")
-            : t("This project is a folder, not a git repository, so its tasks work in the folder itself. Turn this on in the repositories inside it."),
-          toggle("task_worktrees", project.task_worktrees, t("A worktree for each task")),
-        )}
-        ${row(
-          t("Tasks at once"),
-          project.task_worktrees && repository ? t("How many queued tasks run side by side.") : t("Needs a worktree for each task; one checkout runs one task."),
-          select("max_parallel", [1, 2, 3, 4, 6, 8].map((count) => [String(count), String(count)]), String(project.max_parallel ?? 1)),
-        )}
-        ${row(t("Start waiting tasks by themselves"), t("The next waiting task starts when one finishes."), toggle("auto_run_tasks", project.auto_run_tasks, t("Start waiting tasks by themselves")))}
-        ${row(
-          t("Retry a crashed task"),
-          t("When an agent stops unexpectedly, its task continues in the same conversation, told what happened, this many times before the queue pauses. A stop you make is never retried."),
-          select("task_retries", [0, 1, 2, 3].map((count) => [String(count), count === 0 ? t("Never") : plural(count, "time")]), String(project.task_retries ?? 0)),
-        )}
-        ${row(
-          t("Rounds of automatic fixes"),
-          t("A failed review or QA goes back to the builder with the findings this many times; after that the task needs you."),
-          select("max_fix_rounds", [0, 1, 2, 3, 4, 5].map((rounds) => [String(rounds), rounds === 0 ? t("None") : String(rounds)]), String(project.max_fix_rounds ?? 2)),
-        )}
-        ${row(
-          t("Budget per task, $"),
-          t("What one task may spend, its review and QA included, as Usage estimates it. At 80% you are told; at the limit its agents stop and it needs you. Empty is no limit."),
-          text("budget_task", project.budget_task ?? "", "10"),
-        )}
-        ${row(
-          t("Budget per day, $"),
-          t("What the project may spend in a day. At the limit its queue pauses until you start it again."),
-          text("budget_day", project.budget_day ?? "", "50"),
-        )}`,
-      })}
-      ${stepCard({
-        key: "review",
-        title: t("Review"),
-        about: t("A reviewer checks each round before testing; what it finds goes back to the builder."),
-        control: toggle("review_auto", project.review_auto, t("Review tasks automatically")),
-        on: !!project.review_auto,
-        forNew: true,
-        // The reviewer is also the one a review started by hand begins with.
-        open: true,
-        options: row(
-          t("Reviewer"),
-          t("Reviews this project's work, automatically or when you start a review. Unset, Claude and Codex review each other."),
-          select("review_agent", [["", t("The other agent")], ...agentOptions({ chosen: project.review_agent ?? "", providers: true }).map(([value, name]) => [value, name])], project.review_agent ?? ""),
-        ),
-      })}
-      ${stepCard({
-        key: "test",
-        title: t("Test"),
-        about: canTest(project)
-          ? t("The project's checks run, then a QA agent if one is chosen. A failure goes back to the builder.")
-          : t("Add test commands or choose a QA agent to test tasks."),
-        control: toggle("qa_auto", project.qa_auto, t("Test tasks when they finish")),
-        on: !!project.qa_auto,
-        open: true,
-        options: testOptions,
-      })}
-      ${stepCard({
-        key: "publish",
-        title: t("Publish"),
-        about: t("How a finished task leaves this machine."),
-        control: select("task_mode", TASK_MODES.map(([id, name]) => [id, t(name)]), mode),
-        on: mode !== "none",
-        forNew: true,
-        options: `${row(
-          t("Convoy publishes"),
-          repository
-            ? t("Builders commit and stop; once review and QA pass, Convoy pushes the branch and opens the request, with a description from the Pull request author role.")
-            : t("This project is a folder, not a git repository: its builders publish in the repositories they changed, as the task's publishing says. Turn this on in the repositories inside it."),
-          toggle("convoy_publishes", project.convoy_publishes, t("Convoy publishes")),
-        )}
-        ${row(
-          t("Requests open with"),
-          t("Read from the remote's host when automatic: glab for GitLab, gh otherwise."),
-          select("pr_cli", [["", t("Automatic")], ["gh", "gh (GitHub)"], ["glab", "glab (GitLab)"]], project.pr_cli ?? ""),
-        )}`,
-      })}
-      ${stepCard({
-        key: "document",
-        title: t("Document"),
-        about: t("A documentation writer, with the Documentation role's instructions, writes it once QA passes."),
-        control: toggle("docs_auto", project.docs_auto, t("Write the document when QA passes")),
-        on: !!project.docs_auto,
-        options: `<div class="pref-block pref-stack">
-           <div class="pref-row__title">${escape(t("Documents folder"))}</div>
-           <input class="pref-text pref-text--wide" data-proj-text="docs_dir" spellcheck="false"
-                  value="${escape(project.docs_dir ?? "")}" placeholder="${escape(project.docs_default_dir ?? "")}" />
-           <div class="pref-row__detail">${escape(t("A full path outside the repository, such as ~/Desktop/EskhataDocs. Empty keeps documents in Convoy's own data."))}</div>
-         </div>`,
-      })}
-    </div>`;
+    <div class="stages__head">
+      <h3>${escape(t("Stages and who does them"))}</h3>
+      ${PRESET_ORDER.map((name) => `<button class="button button--quiet" data-preset="${name}" aria-pressed="${chosen === name}" title="${escape(t(PRESETS[name][1]))}">${escape(t(PRESETS[name][0]))}</button>`).join("")}
+    </div>
+    <div class="stages">
+      ${STAGES.map(
+        ([step, role, name, about]) => `
+        <div class="stage-row${on[step] ? "" : " stage-row--off"}" data-stage-row="${step}">
+          ${step === "build" ? "<span></span>" : `<button class="switch" data-stage-switch="${step}" aria-pressed="${on[step]}" aria-label="${escape(t(name))}"></button>`}
+          <div class="stage-row__text"><strong>${escape(t(name))}</strong><span>${escape(t(about))}</span></div>
+          ${by(step, role, name)}
+        </div>`,
+      ).join("")}
+    </div>
+    ${same ? `<p class="stages__note">${escape(t("One model builds and reviews. It sees its own mistakes worse than another's."))}</p>` : ""}
+    <div class="field-row">
+      <label class="field">
+        <span class="field__label">${escape(t("Test commands"))}</span>
+        <textarea class="pref-area pref-area--mono" data-proj-text="test_commands" rows="3" spellcheck="false"
+                  placeholder="npm test&#10;npm run lint">${escape(project.test_commands ?? "")}</textarea>
+        <span class="field__note">${escape(t("One per line. They run in the task's own checkout; the first failure sends it back."))}</span>
+        <span>${button({ label: t("Detect from the project"), icon: "sparkles", action: "qa-detect", kind: "quiet" })}</span>
+      </label>
+      <label class="field">
+        <span class="field__label">${escape(t("Folder"))}</span>
+        <input class="pref-text pref-text--wide pref-area--mono" value="${escape(project.path)}" readonly />
+      </label>
+    </div>
+    <button class="sheet-disclosure" data-action="stages-more" aria-expanded="${!!state.stagesMore}">${state.stagesMore ? icons.chevronDown : icons.chevronRight}${escape(t("Details of the stages"))}</button>
+    ${
+      state.stagesMore
+        ? `<div>
+      ${row(t("Approve plans automatically"), t("The builder starts as soon as the plan is written. A task can say otherwise."), toggle("plan_auto_approve", project.plan_auto_approve, t("Approve plans automatically")))}
+      ${row(
+        t("A worktree for each task"),
+        repository
+          ? t("Each task builds on a branch of its own, set up with the shared paths and setup commands in Advanced. Turning this on lets those commands run without asking.")
+          : t("This project is a folder, not a git repository, so its tasks work in the folder itself. Turn this on in the repositories inside it."),
+        toggle("task_worktrees", project.task_worktrees, t("A worktree for each task")),
+      )}
+      ${row(
+        t("Tasks at once"),
+        project.task_worktrees && repository ? t("How many queued tasks run side by side.") : t("Needs a worktree for each task; one checkout runs one task."),
+        select("max_parallel", [1, 2, 3, 4, 6, 8].map((count) => [String(count), String(count)]), String(project.max_parallel ?? 1)),
+      )}
+      ${row(t("Start waiting tasks by themselves"), t("The next waiting task starts when one finishes."), toggle("auto_run_tasks", project.auto_run_tasks, t("Start waiting tasks by themselves")))}
+      ${row(
+        t("Retry a crashed task"),
+        t("When an agent stops unexpectedly, its task continues in the same conversation, told what happened, this many times before the queue pauses. A stop you make is never retried."),
+        select("task_retries", [0, 1, 2, 3].map((count) => [String(count), count === 0 ? t("Never") : plural(count, "time")]), String(project.task_retries ?? 0)),
+      )}
+      ${row(
+        t("Rounds of automatic fixes"),
+        t("A failed review or QA goes back to the builder with the findings this many times; after that the task needs you."),
+        select("max_fix_rounds", [0, 1, 2, 3, 4, 5].map((rounds) => [String(rounds), rounds === 0 ? t("None") : String(rounds)]), String(project.max_fix_rounds ?? 2)),
+      )}
+      ${row(
+        t("Budget per task, $"),
+        t("What one task may spend, its review and QA included, as Usage estimates it. At 80% you are told; at the limit its agents stop and it needs you. Empty is no limit."),
+        text("budget_task", project.budget_task ?? "", "10"),
+      )}
+      ${row(t("Budget per day, $"), t("What the project may spend in a day. At the limit its queue pauses until you start it again."), text("budget_day", project.budget_day ?? "", "50"))}
+      ${row(t("Time limit per check"), "", select("qa_timeout", timeouts.sort((a, b) => a - b).map((minutes) => [String(minutes), t("{minutes} min", { minutes })]), String(project.qa_timeout ?? 15)))}
+      ${row(
+        t("Shared QA environment"),
+        t("Projects with the same name here test one task at a time: the others wait their turn. Leave empty when QA runs can overlap."),
+        text("qa_environment", project.qa_environment, t("e.g. local-db")),
+      )}
+      ${row(t("Publish"), t("How a finished task leaves this machine."), select("task_mode", TASK_MODES.map(([id, name]) => [id, t(name)]), mode))}
+      ${row(
+        t("Convoy publishes"),
+        repository
+          ? t("Builders commit and stop; once review and QA pass, Convoy pushes the branch and opens the request, with a description from the Pull request author role.")
+          : t("This project is a folder, not a git repository: its builders publish in the repositories they changed, as the task's publishing says. Turn this on in the repositories inside it."),
+        toggle("convoy_publishes", project.convoy_publishes, t("Convoy publishes")),
+      )}
+      ${row(
+        t("Requests open with"),
+        t("Read from the remote's host when automatic: glab for GitLab, gh otherwise."),
+        select("pr_cli", [["", t("Automatic")], ["gh", "gh (GitHub)"], ["glab", "glab (GitLab)"]], project.pr_cli ?? ""),
+      )}
+      ${row(
+        t("Documents folder"),
+        t("A full path outside the repository, such as ~/Desktop/EskhataDocs. Empty keeps documents in Convoy's own data."),
+        text("docs_dir", project.docs_dir, project.docs_default_dir ?? "", true),
+      )}
+    </div>`
+        : ""
+    }`;
 }
 
 /// One level's picker: what the tracker listed, the saved choice even when
@@ -494,8 +443,8 @@ function identity(project) {
 /// The page's four parts: who the project is, how its tasks run, which
 /// tracker it follows, and the rest.
 const PAGE_TABS = [
+  ["pipeline", "Stages and agents"],
   ["general", "General"],
-  ["pipeline", "How tasks run"],
   ["tracker", "Integration"],
   ["advanced", "Advanced"],
 ];
@@ -543,26 +492,18 @@ function projectFile() {
   );
 }
 
-export function projectSettingsPage() {
+export function projectSettingsWindow() {
   const project = state.projectDraft;
   if (!project) return "";
   const global = agentName(state.settings.default_agent);
   const commands = (state.quickCommands ?? []).filter((command) => command.project_id === project.id);
-  const tab = PAGE_TABS.some(([key]) => key === state.projectSettingsTab) ? state.projectSettingsTab : "general";
-  return `
-    <div class="prefs__page prefs__page--project" data-scroll="project-settings">
-      <div class="prefs__content">
-        <button class="prefs__back prefs__back--inline" data-action="close-project-settings">${icons.back} ${escape(t("Back"))}</button>
-        <div class="project-title">
-          <span class="icon-preview">${projectIcon(project, 26)}</span>
-          <div>
-            <h1 class="prefs__title">${escape(project.title)}</h1>
-            <div class="pref-row__detail">${escape(t("Project settings"))}</div>
-          </div>
-        </div>
-        <div class="segmented project-tabs" role="tablist">
-          ${PAGE_TABS.map(([key, label]) => `<button role="tab" data-project-tab="${key}" aria-pressed="${tab === key}">${escape(t(label))}</button>`).join("")}
-        </div>
+  const tab = PAGE_TABS.some(([key]) => key === state.projectSettingsTab) ? state.projectSettingsTab : "pipeline";
+  return bigWindow({
+    title: t("Settings of {project}", { project: project.title }),
+    action: "close-project-settings",
+    scroll: "project-settings",
+    nav: PAGE_TABS.map(([key, label]) => `<button class="window__item" data-project-tab="${key}" aria-current="${tab === key}">${escape(t(label))}</button>`).join(""),
+    body: `
         ${tab === "pipeline" ? pipeline(project) : ""}
         ${tab === "tracker" ? integration(project) : ""}
         ${
@@ -642,9 +583,8 @@ export function projectSettingsPage() {
           t("Stop this project's running sessions first. Files and the agents' own history stay on disk."),
         )}`
             : ""
-        }
-      </div>
-    </div>`;
+        }`,
+  });
 }
 
 export { agentIcon };

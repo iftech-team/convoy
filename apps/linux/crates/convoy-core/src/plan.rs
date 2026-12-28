@@ -286,20 +286,18 @@ pub fn begin(workspace: &mut Workspace, context: &Context<'_>, task_id: &str) ->
     let run = new_id();
     let file = stage::file(workspace, Stage::Plan, &run);
     std::fs::create_dir_all(stage::dir(workspace))?;
+    let who = crate::stage_agent::of_task(workspace, &task, Role::Plan);
     let mut input = NewSession::new(
         task.project_id.clone(),
-        task.agent,
+        who.agent,
         head(&format!("Plan: {}", task.title), 200).to_string(),
     );
-    input.acp_agent = task.acp_agent.clone();
     input.prompt = brief(workspace, &task, &file)?;
-    input.model = task.model.clone().unwrap_or_default();
-    input.effort = task.effort.clone().unwrap_or_default();
-    input.profile_id = task.profile_id.clone();
-    input.skills = context.skills(&task.project_id, task.agent, Role::Plan);
+    who.give(&mut input);
+    input.skills = context.skills(&task.project_id, input.agent, Role::Plan);
     input.add_dirs = crate::planning::other_repositories(workspace.state(), &task).1;
     // Claude plans in its own plan mode, which cannot change anything.
-    if native(task.agent) {
+    if native(input.agent) {
         input.permission_mode = Some("plan".into());
     }
     let session = workspace

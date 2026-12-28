@@ -24,7 +24,7 @@ export function handoffDialog(dialog) {
         <textarea class="input handoff__note" data-handoff-note rows="2" placeholder="${escape(t("Finish the tests, then open the pull request."))}">${escape(dialog.note ?? "")}</textarea></label>
       <div class="field__label">${escape(t("What it is told"))}</div>
       <pre class="handoff__brief" data-scroll="handoff-brief">${escape(dialog.brief ?? t("Reading…"))}</pre>`,
-    foot: `${button({ label: t("Cancel"), data: { dismiss: "1" } })}
+    foot: `${button({ label: t("Cancel"), kind: "quiet", data: { dismiss: "1" } })}
       ${button({ label: dialog.busy ? t("Handing over…") : t("Hand over"), kind: "primary", action: "handoff-go", disabled: dialog.busy || !dialog.agent || !options.length })}`,
   });
 }

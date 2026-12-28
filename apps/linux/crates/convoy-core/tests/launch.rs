@@ -152,6 +152,13 @@ fn agent_environment_removes_parent_conversation_markers_without_losing_login_co
         "1",
         "the source map is not mutated"
     );
+    // Opened from the desktop there is no locale; one that is set stays.
+    #[cfg(unix)]
+    {
+        assert!(env.get("LANG").unwrap().ends_with("UTF-8"));
+        let own = BTreeMap::from([("LC_ALL".to_string(), "ru_RU.UTF-8".to_string())]);
+        assert_eq!(agent_environment(&own).get("LANG"), None);
+    }
 }
 
 #[test]

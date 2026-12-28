@@ -13,7 +13,7 @@ use tauri::State;
 /// the folders between, which become groups. Opening `~/Projects` gives a
 /// `Projects` group holding `peshbar` and its repositories; a folder with no
 /// project inside is added as one project.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_open(path: String, workspace: State<'_, Workspace>) -> Result<usize, String> {
     let found = convoy_core::files::discover_tree(Path::new(&path), false);
     if found.is_empty() {
@@ -255,6 +255,8 @@ pub struct ProjectDetail {
     pub convoy_publishes: bool,
     pub pr_cli: String,
     pub qa_environment: String,
+    /// Who does each stage the project names an agent for, by role.
+    pub stages: std::collections::BTreeMap<convoy_core::model::Role, super::agents::StageAgentView>,
 }
 
 #[tauri::command]
@@ -362,6 +364,13 @@ pub fn project_detail(
             convoy_publishes: project.convoy_publishes == Some(true),
             pr_cli: project.pr_cli.clone().unwrap_or_default(),
             qa_environment: project.qa_environment.clone().unwrap_or_default(),
+            stages: Role::ALL
+                .into_iter()
+                .filter_map(|role| {
+                    convoy_core::stage_agent::of_project(project, role)
+                        .map(|who| (role, super::agents::stage_view(profiles, who)))
+                })
+                .collect(),
         })
     })
 }
@@ -416,7 +425,7 @@ pub fn project_move(
 /// "Refresh projects" / "Import projects from this folder": looks through the
 /// project's folder again, even when it is a project itself, and nests what
 /// is new under it, as the macOS app does. Returns how many were added.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn project_refresh(id: String, workspace: State<'_, Workspace>) -> Result<usize, String> {
     let root = workspace.act(|core| Ok(core.project(&id)?.path.clone()))?;
     let found = convoy_core::files::discover_tree(&root, true);

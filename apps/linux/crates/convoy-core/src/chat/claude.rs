@@ -315,6 +315,17 @@ impl ClaudeStream {
         )
     }
 
+    /// Switches what Claude may do without asking, from the next tool on.
+    pub fn set_permission_mode(&mut self, mode: &str) -> String {
+        self.requests += 1;
+        json!({
+            "type": "control_request",
+            "request_id": format!("set-permission-mode-{}", self.requests),
+            "request": { "subtype": "set_permission_mode", "mode": mode }
+        })
+        .to_string()
+    }
+
     pub fn session_id(&self) -> &str {
         &self.session_id
     }

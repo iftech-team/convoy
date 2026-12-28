@@ -572,6 +572,7 @@ dependencies = [
  "gtk",
  "libc",
  "objc2",
+ "objc2-foundation",
  "plist",
  "qrcode",
  "rustls",

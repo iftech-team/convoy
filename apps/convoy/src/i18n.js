@@ -45,6 +45,17 @@ export const languageChoice = () => choice;
 /// The language the window is drawn in, for `toLocale…` and `Intl`.
 export const language = () => current;
 
+const formats = new Map();
+/// A date in the window's language. `toLocale…` makes its formatter anew on
+/// every call, which a list of sessions pays for on every render.
+export function formatDate(at, options) {
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return String(date);
+  const key = current + JSON.stringify(options);
+  if (!formats.has(key)) formats.set(key, new Intl.DateTimeFormat(current, options));
+  return formats.get(key).format(date);
+}
+
 export function setLanguage(next) {
   choice = next === "en" || next in TABLES ? next : "system";
   try {

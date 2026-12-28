@@ -6,10 +6,10 @@ import { anchorStyle } from "./views.js";
 // one asks before it runs.
 
 import { icons } from "./icons.js";
-import { button, escape, empty } from "./ui.js";
+import { button, escape, empty, menuItem } from "./ui.js";
 import { markdown } from "./markdown.js";
 import { language, t } from "./i18n.js";
-import { project, session, state } from "./state.js";
+import { filesPage, project, session, state } from "./state.js";
 import { annotate, annotateFile, commentBox, commentableLines, commentsBar } from "./review-comments.js";
 
 /// The session comments on lines go to: the one whose folder this is, or
@@ -49,7 +49,7 @@ function fileTargets() {
 }
 
 export function filesView() {
-  const files = state.files;
+  const files = filesPage();
   if (!files) return "";
   const snapshot = files.snapshot;
 
@@ -294,6 +294,7 @@ function side(cell, which) {
 /// grammar set for a preview pane; the useful signal here is what changed.
 export function highlight(text, language) {
   if (language !== "diff") return escape(text);
+  // Each line is a block of its own, so none is parted by a line break too.
   return text
     .split("\n")
     .map((line) => {
@@ -310,7 +311,7 @@ export function highlight(text, language) {
                 : "";
       return `<span class="diff-line${kind ? ` diff-line--${kind}` : ""}">${escape(line)}</span>`;
     })
-    .join("\n");
+    .join("");
 }
 
 function commitBar(files) {
@@ -326,6 +327,140 @@ function commitBar(files) {
         ${button({ label: t("Generate with Claude"), action: "generate", icon: "bolt" })}
       </div>
     </div>`;
+}
+
+// ------------------------------------------------- beside a session --
+
+/// How many of a repository's files are listed before a search narrows them.
+const LISTED = 300;
+
+/// The same folder in the panel beside a session (tool-panel.js): one list,
+/// where a row opens in place. What the page's bars hold is in two menus.
+export function filesBeside(files, kind) {
+  const snapshot = files?.snapshot;
+  if (!snapshot) return `<p class="tools__note">${escape(t("Reading…"))}</p>`;
+  if (kind === "files") {
+    const term = (files.filter ?? "").toLowerCase();
+    const found = snapshot.files.filter((name) => name.toLowerCase().includes(term));
+    return `
+      ${snapshot.files.length > 12 ? `<input class="field__input" id="files-filter" type="search" value="${escape(files.filter ?? "")}" placeholder="${escape(t("Find a file"))}" aria-label="${escape(t("Find a file"))}" spellcheck="false" autocomplete="off" />` : ""}
+      ${
+        found.length
+          ? `<div class="tools__box">${found.slice(0, LISTED).map((name) => fileRow(files, name, `data-file="${escape(name)}"`, icons.page)).join("")}</div>`
+          : `<p class="tools__note">${escape(t("No files."))}</p>`
+      }
+      ${found.length > LISTED ? `<p class="tools__note">${escape(t("{count} more. Search to narrow the list.", { count: found.length - LISTED }))}</p>` : ""}`;
+  }
+  const more = button({ icon: "more", kind: "quiet", title: t("More actions"), action: "files-more" });
+  if (files.view === "log" || files.view === "branches") {
+    return `
+      <div class="tools__acts">${button({ label: files.view === "log" ? t("Log") : t("Branches"), icon: "back", kind: "quiet", data: { "files-view": "changes" } })}<span class="section__spacer"></span>${more}</div>
+      <div class="tools__box tools__box--list">${list(files)}</div>
+      ${files.selection || files.view === "branches" ? actions(files) : ""}
+      ${files.preview ? `<div class="tools__box">${preview(files)}</div>` : ""}`;
+  }
+  const chosen = snapshot.changes.filter((change) => change.staged).length;
+  return `
+    ${commentsBar(state.lineComments?.[files.id], commentTarget(files))}
+    ${
+      snapshot.changes.length
+        ? `<div class="tools__box">${snapshot.changes.map((change) => fileRow(files, change.path, `data-change="${escape(change.path)}"`, icons[selected(files, change.path) ? "chevronDown" : "chevron"], change)).join("")}</div>`
+        : `<p class="tools__note">${escape(t("Nothing has changed."))}</p>`
+    }
+    ${
+      files.committing && snapshot.changes.length
+        ? `<div class="commit-bar">
+             <textarea id="commit-message" rows="3" placeholder="${escape(t("Commit message"))}" aria-label="${escape(t("Commit message"))}" spellcheck="false">${escape(files.message)}</textarea>
+             <p class="tools__note">${escape(chosen && chosen < snapshot.changes.length ? t("{count} of {total} files go into it.", { count: chosen, total: snapshot.changes.length }) : t("All the changes go into it."))}</p>
+             <div class="tools__acts">
+               ${button({ label: t("Commit"), action: "commit", kind: "primary" })}
+               ${button({ label: t("Commit & Push"), action: "commit-push" })}
+               ${button({ label: t("Write the message"), action: "generate", icon: "sparkles", kind: "quiet" })}
+             </div>
+           </div>`
+        : ""
+    }
+    <div class="tools__acts">
+      ${snapshot.changes.length && !files.committing ? button({ label: t("Commit…"), icon: "commit", action: "commit-open" }) : ""}
+      ${button({ label: t("Pull request"), icon: "pull", kind: snapshot.changes.length ? "" : "quiet", data: { tool: "open", key: "pr" } })}
+      <span class="section__spacer"></span>
+      ${more}
+    </div>`;
+}
+
+function fileRow(files, path, attributes, mark, change) {
+  const on = selected(files, path);
+  const says = !change
+    ? ""
+    : change.conflict
+      ? `<span class="file-row__removed">${escape(t("conflict"))}</span>`
+      : change.added == null
+        ? `<span class="tools__says">${escape(change.untracked ? t("new") : change.status.trim())}</span>`
+        : `${change.added ? `<span class="file-row__added">+${change.added}</span>` : ""}${change.removed ? `<span class="file-row__removed">−${change.removed}</span>` : ""}`;
+  return `<div>
+      <button class="file-row" ${attributes} aria-expanded="${!!on}" title="${escape(path)}">${mark}<span class="file-row__path">${escape(tail(path, 64))}</span>${change?.staged ? `<span class="file-row__staged" title="${escape(t("In the next commit"))}">${icons.check}</span>` : ""}${says}</button>
+      ${
+        on
+          ? `<div class="file-row__open">
+               <div class="tools__acts">
+                 ${change ? (change.conflict ? button({ label: t("Mark resolved"), action: "resolve", kind: "quiet" }) : change.staged ? button({ label: t("Leave out of the commit"), action: "unstage", kind: "quiet" }) : button({ label: t("Into the commit"), action: "stage", kind: "quiet" })) : ""}
+                 ${files.preview?.kind === "markdown" ? button({ label: files.raw ? t("Rendered") : t("Raw"), action: "files-raw", kind: "quiet" }) : ""}
+                 <span class="section__spacer"></span>
+                 ${button({ icon: "more", kind: "quiet", title: t("More for this file"), action: "file-more" })}
+               </div>
+               ${files.preview ? preview(files) : `<p class="tools__note">${escape(t("Reading…"))}</p>`}
+             </div>`
+          : ""
+      }
+    </div>`;
+}
+
+const popup = (rows) => `
+    <div class="scrim scrim--clear" data-dismiss="1">
+      <div class="menu menu--anchored" role="menu" style="${anchorStyle()}">${rows.filter(Boolean).join("")}</div>
+    </div>`;
+const LINE = '<div class="menu__divider"></div>';
+
+/// What can be done with the folder in the panel, besides committing.
+export function filesMenu() {
+  const files = state.files;
+  if (!files) return "";
+  const { upstream } = files.snapshot ?? {};
+  const act = (name) => `data-action="${name}"`;
+  return popup([
+    menuItem("clock", t("Log"), 'data-files-view="log"'),
+    menuItem("git", t("Branches"), 'data-files-view="branches"', { end: files.snapshot?.branch ?? "" }),
+    LINE,
+    menuItem("download", t("Pull (fast-forward only)"), act("pull"), { end: upstream?.behind ? `↓${upstream.behind}` : "" }),
+    menuItem("arrowUp", t("Push"), act("push"), { end: upstream?.ahead ? `↑${upstream.ahead}` : "" }),
+    menuItem("transfer", t("Fetch"), act("fetch")),
+    LINE,
+    menuItem("check", t("Stage all"), act("stage-all")),
+    menuItem("undo", t("Unstage all"), act("unstage-all")),
+    menuItem("edit", t("Amend the latest commit…"), act("amend")),
+    LINE,
+    menuItem("split", t("Side by side"), act("files-split"), { on: files.sideBySide }),
+    menuItem("list", t("Wrap"), act("files-wrap"), { on: !!files.wrap }),
+    menuItem("refresh", t("Refresh"), act("files-refresh")),
+  ]);
+}
+
+/// The same for the one file that is open.
+export function fileMenu() {
+  const files = state.files;
+  const change = files?.snapshot?.changes.find((item) => item.path === files.selection?.path);
+  if (!files?.selection) return "";
+  const act = (name) => `data-action="${name}"`;
+  const lost = change && files.view === "changes";
+  return popup([
+    menuItem("open", t("Open in its app"), act("file-open")),
+    menuItem("folder", t("Show in folder"), act("file-reveal")),
+    menuItem("copy", t("Copy path"), act("file-copy")),
+    lost ? LINE : "",
+    lost && files.selection.kind === "unstaged" ? menuItem("undo", t("Discard hunk"), act("discard-hunk"), { danger: true }) : "",
+    lost && !change.untracked ? menuItem("undo", t("Discard the changes…"), act("discard"), { danger: true }) : "",
+    lost && change.untracked ? menuItem("trash", t("Move to Trash…"), act("trash"), { danger: true }) : "",
+  ]);
 }
 
 export function remoteMenu() {

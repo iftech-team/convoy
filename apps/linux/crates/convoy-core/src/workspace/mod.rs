@@ -209,6 +209,7 @@ pub struct SettingsPatch {
     pub worktree_setup: Option<String>,
     pub worktree_shared: Option<String>,
     pub worktree_idle_days: Option<i64>,
+    pub archive_idle_days: Option<i64>,
     /// `chat` or `terminal`.
     pub chat_view: Option<bool>,
     pub default_view: Option<String>,
@@ -348,6 +349,7 @@ impl Workspace {
                     convoy_publishes: None,
                     pr_cli: None,
                     qa_environment: None,
+                    stages: Default::default(),
                     unknown: Default::default(),
                 });
             }
@@ -703,6 +705,7 @@ impl Workspace {
                     convoy_publishes: None,
                     pr_cli: None,
                     qa_environment: None,
+                    stages: Default::default(),
                     unknown: Default::default(),
                 });
                 ids.push(id);
@@ -805,6 +808,7 @@ impl Workspace {
                 notes: Some(String::new()),
                 branch: source.as_ref().and_then(|source| source.branch.clone()),
                 archived: Some(false),
+                unarchived_at: None,
                 pinned: Some(false),
                 working_directory: source
                     .as_ref()
@@ -864,10 +868,32 @@ impl Workspace {
                 session.provider_id = value;
             }
             if let Some(value) = patch.archived {
+                if session.is_archived() && !value {
+                    session.unarchived_at = Some(crate::time::now_iso8601());
+                }
                 session.archived = Some(value);
             }
             if let Some(value) = patch.pinned {
                 session.pinned = Some(value);
+            }
+            Ok(())
+        })
+    }
+
+    /// What the person adds before an agent begins: to its first message, or to
+    /// what it hears when it is next resumed.
+    pub fn add_note(&mut self, id: &str, note: &str) -> Result<&State> {
+        self.session(id)?;
+        let (id, note) = (id.to_string(), note.trim().to_string());
+        self.update(move |state| {
+            let session = find_session_mut(state, &id)?;
+            if session.started {
+                session.resume_prompt = Some(match session.resume_prompt.take() {
+                    Some(text) => format!("{text}\n\n{note}"),
+                    None => note,
+                });
+            } else {
+                session.prompt = format!("{}\n\n## From the person\n{note}", session.prompt);
             }
             Ok(())
         })
@@ -1004,6 +1030,20 @@ impl Workspace {
         let (id, effort) = (id.to_string(), effort.map(str::to_string));
         self.update(move |state| {
             find_session_mut(state, &id)?.effort = effort;
+            Ok(())
+        })
+    }
+
+    /// What a session may do without asking; none follows the settings.
+    pub fn set_session_permission_mode(&mut self, id: &str, mode: Option<&str>) -> Result<&State> {
+        let mode = mode.filter(|mode| !mode.is_empty());
+        ensure!(
+            mode.is_none_or(|mode| crate::provider::PERMISSION_MODES.contains(&mode)),
+            "Unknown permission mode."
+        );
+        let (id, mode) = (id.to_string(), mode.map(str::to_string));
+        self.update(move |state| {
+            find_session_mut(state, &id)?.permission_mode = mode;
             Ok(())
         })
     }
@@ -1174,6 +1214,7 @@ impl Workspace {
             worktree_idle_days: patch
                 .worktree_idle_days
                 .unwrap_or(current.worktree_idle_days),
+            archive_idle_days: patch.archive_idle_days.unwrap_or(current.archive_idle_days),
             default_view: patch.default_view.unwrap_or(current.default_view),
             role_instructions: patch.role_instructions.unwrap_or(current.role_instructions),
             unknown: current.unknown,
