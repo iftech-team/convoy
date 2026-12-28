@@ -215,6 +215,26 @@ export async function frameFlow(page, { primary, shots, paint, pickRow, openSwit
     });
     assert.deepEqual(clash, [], where);
   };
+  // The column starts where the page's bar ends, and at rest every icon is in
+  // the middle of it.
+  const flush = async (where) => {
+    const at = await page.evaluate(() => {
+      const bar = document.querySelector(".main .workbench__bar, .main .header");
+      return { bar: bar?.getBoundingClientRect().bottom, column: document.querySelector(".vtabs").getBoundingClientRect().top };
+    });
+    if (at.bar !== undefined) assert.ok(Math.abs(at.bar - at.column) <= 1, `no gap under the bar: ${where} (${at.bar}, ${at.column})`);
+  };
+  const centred = async (where) => {
+    const off = await page.evaluate(() => {
+      const column = document.querySelector(".vtabs").getBoundingClientRect();
+      return [...document.querySelectorAll(".vtabs .tab-group__open > :first-child, .vtabs .tab-item__view")]
+        .map((node) => node.getBoundingClientRect())
+        .filter((box) => box.width)
+        .map((box) => box.left + box.width / 2 - column.left - column.width / 2)
+        .filter((away) => Math.abs(away) > 1.5);
+    });
+    assert.deepEqual(off, [], `icons in the middle: ${where}`);
+  };
   const places = {
     page: async () => (await page.keyboard.press(`${primary}+p`), await page.locator("#palette-input").fill("Example"), await page.keyboard.press("Enter"), await page.locator(".header__name", { hasText: "Example" }).waitFor()),
     session: async () => (await page.keyboard.press(`${primary}+k`), await page.locator("#palette-input").fill("Release notes"), await page.keyboard.press("Enter"), await page.locator(".workbench__bar").first().waitFor()),
@@ -237,6 +257,8 @@ export async function frameFlow(page, { primary, shots, paint, pickRow, openSwit
           await page.waitForFunction(() => document.querySelector(".vtabs").getBoundingClientRect().width < 60);
           const where = `${name}, column on the ${side}, ${width} wide${away ? ", no sidebar" : ""}`;
           await apart(where);
+          await flush(where);
+          await centred(where);
           const room = await page.evaluate(() => document.querySelector(".main").getBoundingClientRect().width);
           assert.equal((await box(".vtabs")).width, 52, `as wide as its place: ${where}`);
           assert.ok(room >= width - 52 - (away ? 0 : 320), `the page keeps its width: ${where} (${room})`);
@@ -244,6 +266,7 @@ export async function frameFlow(page, { primary, shots, paint, pickRow, openSwit
           await page.locator(".vtabs__list").hover();
           await page.waitForFunction(() => document.querySelector(".vtabs").getBoundingClientRect().width > 200);
           await apart(`widened: ${where}`);
+          await flush(`widened: ${where}`);
           if (away) await both(`slim-${side}-${name}-${width}-open`);
           if (width > 900 && away) {
             await page.keyboard.press(`${primary}+b`);

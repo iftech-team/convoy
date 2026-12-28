@@ -325,8 +325,8 @@ what asks for "all projects" needs no case of its own.
 
 There is no tab strip, and in Focus no status bar. Open sessions can have a column of
 their own (Settings → General): with a project chosen that project's and the
-pinned ones, under "All projects" every one. Slim, it starts under the page's bar, on either
-side: widened under the pointer it covers a part of the page, never a bar's
+pinned ones, under "All projects" every one. Slim, it starts right under the page's bar, 44px
+high on every page then, on either side: widened under the pointer it covers a part of the page, never a bar's
 buttons or the window's.
 
 A new session is in the project it was asked for, or the one on screen: a

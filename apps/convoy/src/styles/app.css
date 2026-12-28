@@ -4340,17 +4340,24 @@ body:has(#app .modal, #app .window) .toasts {
   opacity: 0.35;
 }
 
-/* Slim: icons only, widening over the content while hovered. It starts under
-   the page's bar, the highest there is, so that widened it never covers the
-   bar's buttons or the window's own; the corner above it stays empty. */
+/* Slim: icons only, widening over the content while hovered. It starts right
+   under the page's bar, so that widened it never covers the bar's buttons or
+   the window's own; the corner above it stays empty. Every bar is then as high
+   as a session's, or the rows would move from one page to the next. */
 .shell:has(.vtabs--slim) {
   /* Over the dragged width, which the shell carries inline. */
   --vtabs-width: 52px !important;
+  --vtabs-top: 44px;
+}
+
+.shell:has(.vtabs--slim) .header {
+  min-height: var(--vtabs-top);
+  padding-top: 0;
+  padding-bottom: 0;
 }
 
 .vtabs--slim {
   --vtabs-open: 240px;
-  --vtabs-top: 64px;
   margin-top: var(--vtabs-top);
   min-width: var(--vtabs-width);
 }
@@ -4416,6 +4423,10 @@ body:has(#app .modal, #app .window) .toasts {
   padding: 0 var(--space-0-5);
 }
 
+.vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .tab-group__open {
+  justify-content: center;
+}
+
 .vtabs--slim:not(:hover, :has(#vtabs-filter:focus, :focus-visible)) .vtabs__filter {
   margin: var(--space-2) var(--space-1) 0;
   justify-content: center;
@@ -4428,7 +4439,8 @@ body:has(#app .modal, #app .window) .toasts {
 .vtabs--slim:is(:hover, :has(#vtabs-filter:focus, :focus-visible)) {
   z-index: var(--z-flyout);
   width: var(--vtabs-open);
-  box-shadow: var(--shadow-overlay);
+  /* Its top edge is on the bar's own line. */
+  box-shadow: 0 -1px 0 var(--border), var(--shadow-overlay);
   transition: width var(--duration-fast) var(--ease) var(--duration);
 }
 
@@ -7910,7 +7922,7 @@ summary:focus-visible .tool__chevron,
   padding-left: calc(var(--nav-width) + var(--space-7));
 }
 
-.shell--nosidebar:has(.header) > .nav {
+.shell--nosidebar:has(.header):not(:has(.vtabs--slim)) > .nav {
   --nav-y: 10px;
 }
 
