@@ -82,6 +82,19 @@ impl Driver {
         (lines, events)
     }
 
+    /// A user turn that does not wait for the one running: that one is stopped
+    /// and this follows it, as one stretch of work. Idle, it is a plain send.
+    pub fn send_now(&mut self, text: &str, images: &[Image]) -> (Vec<String>, Vec<ChatEvent>) {
+        let mut lines = match self {
+            Driver::Claude(claude) => claude.cut_in().into_iter().collect(),
+            Driver::Codex(codex) => codex.cut_in().into_iter().collect(),
+            Driver::Acp(acp) => acp.interrupt(),
+        };
+        let (sent, events) = self.send(text, images);
+        lines.extend(sent);
+        (lines, events)
+    }
+
     /// Answers an approval card.
     pub fn answer(&mut self, request: &str, decision: Decision) -> Result<(String, ChatEvent)> {
         match self {

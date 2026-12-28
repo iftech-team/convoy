@@ -258,6 +258,23 @@ pub fn claude_records(records: Vec<Value>) -> Vec<ChatEvent> {
         }
         let cwd = record.get("cwd").and_then(Value::as_str);
         let uuid = string(&record, "uuid").to_string();
+        // A message sent while Claude worked is filed as an attachment of the
+        // turn that read it; so is what Claude queues for itself.
+        if let Some(sent) = record.get("attachment").filter(|sent| {
+            string(sent, "type") == "queued_command" && string(sent, "commandMode") == "prompt"
+        }) {
+            let text = match sent.get("prompt") {
+                Some(Value::Array(parts)) => parts
+                    .iter()
+                    .filter(|part| string(part, "type") == "text")
+                    .map(|part| string(part, "text"))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                _ => string(sent, "prompt").to_string(),
+            };
+            events.extend(typed(&text).map(|text| ChatEvent::User { id: uuid, text }));
+            continue;
+        }
         let Some(message) = record.get("message") else {
             continue;
         };
@@ -589,6 +606,25 @@ mod tests {
             claude_file(&root.path().join("home"), &folder, "missing"),
             None
         );
+    }
+
+    #[test]
+    fn a_message_sent_while_claude_worked_is_read_back() {
+        let sent = |uuid: &str, mode: &str, prompt: Value| json!({ "type": "attachment", "uuid": uuid, "attachment": { "type": "queued_command", "commandMode": mode, "prompt": prompt } });
+        let events = claude_records(vec![
+            sent("q1", "prompt", json!("also this")),
+            sent(
+                "q2",
+                "prompt",
+                json!([{ "type": "image" }, { "type": "text", "text": "and this" }]),
+            ),
+            sent("q3", "task-notification", json!("a shell finished")),
+        ]);
+        let user = |id: &str, text: &str| ChatEvent::User {
+            id: id.into(),
+            text: text.into(),
+        };
+        assert_eq!(events, [user("q1", "also this"), user("q2", "and this")]);
     }
 
     #[test]

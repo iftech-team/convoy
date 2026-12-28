@@ -693,8 +693,9 @@ function composerBar(id) {
     ${state.layout > 1 ? "" : permissionButton(id, item)}
     <span class="composer__spacer"></span>
     ${chat.turn ? icon("data-chat-stop", icons.stop, t("Stop the current turn")) : ""}
+    ${chat.turn ? icon("data-chat-now", icons.bolt, t("Send now: the agent stops and reads it, {key}", { key: /Mac/.test(navigator.platform) ? "⌘Enter" : "Ctrl+Enter" })) : ""}
     ${icon(`data-action="dictate" data-field="${field}" aria-pressed="${listening(document.getElementById(field))}"`, glyphs.mic, t("Dictate"))}
-    <button class="composer__send" data-chat-send ${chat.turn ? "disabled" : ""} title="${escape(t("Send, Enter"))}" aria-label="${escape(t("Send, Enter"))}">${glyphs.send}</button>`;
+    <button class="composer__send" data-chat-send title="${escape(t("Send, Enter"))}" aria-label="${escape(t("Send, Enter"))}">${glyphs.send}</button>`;
 }
 
 /// Pictures that go with the message being written.
@@ -780,7 +781,7 @@ function wireHost(host) {
   input.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.altKey) return;
     event.preventDefault();
-    send(id);
+    send(id, event.metaKey || event.ctrlKey);
   });
   input.addEventListener("paste", (event) => {
     const files = [...(event.clipboardData?.files ?? [])].filter((file) => file.type.startsWith("image/"));
@@ -793,10 +794,11 @@ function wireHost(host) {
     host.file.value = "";
   });
   root.addEventListener("click", (event) => {
-    const target = event.target.closest("[data-chat-send],[data-chat-stop],[data-chat-answer],[data-chat-unattach]");
+    const target = event.target.closest("[data-chat-send],[data-chat-now],[data-chat-stop],[data-chat-answer],[data-chat-unattach]");
     if (!target) return;
     const data = target.dataset;
     if (data.chatSend !== undefined) return send(id);
+    if (data.chatNow !== undefined) return send(id, true);
     if (data.chatStop !== undefined) return done("chat_interrupt", { id });
     if (data.chatUnattach !== undefined) {
       chatOf(id).images.splice(Number(data.chatUnattach), 1);
@@ -850,12 +852,14 @@ export async function dropFiles(id, paths, typed) {
 /// The window's own picker of pictures, for a chat on another computer.
 export const pickImages = (id) => hostFor(id).file.click();
 
-async function send(id) {
+/// Sends the message. An agent at work reads it as it goes; `now` stops what
+/// it is doing for it.
+async function send(id, now = false) {
   const host = hostFor(id);
   const chat = chatOf(id);
   const text = host.input.value.trim();
   const images = chat.images;
-  if ((!text && !images.length) || chat.turn || chat.sending) return;
+  if ((!text && !images.length) || chat.sending) return;
   const item = anySession(id);
   if (item?.archived) return;
   // A key in the message goes to the provider and stays in the
@@ -873,7 +877,7 @@ async function send(id) {
   grow(host);
   host.stick = true;
   refresh(id);
-  const sent = (await ensureWorktree(id)) && await done("chat_send", { id, text, images: images.map(({ media_type, data }) => ({ media_type, data })) });
+  const sent = (await ensureWorktree(id)) && await done("chat_send", { id, text, images: images.map(({ media_type, data }) => ({ media_type, data })), ...(now && chat.turn ? { now } : {}) });
   chat.sending = false;
   if (!sent) {
     // Nothing went: the message comes back to the composer.
@@ -999,7 +1003,7 @@ function sync(host) {
     : item?.worktree_removed
       ? t("Reply to the agent. Its worktree comes back first")
       : chat.turn
-        ? t("The agent is working. Stop it to change course.")
+        ? t("Add to what the agent is doing")
         : t("Reply to the agent");
   host.input.disabled = !!item?.archived;
   if (host.stick) host.log.scrollTop = host.log.scrollHeight;

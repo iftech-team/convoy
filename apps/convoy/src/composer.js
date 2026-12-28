@@ -221,12 +221,13 @@ export function insertText(id, text) {
   draft.prompt = before.slice(0, at) + text + before.slice(at);
 }
 
-/// Files picked or dropped: pictures go with a chat's message, the rest as
-/// paths for the agent to read.
+/// Files picked or dropped: pictures go with the message, the rest as paths
+/// for the agent to read. A picture is read now: a screenshot dragged from its
+/// thumbnail is a temporary file.
 export async function attachPaths(id, paths, typed) {
   if (id !== "new") return dropFiles(id, paths, typed);
   const draft = state.start;
-  const read = draft.view === "chat" ? await Promise.all(paths.map((path) => attempt("image_read", { path }))) : [];
+  const read = await Promise.all(paths.map((path) => attempt("image_read", { path })));
   const images = read.map(({ value }, at) => value && { ...value, name: paths[at].split(/[\\/]/).pop() });
   draft.images.push(...images.filter(Boolean));
   const rest = paths.filter((_, at) => !images[at]);

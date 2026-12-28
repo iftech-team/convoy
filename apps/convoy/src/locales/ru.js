@@ -609,7 +609,8 @@ export default {
     "{name} is larger than 5 MB.": "{name} больше 5 МБ.",
     "The image": "Изображение",
     "This session is archived. Restore it to continue.": "Сессия в архиве. Восстановите её, чтобы продолжить.",
-    "The agent is working. Stop it to change course.": "Агент работает. Остановите его, чтобы изменить задачу.",
+    "Add to what the agent is doing": "Дополнить то, что делает агент",
+    "Send now: the agent stops and reads it, {key}": "Отправить сейчас: агент прервётся и прочитает, {key}",
     // The window: toasts, confirmations, the command palette
     "The workspace file is at {path}.": "Файл рабочей области: {path}.",
     "Convoy could not start": "Не удалось запустить Convoy",

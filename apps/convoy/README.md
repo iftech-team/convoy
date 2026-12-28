@@ -212,7 +212,8 @@ Settings → Remote access joins the app to a Convoy Remote server
   except `remote_agent_states` (a device must not reconfigure the host through
   it). `issue_open` and `task_pr_open` return the link instead, and the window
   that asked opens it where the person is.
-  `attachment_save` is for devices only: a file a phone attaches to a message
+  `attachment_save` keeps a file a message names: one a phone attaches, or a
+  picture dropped on a new terminal session (`attachments/new/`). It
   is written to `attachments/<session>/` in Convoy's data folder (10 MB at
   most, never over another file), and the message names its path.
 - **As a client**, "Open" on a server (or the palette's *Open server…*) opens a

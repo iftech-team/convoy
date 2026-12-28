@@ -129,6 +129,16 @@ pub struct Usage {
     pub cache_write: u64,
 }
 
+impl Usage {
+    /// Counts another turn's tokens in.
+    pub fn add(&mut self, other: &Usage) {
+        self.input += other.input;
+        self.output += other.output;
+        self.cache_read += other.cache_read;
+        self.cache_write += other.cache_write;
+    }
+}
+
 /// An image attached to a user turn, as the window read it from a file or
 /// the clipboard.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

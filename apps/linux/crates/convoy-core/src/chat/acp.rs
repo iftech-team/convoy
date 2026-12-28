@@ -268,7 +268,8 @@ impl AcpClient {
     }
 
     /// Stops the running turn: `session/cancel`, and every open question
-    /// answered as cancelled, as the protocol asks.
+    /// answered as cancelled, as the protocol asks. A message that waits is
+    /// not lost with it: it goes next.
     pub fn interrupt(&mut self) -> Vec<String> {
         let Some(session) = self.session.clone() else {
             return Vec::new();
@@ -276,7 +277,6 @@ impl AcpClient {
         if self.prompt.is_none() {
             return Vec::new();
         }
-        self.queued.clear();
         let mut lines = vec![json!({
             "jsonrpc": "2.0",
             "method": "session/cancel",
@@ -408,7 +408,11 @@ impl AcpClient {
             events.push(ChatEvent::Error { message });
             if id.is_some() && id == self.prompt {
                 self.prompt = None;
-                self.end_turn(Usage::default(), Some(text), events);
+                if self.queued.is_empty() {
+                    self.end_turn(Usage::default(), Some(text), events);
+                } else {
+                    self.next_queued();
+                }
             } else if id == Some(SESSION) && self.in_turn {
                 self.queued.clear();
                 self.in_turn = false;
@@ -486,9 +490,6 @@ impl AcpClient {
                     other => Some(format!("The turn stopped: {other}.")),
                 };
                 let usage = usage(result.get("usage").unwrap_or(&Value::Null));
-                if reason == "cancelled" {
-                    self.queued.clear();
-                }
                 if self.queued.is_empty() {
                     self.end_turn(usage, error, events);
                 } else {
@@ -1135,6 +1136,22 @@ mod tests {
                 .to_string(),
         );
         assert!(matches!(end[0], ChatEvent::TurnEnded { error: None, .. }));
+    }
+
+    #[test]
+    fn a_waiting_message_goes_after_the_turn_is_stopped() {
+        let mut acp = client();
+        opened(&mut acp, json!({ "sessionId": "s1" }));
+        let first = parse(&acp.send("go", &[]).0[0]);
+        assert_eq!(parse(&acp.interrupt()[0])["method"], "session/cancel");
+        assert!(acp.send("do this", &[]).0.is_empty());
+        let end = acp.feed(
+            &json!({ "jsonrpc": "2.0", "id": first["id"], "result": { "stopReason": "cancelled" } })
+                .to_string(),
+        );
+        assert!(end.is_empty(), "the work goes on");
+        let next = parse(&acp.take_outgoing()[0]);
+        assert_eq!(next["params"]["prompt"][0]["text"], "do this");
     }
 
     #[test]

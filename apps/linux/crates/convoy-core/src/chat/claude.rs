@@ -267,6 +267,10 @@ pub struct ClaudeStream {
     cwd: Option<String>,
     ready: bool,
     in_turn: bool,
+    /// The turn was stopped for a message that follows at once: its result is
+    /// not the end of the work, and what it used is counted with the next.
+    cutting_in: bool,
+    carried: Usage,
     announced: bool,
     message: Option<String>,
     blocks: BTreeMap<u64, Block>,
@@ -357,8 +361,20 @@ impl ClaudeStream {
     }
 
     pub fn interrupt(&mut self) -> String {
+        self.cutting_in = false;
         self.requests += 1;
         interrupt(&format!("interrupt-{}", self.requests))
+    }
+
+    /// Stops the running turn for the message sent right after. Nothing to
+    /// stop when none runs.
+    pub fn cut_in(&mut self) -> Option<String> {
+        if !self.in_turn {
+            return None;
+        }
+        let line = self.interrupt();
+        self.cutting_in = true;
+        Some(line)
     }
 
     /// Answers a pending question. Returns the line and `approval_resolved`.
@@ -687,9 +703,18 @@ impl ClaudeStream {
         for request in self.pending.drain().map(|(id, _)| id) {
             events.push(ChatEvent::ApprovalResolved { request });
         }
-        self.in_turn = false;
         let usage = message.get("usage").unwrap_or(&Value::Null);
         let count = |key: &str| usage.get(key).and_then(Value::as_u64).unwrap_or(0);
+        self.carried.add(&Usage {
+            input: count("input_tokens"),
+            output: count("output_tokens"),
+            cache_read: count("cache_read_input_tokens"),
+            cache_write: count("cache_creation_input_tokens"),
+        });
+        if std::mem::take(&mut self.cutting_in) {
+            return;
+        }
+        self.in_turn = false;
         let failed = message
             .get("is_error")
             .and_then(Value::as_bool)
@@ -708,12 +733,7 @@ impl ClaudeStream {
             }
         });
         events.push(ChatEvent::TurnEnded {
-            usage: Usage {
-                input: count("input_tokens"),
-                output: count("output_tokens"),
-                cache_read: count("cache_read_input_tokens"),
-                cache_write: count("cache_creation_input_tokens"),
-            },
+            usage: std::mem::take(&mut self.carried),
             error,
         });
     }
@@ -1160,6 +1180,46 @@ mod tests {
             .position(|event| matches!(event, ChatEvent::ApprovalResolved { .. }))
             .unwrap();
         assert!(matches!(events[at + 1], ChatEvent::TurnEnded { .. }));
+    }
+
+    #[test]
+    fn a_message_during_a_turn_joins_it_and_one_sent_now_stops_it() {
+        let result = |subtype: &str, failed: bool| {
+            json!({ "type": "result", "subtype": subtype, "is_error": failed, "usage": { "input_tokens": 2, "output_tokens": 3 } })
+                .to_string()
+        };
+        let mut claude = ClaudeStream::new("s");
+        assert!(claude.cut_in().is_none(), "nothing to stop");
+        claude.send("go", &[]);
+        let (_, events) = claude.send("also this", &[]);
+        assert!(events.is_empty(), "the turn already shows as running");
+
+        assert!(claude.cut_in().unwrap().contains("\"interrupt\""));
+        claude.send("do this", &[]);
+        assert!(claude
+            .feed(&result("error_during_execution", true))
+            .is_empty());
+        assert!(claude.in_turn(), "the work goes on");
+        assert_eq!(
+            claude.feed(&result("success", false)),
+            [ChatEvent::TurnEnded {
+                usage: Usage {
+                    input: 4,
+                    output: 6,
+                    ..Default::default()
+                },
+                error: None
+            }]
+        );
+
+        // A stop after it is a stop.
+        claude.send("go", &[]);
+        claude.cut_in();
+        claude.interrupt();
+        assert!(matches!(
+            claude.feed(&result("error_during_execution", true))[..],
+            [ChatEvent::TurnEnded { error: Some(_), .. }]
+        ));
     }
 
     #[test]

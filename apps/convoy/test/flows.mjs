@@ -380,6 +380,7 @@ try {
       if (cmd === "keep_awake") return args.wanted;
       if (["terminal_resize", "terminal_write", "terminal_paste"].includes(cmd)) return null;
       if (cmd === "clipboard_write") return true;
+      if (cmd === "attachment_save") return `/data/attachments/${args.id}/${args.name}`;
       if (cmd === "image_read") return args.path.endsWith(".png") ? { media_type: "image/png", data: "iVBORw0KGgo=" } : null;
       // Automations: kept here as the backend keeps them; the times are an
       // hour, a day and two days on, whatever the schedule.
@@ -1399,6 +1400,14 @@ try {
   await page.locator('[data-action="start-more-done"]').click();
   await page.locator(".modal").waitFor({ state: "detached" });
   await start.locator('[data-compose-set="view~terminal"][aria-pressed="true"]').waitFor();
+  // A screenshot dropped here is shown, not typed as the path of a temporary
+  // file; the terminal gets the path of a copy that stays.
+  await start.locator("#start-prompt").fill("Why is this red?");
+  const into = await start.locator(".composer").boundingBox();
+  await page.evaluate(([x, y]) => window.convoyDrop(["/tmp/Screenshot 1.png"], x, y), [into.x + 40, into.y + 20]);
+  await start.locator("[data-chat-unattach]").waitFor();
+  assert.equal(await start.locator("#start-prompt").inputValue(), "Why is this red?");
+  if (shots) await page.screenshot({ path: `${shots}/start-image.png` });
   await page.locator('[data-action="start-send"]').click();
   await page.locator('.tab-item--selected[data-tab-open="fresh"]').waitFor();
   const made = await page.evaluate(() => window.checkCalls.filter((c) => ["session_create", "worktree_create"].includes(c.cmd) || (c.cmd === "session_start" && c.args.id === "fresh")).map((c) => ({ cmd: c.cmd, ...c.args })));
@@ -1406,6 +1415,7 @@ try {
   assert.equal(made[0].profileId, "work");
   assert.equal(made[0].agent, "codex");
   assert.equal(made[0].view, "terminal", "a new session opens in the terminal");
+  assert.equal(made[0].prompt, "Why is this red? '/data/attachments/new/Screenshot 1.png'");
   assert.equal(made[0].effort, "ultra", "the effort chosen on the page");
   assert.deepEqual(made[0].knowledge, [{ agent: "claude", provider_id: "0199aaaa-0000-4000-8000-000000000001", title: "Fix flaky login" }]);
   assert.deepEqual([made[1].branch, made[1].base], ["convoy/fix-flaky-checkout", "origin/main"]);
@@ -2597,6 +2607,25 @@ try {
   await chat.locator(".msg--user", { hasText: "Now tidy the error messages" }).waitFor();
   // The echo takes the place of the message put up while sending.
   await emitChat([{ type: "user", id: "u2", text: "Now tidy the error messages" }, { type: "turn_started" }]);
+  // While it works, Enter adds to the turn; the key with ⌘, or the button,
+  // stops it for the message.
+  const lastSent = () => page.evaluate(() => window.checkCalls.filter((c) => c.cmd === "chat_send").at(-1).args);
+  await chat.locator("[data-chat-now]").waitFor();
+  if (shots) await page.screenshot({ path: `${shots}/chat-working-send.png` });
+  for (const [text, go, now] of [
+    ["And the tests", () => composer.press("Enter"), undefined],
+    ["Stop, only the errors", () => composer.press("Meta+Enter"), true],
+    ["Only the parser", () => chat.locator("[data-chat-now]").click(), true],
+  ]) {
+    await composer.fill(text);
+    await go();
+    await page.waitForFunction((text) => window.checkCalls.some((c) => c.cmd === "chat_send" && c.args.text === text), text);
+    assert.equal((await lastSent()).now, now, text);
+    await emitChat([{ type: "user", id: `u-${text}`, text }]);
+    await chat.locator(".msg--user", { hasText: text }).waitFor();
+    await page.waitForTimeout(50);
+    assert.equal(await chat.locator(".msg--user", { hasText: text }).count(), 1);
+  }
   await chat.locator("[data-chat-stop]").click();
   await page.waitForFunction(() => window.checkCalls.some((c) => c.cmd === "chat_interrupt" && c.args.id === "chatty"));
   await emitChat([{ type: "turn_ended", usage: null, error: "Interrupted by the user" }]);

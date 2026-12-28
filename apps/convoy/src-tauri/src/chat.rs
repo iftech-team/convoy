@@ -434,14 +434,22 @@ impl Chats {
         }
     }
 
-    /// Sends a user turn, showing it and the working state first.
+    /// Sends a user turn, showing it and the working state first. An agent at
+    /// work reads it as it goes.
     pub fn send(&self, id: &str, text: &str, images: &[Image]) -> Result<(), String> {
+        self.deliver(id, text, images, false)
+    }
+
+    /// `now` stops what the agent is doing for it.
+    fn deliver(&self, id: &str, text: &str, images: &[Image], now: bool) -> Result<(), String> {
         let handle = self.handle(id)?;
-        let (lines, events) = handle
-            .driver
-            .lock()
-            .map_err(|_| "Chat unavailable.")?
-            .send(text, images);
+        let mut driver = handle.driver.lock().map_err(|_| "Chat unavailable.")?;
+        let (lines, events) = if now {
+            driver.send_now(text, images)
+        } else {
+            driver.send(text, images)
+        };
+        drop(driver);
         handle.emit(id, &events);
         handle.write(&lines)
     }
@@ -927,6 +935,7 @@ pub fn chat_send(
     id: String,
     text: String,
     images: Option<Vec<Image>>,
+    now: Option<bool>,
     workspace: State<'_, Workspace>,
     terminals: State<'_, Arc<Terminals>>,
     chats: State<'_, Arc<Chats>>,
@@ -953,7 +962,7 @@ pub fn chat_send(
         });
         let _ = waited.recv_timeout(std::time::Duration::from_millis(1500));
     }
-    chats.send(&id, &text, &images)
+    chats.deliver(&id, &text, &images, now == Some(true))
 }
 
 #[tauri::command]

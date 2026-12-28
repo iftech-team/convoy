@@ -515,6 +515,8 @@ pub fn terminal_paste(
 /// A file sent from another device for the session's agent: kept in Convoy's
 /// own folder, beside the tasks' attachments, and its path returned so the
 /// message can name it. A phone cannot put a file anywhere else on the host.
+/// `new` is the session being started, which has no id yet: a screenshot
+/// dropped on it is a temporary file, gone before the agent looks.
 #[tauri::command]
 pub fn attachment_save(
     id: String,
@@ -523,7 +525,9 @@ pub fn attachment_save(
     workspace: State<'_, Workspace>,
 ) -> Result<String, String> {
     use base64::Engine;
-    workspace.act(|workspace| workspace.session(&id).map(|_| ()))?;
+    if id != "new" {
+        workspace.act(|workspace| workspace.session(&id).map(|_| ()))?;
+    }
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data.as_bytes())
         .map_err(|_| "The file did not arrive whole.".to_string())?;

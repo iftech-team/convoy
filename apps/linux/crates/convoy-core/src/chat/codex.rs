@@ -119,6 +119,14 @@ struct Pending {
     elicitation: bool,
 }
 
+/// A request about a turn that may be over by the time the server reads it.
+#[derive(Debug)]
+enum Asked {
+    /// A message for the running turn, kept to be sent another way.
+    Steer(Value),
+    Interrupt,
+}
+
 /// The client side of one app-server conversation.
 #[derive(Debug)]
 pub struct CodexClient {
@@ -128,8 +136,13 @@ pub struct CodexClient {
     thread: Option<String>,
     turn: Option<String>,
     in_turn: bool,
-    /// Turns typed before the thread existed.
+    /// Messages that wait: for the thread, for the turn to be under way, or
+    /// for its end when it cannot take them.
     queued: Vec<Value>,
+    /// Requests whose refusal is not the turn's failure.
+    asked: HashMap<i64, Asked>,
+    /// What turns that ran into the next one used.
+    carried: Usage,
     pending: HashMap<String, Pending>,
     usage: Usage,
     outbox: Vec<String>,
@@ -152,6 +165,8 @@ impl CodexClient {
             turn: None,
             in_turn: false,
             queued: Vec::new(),
+            asked: HashMap::new(),
+            carried: Usage::default(),
             pending: HashMap::new(),
             usage: Usage::default(),
             outbox: Vec::new(),
@@ -281,8 +296,34 @@ impl CodexClient {
         self.request("turn/start", params)
     }
 
+    /// Hands a message to the running turn, which reads it at its next step.
+    fn steer_request(&mut self, turn: &str, input: Value) -> String {
+        let thread = self.thread.clone().unwrap_or_default();
+        let line = self.request(
+            "turn/steer",
+            json!({ "threadId": thread, "expectedTurnId": turn, "input": input.clone() }),
+        );
+        self.asked.insert(self.next_id, Asked::Steer(input));
+        line
+    }
+
+    /// The waiting messages as one turn, if there are any.
+    fn queued_turn(&mut self) -> Option<String> {
+        if self.queued.is_empty() {
+            return None;
+        }
+        let input = std::mem::take(&mut self.queued)
+            .into_iter()
+            .flat_map(|input| match input {
+                Value::Array(parts) => parts,
+                other => vec![other],
+            })
+            .collect();
+        Some(self.turn_request(Value::Array(input)))
+    }
+
     /// A user turn. Sent at once when the thread is open, otherwise when it
-    /// opens. `turn_started` goes out now so the window shows work at once.
+    /// opens; while a turn runs, it goes into that one. `turn_started` goes out now so the window shows work at once.
     pub fn send(&mut self, text: &str, images: &[Image]) -> (Vec<String>, Vec<ChatEvent>) {
         let mut input: Vec<Value> = images
             .iter()
@@ -293,27 +334,50 @@ impl CodexClient {
         if !text.is_empty() || input.is_empty() {
             input.push(json!({ "type": "text", "text": text }));
         }
+        let input = Value::Array(input);
+        let running = self.in_turn;
         let mut events = Vec::new();
-        if !self.in_turn {
+        if !running {
             self.in_turn = true;
             events.push(ChatEvent::TurnStarted);
         }
-        if self.ready {
-            (vec![self.turn_request(Value::Array(input))], events)
-        } else {
-            self.queued.push(Value::Array(input));
-            (Vec::new(), events)
+        if self.ready && !running {
+            return (vec![self.turn_request(input)], events);
         }
+        match self.turn.clone() {
+            // What waits already goes first, and this with it.
+            Some(turn) if self.ready && self.queued.is_empty() && !self.interrupting() => {
+                (vec![self.steer_request(&turn, input)], events)
+            }
+            _ => {
+                self.queued.push(input);
+                (Vec::new(), events)
+            }
+        }
+    }
+
+    fn interrupting(&self) -> bool {
+        self.asked
+            .values()
+            .any(|asked| matches!(asked, Asked::Interrupt))
+    }
+
+    /// Stops the running turn for the message sent right after, which waits
+    /// for its end.
+    pub fn cut_in(&mut self) -> Option<String> {
+        self.interrupt()
     }
 
     /// Stops the running turn. Nothing to send when none runs.
     pub fn interrupt(&mut self) -> Option<String> {
         let thread = self.thread.clone()?;
         let turn = self.turn.clone()?;
-        Some(self.request(
+        let line = self.request(
             "turn/interrupt",
             json!({ "threadId": thread, "turnId": turn }),
-        ))
+        );
+        self.asked.insert(self.next_id, Asked::Interrupt);
+        Some(line)
     }
 
     /// Answers a pending approval. "Always" takes the broadest session-wide
@@ -386,6 +450,27 @@ impl CodexClient {
             }
             return;
         }
+        // An interrupt is over with its turn, not with the server's answer.
+        let refused = message.get("error").is_some();
+        match id.as_i64().and_then(|id| self.asked.get(&id)) {
+            Some(Asked::Interrupt) if !refused => return,
+            Some(_) => {
+                let asked = id.as_i64().and_then(|id| self.asked.remove(&id));
+                // The turn ended first, or is of a kind that takes no
+                // messages: the message becomes a turn of its own.
+                if let (Some(Asked::Steer(input)), true) = (asked, refused) {
+                    self.queued.push(input);
+                    if !self.in_turn {
+                        self.in_turn = true;
+                        events.push(ChatEvent::TurnStarted);
+                        let line = self.queued_turn();
+                        self.outbox.extend(line);
+                    }
+                }
+                return;
+            }
+            None => {}
+        }
         if let Some(error) = message.get("error") {
             let text = error
                 .get("message")
@@ -400,6 +485,11 @@ impl CodexClient {
                 },
             });
             if id.as_i64() != Some(INITIALIZE) && id.as_i64() != Some(THREAD) && self.in_turn {
+                // What waited for it gets its own try.
+                if let Some(line) = self.queued_turn() {
+                    self.outbox.push(line);
+                    return;
+                }
                 // A turn that never started will not end on its own.
                 self.in_turn = false;
                 events.push(ChatEvent::TurnEnded {
@@ -426,10 +516,8 @@ impl CodexClient {
                 events.push(ChatEvent::Session {
                     provider_id: thread.to_string(),
                 });
-                for input in std::mem::take(&mut self.queued) {
-                    let line = self.turn_request(input);
-                    self.outbox.push(line);
-                }
+                let line = self.queued_turn();
+                self.outbox.extend(line);
             }
             _ => {
                 if let Some(turn) = result.pointer("/turn/id").and_then(Value::as_str) {
@@ -585,6 +673,12 @@ impl CodexClient {
                     self.in_turn = true;
                     events.push(ChatEvent::TurnStarted);
                 }
+                if let Some(turn) = self.turn.clone() {
+                    for input in std::mem::take(&mut self.queued) {
+                        let line = self.steer_request(&turn, input);
+                        self.outbox.push(line);
+                    }
+                }
             }
             "item/agentMessage/delta" => events.push(ChatEvent::Text {
                 id: text("itemId"),
@@ -640,10 +734,21 @@ impl CodexClient {
                         Some("interrupted") => Some("Interrupted.".to_string()),
                         _ => None,
                     });
-                self.in_turn = false;
                 self.turn = None;
+                self.asked
+                    .retain(|_, asked| !matches!(asked, Asked::Interrupt));
+                self.carried.add(&std::mem::take(&mut self.usage));
+                // A message waits: the work goes on with it.
+                if let Some(line) = self.queued_turn() {
+                    self.outbox.push(line);
+                    if turn.get("status").and_then(Value::as_str) == Some("failed") {
+                        events.extend(error.map(|message| ChatEvent::Error { message }));
+                    }
+                    return;
+                }
+                self.in_turn = false;
                 events.push(ChatEvent::TurnEnded {
-                    usage: std::mem::take(&mut self.usage),
+                    usage: std::mem::take(&mut self.carried),
                     error,
                 });
             }
@@ -1323,6 +1428,83 @@ mod tests {
         assert!(codex
             .feed(r#"{"id":2,"error":{"code":-32601,"message":"unknown method"}}"#)
             .is_empty());
+    }
+
+    fn open() -> CodexClient {
+        let mut codex = client();
+        codex.start();
+        codex.feed(r#"{"id":1,"result":{}}"#);
+        codex.feed(r#"{"id":11,"result":{"thread":{"id":"t"}}}"#);
+        codex.take_outgoing();
+        codex
+    }
+
+    fn line(text: &str) -> Value {
+        serde_json::from_str(text).unwrap()
+    }
+
+    const STARTED: &str = r#"{"method":"turn/started","params":{"turn":{"id":"x"}}}"#;
+
+    fn completed(status: &str) -> String {
+        json!({ "method": "turn/completed", "params": { "turn": { "id": "x", "status": status } } })
+            .to_string()
+    }
+
+    #[test]
+    fn a_message_goes_into_the_running_turn() {
+        let mut codex = open();
+        codex.send("go", &[]);
+        // Before the server has the turn, it waits for it.
+        assert!(codex.send("early", &[]).0.is_empty());
+        codex.feed(STARTED);
+        let early = line(&codex.take_outgoing()[0]);
+        assert_eq!(early["method"], "turn/steer");
+        assert_eq!(early["params"]["expectedTurnId"], "x");
+
+        let (lines, events) = codex.send("also this", &[]);
+        assert!(events.is_empty(), "the turn already shows as running");
+        let steer = line(&lines[0]);
+        assert_eq!(steer["method"], "turn/steer");
+        assert_eq!(steer["params"]["input"][0]["text"], "also this");
+        for id in [&early["id"], &steer["id"]] {
+            codex.feed(&json!({ "id": id, "result": { "turnId": "x" } }).to_string());
+        }
+        let end = codex.feed(&completed("completed"));
+        assert!(matches!(end[0], ChatEvent::TurnEnded { error: None, .. }));
+        assert!(codex.take_outgoing().is_empty(), "nothing is sent twice");
+    }
+
+    #[test]
+    fn a_message_the_turn_does_not_take_becomes_the_next_one() {
+        let mut codex = open();
+        codex.send("go", &[]);
+        codex.feed(STARTED);
+        let steer = line(&codex.send("too late", &[]).0[0]);
+        codex.feed(&completed("completed"));
+        let events = codex
+            .feed(&json!({ "id": steer["id"], "error": { "message": "no turn" } }).to_string());
+        assert_eq!(events, [ChatEvent::TurnStarted], "no error is shown");
+        let next = line(&codex.take_outgoing()[0]);
+        assert_eq!(next["method"], "turn/start");
+        assert_eq!(next["params"]["input"][0]["text"], "too late");
+    }
+
+    #[test]
+    fn a_message_sent_now_follows_the_turn_it_stops() {
+        let mut codex = open();
+        codex.send("go", &[]);
+        codex.feed(STARTED);
+        let stop = codex.cut_in().unwrap();
+        assert_eq!(line(&stop)["method"], "turn/interrupt");
+        assert!(codex.send("do this", &[]).0.is_empty(), "after the stop");
+        assert!(
+            codex.feed(&completed("interrupted")).is_empty(),
+            "the work goes on"
+        );
+        let next = line(&codex.take_outgoing()[0]);
+        assert_eq!(next["method"], "turn/start");
+        assert_eq!(next["params"]["input"][0]["text"], "do this");
+        assert!(codex.in_turn());
     }
 
     #[test]

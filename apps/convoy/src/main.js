@@ -3794,6 +3794,22 @@ async function sendStart() {
   return draft.task ? startTask(draft) : createSession(draft);
 }
 
+/// The first message of a terminal, which takes a picture as the path to its
+/// file: each is kept in Convoy's folder and named after the text. Null when
+/// one could not be saved, which is said.
+async function withPictures(draft) {
+  const paths = [];
+  for (const image of draft.images ?? []) {
+    const saved = await attempt("attachment_save", { id: "new", name: image.name || "image.png", data: image.data });
+    if (!saved.ok) {
+      toast(saved.error, "error");
+      return null;
+    }
+    paths.push(saved.value);
+  }
+  return paths.length ? `${draft.prompt.trim()} ${typed(paths)}`.trim() : draft.prompt;
+}
+
 /// The start page's task: its agent begins on the task's own brief, with what
 /// was typed after it. Where it works is the task's to say.
 async function startTask(draft) {
@@ -3805,6 +3821,11 @@ async function startTask(draft) {
   const own = task.stages?.[role] ?? {};
   draft.busy = true;
   render();
+  const prompt = chat ? draft.prompt : await withPictures(draft);
+  if (prompt === null) {
+    draft.busy = false;
+    return render();
+  }
   const changed = Object.keys(who).some((key) => (who[key] || "") !== (own[key] || ""));
   if (changed && !(await stagePicker.setStage("task", task.id, role, { ...who, profile_id: who.profile_id || null, model: who.model || null, effort: who.effort || null }))) {
     draft.busy = false;
@@ -3813,7 +3834,7 @@ async function startTask(draft) {
   if (chat && !chatOffered() && !acp) await savePref({ chat_view: true });
   // Pictures are the chat's to send, once the agent is there.
   const images = chat ? draft.images : [];
-  const id = await call("task_prepare", { id: task.id, profileId: null, by: "you", note: images.length ? null : draft.prompt.trim() || null });
+  const id = await call("task_prepare", { id: task.id, profileId: null, by: "you", note: images.length ? null : prompt.trim() || null });
   draft.busy = false;
   if (!id) return render();
   if (draft.permission_mode && !acp) await call("session_set_permission_mode", { id, mode: draft.permission_mode });
@@ -3902,6 +3923,11 @@ async function createSession(draft) {
   const local = draft.repo && !draft.worktree && draft.base && draft.base !== draft.current;
   draft.busy = true;
   render();
+  const prompt = chat ? draft.prompt : await withPictures(draft);
+  if (prompt === null) {
+    draft.busy = false;
+    return render();
+  }
   if (local && (await call("files_mutate", { id: target, mutation: { action: "switch", branch: draft.base } })) === undefined) {
     draft.busy = false;
     return render();
@@ -3917,7 +3943,7 @@ async function createSession(draft) {
     projectId: target,
     agent: draft.agent,
     title,
-    prompt: images.length ? "" : draft.prompt,
+    prompt: images.length ? "" : prompt,
     model: acp ? "" : draft.model,
     effort: !acp && effortLevels(draft.agent, draft.account ?? "", draft.model ?? "").includes(draft.effort) ? draft.effort : null,
     profileId: acp ? null : draft.account || null,
